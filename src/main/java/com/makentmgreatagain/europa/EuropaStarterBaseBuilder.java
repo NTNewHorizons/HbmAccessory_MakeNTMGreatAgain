@@ -1,9 +1,15 @@
 package com.makentmgreatagain.europa;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Random;
+
 import com.hbm.blocks.BlockDummyable;
 import com.hbm.blocks.ModBlocks;
 import com.hbm.blocks.generic.BlockConcreteColoredExt;
 import com.hbm.blocks.machine.MachineFluidTank;
+import com.hbm.blocks.machine.MachineLiquefactor;
 import com.hbm.blocks.machine.Spotlight;
 import com.hbm.blocks.network.MachineBatterySocket;
 import com.hbm.handler.MultiblockHandlerXR;
@@ -11,6 +17,7 @@ import com.hbm.inventory.fluid.Fluids;
 import com.hbm.items.ModItems;
 import com.hbm.items.armor.ArmorFSBPowered;
 import com.hbm.items.machine.ItemBatteryPack;
+import com.hbm.items.weapon.sedna.factory.GunFactory;
 import com.hbm.tileentity.machine.storage.TileEntityBatteryBase;
 import com.hbm.tileentity.machine.storage.TileEntityBatterySocket;
 import com.hbm.tileentity.machine.storage.TileEntityCrateBase;
@@ -910,6 +917,24 @@ public final class EuropaStarterBaseBuilder {
 				set(w, 5, INSIDE_Y, 4, ModBlocks.red_cable, 0);
 			}
 		}
+
+		// 6) 一楼南侧西半区 (核心 -5, 67, 3，占据 X=-6..-4, Y=67..70, Z=2..4)：预装 1 台 HBM 液化机，不接线
+		if(ModBlocks.machine_liquefactor instanceof MachineLiquefactor) {
+			MachineLiquefactor liqBlock = (MachineLiquefactor) ModBlocks.machine_liquefactor;
+			int lx = -5, ly = INSIDE_Y, lz = 3;
+			ForgeDirection lDir = ForgeDirection.NORTH;
+			int[] rot = MultiblockHandlerXR.rotate(liqBlock.getDimensions(), lDir);
+			fill(w, lx - rot[4], ly - rot[1], lz - rot[2], lx + rot[5], ly + rot[0], lz + rot[3], Blocks.air, 0);
+
+			BlockDummyable.safeRem = true;
+			w.setBlock(lx, ly, lz, liqBlock, lDir.ordinal() + BlockDummyable.offset, 3);
+			MultiblockHandlerXR.fillSpace(w, lx, ly, lz, liqBlock.getDimensions(), liqBlock, lDir);
+			int[][] lPorts = liqBlock.getAllPorts(lDir);
+			for(int[] p : lPorts) {
+				liqBlock.makeExtra(w, lx + p[0], ly + p[1], lz + p[2]);
+			}
+			BlockDummyable.safeRem = false;
+		}
 	}
 
 	private static void placeFullFluidTank(World w, MachineFluidTank tankBlock,
@@ -1005,12 +1030,16 @@ public final class EuropaStarterBaseBuilder {
 		set(w, -8, y2, 1, col, COL_GRAY);
 		if(ModBlocks.deco_computer != null) set(w, -8, y2 + 1, 0, ModBlocks.deco_computer, 12);
 
-		// ---- A2. 一楼西北左侧收纳与终端区：统一放置电脑 + 共 4 个铁箱（西南角完整让给回旋楼梯） ----
-		set(w, -8, INSIDE_Y, -9, col, COL_GRAY);
-		if(ModBlocks.deco_computer != null) set(w, -8, INSIDE_Y + 1, -9, ModBlocks.deco_computer, 4);
-		// 铁箱 #1：生存与探测物资
-		set(w, -7, INSIDE_Y, -9, crateIron, 0);
-		fillCrate(w, -7, INSIDE_Y, -9, new ItemStack[] {
+		// ---- A2. 一楼西北角随机堆叠补给箱区 (X ∈ [-8, -3], Z ∈ [-9, -4], Y = 67..70) ----
+		//   · 每个新存档按种子随机数量：星辉补给箱 5~7、武器补给箱 2~5、罐头补给箱 9~15、危险品补给箱 3~7（合计 19~34 个）
+		//   · 严格逐层向上堆叠，确保 BlockFalling 类补给箱均有坚实支撑不塌落，且不挡西侧温室门与顶部灯具
+		buildRandomSupplyPile(w);
+
+		// ---- A3. 一楼北窗中段储物铁箱与终端区 (X = -2..0, Z = -9)：原西北铁箱与电脑移至中间位置 ----
+		// 铁箱 #1 (-2, 67, -9)：生存与探测物资（上方摆放电脑终端）
+		set(w, -2, INSIDE_Y, -9, crateIron, 0);
+		if(ModBlocks.deco_computer != null) set(w, -2, INSIDE_Y + 1, -9, ModBlocks.deco_computer, 4);
+		fillCrate(w, -2, INSIDE_Y, -9, new ItemStack[] {
 			new ItemStack(ModItems.geiger_counter, 1),
 			new ItemStack(ModItems.radaway, 4),
 			new ItemStack(ModItems.canned_conserve, 12, 0),
@@ -1018,10 +1047,30 @@ public final class EuropaStarterBaseBuilder {
 			new ItemStack(Items.iron_shovel, 1),
 			new ItemStack(Blocks.torch, 16)
 		});
-		// 铁箱 #2、#3、#4：空储物铁箱（左侧总计 4 个铁箱）
-		set(w, -6, INSIDE_Y, -9, crateIron, 0);
-		set(w, -8, INSIDE_Y, -8, crateIron, 0);
-		set(w, -8, INSIDE_Y, -7, crateIron, 0);
+		// 铁箱 #2 (-1, 67, -9)：防御炮塔与弹药补给（5× 哨兵炮塔“布朗” + 10 组 9mm 普通弹 + 2× 高能微波炮塔“麦克斯韦” + 7× 炮塔 AI 芯片）
+		set(w, -1, INSIDE_Y, -9, crateIron, 0);
+		List<ItemStack> defenseLoot = new ArrayList<ItemStack>(24);
+		if(ModBlocks.turret_sentry != null) {
+			defenseLoot.add(new ItemStack(ModBlocks.turret_sentry, 5));
+		}
+		if(ModItems.ammo_standard != null) {
+			int p9Meta = GunFactory.EnumAmmo.P9_SP.ordinal();
+			for(int s = 0; s < 10; s++) {
+				defenseLoot.add(new ItemStack(ModItems.ammo_standard, 64, p9Meta));
+			}
+		}
+		if(ModBlocks.turret_maxwell != null) {
+			defenseLoot.add(new ItemStack(ModBlocks.turret_maxwell, 2));
+		}
+		if(ModItems.turret_chip != null) {
+			// turret_chip 最大堆叠为 1，逐格放入 7 个
+			for(int c = 0; c < 7; c++) {
+				defenseLoot.add(new ItemStack(ModItems.turret_chip, 1));
+			}
+		}
+		fillCrate(w, -1, INSIDE_Y, -9, defenseLoot.toArray(new ItemStack[defenseLoot.size()]));
+		// 铁箱 #3 (0, 67, -9)：空储物铁箱
+		set(w, 0, INSIDE_Y, -9, crateIron, 0);
 
 		// ---- B. 主舱东北科研与加工区：工作台、双熔炉、铁砧、护甲台、终端 ----
 		set(w, 4, INSIDE_Y, -9, col, COL_GRAY);
@@ -1039,10 +1088,10 @@ public final class EuropaStarterBaseBuilder {
 		if(ModBlocks.anvil_iron != null)          set(w, 8, INSIDE_Y, -7, ModBlocks.anvil_iron, 4);
 		if(ModBlocks.machine_armor_table != null) set(w, 8, INSIDE_Y, -6, ModBlocks.machine_armor_table, 0);
 
-		// ---- D. 东翼(储罐公用舱)物资箱 ----
-		// 1) 钢制工业起步箱 (11, 67, -8)
-		set(w, 11, INSIDE_Y, -8, crateSteel, 0);
-		fillCrate(w, 11, INSIDE_Y, -8, new ItemStack[] {
+		// ---- D. 东翼(储罐公用舱)物资箱与空钢桶 ----
+		// 1) 合并后的单个钢箱 (13, 67, -8)：合并原工业起步物资 + 6 个空耐酸铅陶罐
+		set(w, 13, INSIDE_Y, -8, crateSteel, 0);
+		fillCrate(w, 13, INSIDE_Y, -8, new ItemStack[] {
 			new ItemStack(Items.iron_ingot, 24),
 			new ItemStack(ModItems.ingot_copper, 24),
 			new ItemStack(ModItems.ingot_lead, 24),
@@ -1051,15 +1100,21 @@ public final class EuropaStarterBaseBuilder {
 			new ItemStack(Blocks.clay, 32),
 			new ItemStack(Items.coal, 32, 1), // 木炭
 			new ItemStack(Blocks.log, 24, 0),
-			new ItemStack(Items.paper, 16)
+			new ItemStack(Items.paper, 16),
+			com.makentmgreatagain.init.ModItems.acid_carboy != null
+					? new ItemStack(com.makentmgreatagain.init.ModItems.acid_carboy, 6, ItemAcidCarboy.META_EMPTY)
+					: null,
+			ModBlocks.machine_intake != null ? new ItemStack(ModBlocks.machine_intake, 1) : null,
+			ModBlocks.machine_drain != null ? new ItemStack(ModBlocks.machine_drain, 1) : null,
+			ModBlocks.fluid_duct_neo != null ? new ItemStack(ModBlocks.fluid_duct_neo, 16) : null
 		});
 
-		// 2) 耐酸容器箱 (13, 67, -8)：只给空耐酸铅陶罐（淡水在旁边 256,000 mB 大储罐内，不给水桶）
-		set(w, 13, INSIDE_Y, -8, crateIron, 0);
-		if(com.makentmgreatagain.init.ModItems.acid_carboy != null) {
-			fillCrate(w, 13, INSIDE_Y, -8, new ItemStack[] {
-				new ItemStack(com.makentmgreatagain.init.ModItems.acid_carboy, 6, ItemAcidCarboy.META_EMPTY)
-			});
+		// 2) 西北角落堆放 4 个全空钢桶 (11,67,-8)、(10,67,-7)、(10,67,-8) 及其上方的 (10,68,-8)
+		if(ModBlocks.barrel_steel != null) {
+			set(w, 11, INSIDE_Y,     -8, ModBlocks.barrel_steel, 0);
+			set(w, 10, INSIDE_Y,     -7, ModBlocks.barrel_steel, 0);
+			set(w, 10, INSIDE_Y,     -8, ModBlocks.barrel_steel, 0);
+			set(w, 10, INSIDE_Y + 1, -8, ModBlocks.barrel_steel, 0);
 		}
 
 		// ---- E. 西翼(生态温室)农资补给箱（含 4 棵丛林树苗用于前期压树脂生橡胶） ----
@@ -1076,7 +1131,7 @@ public final class EuropaStarterBaseBuilder {
 
 		// ---- F. 南侧气闸装备柜：4 套满电 M1TTY 环境套装（每套预装满氧 PLSS）+ 1 备用 PLSS + 5 枚耐酸防腐覆层插件 + 2 空陶罐 + 1 气象探测预警仪 ----
 		set(w, 2, INSIDE_Y, 9, crateIron, 0);
-		ItemStack[] gearItems = new ItemStack[24];
+		ItemStack[] gearItems = new ItemStack[25];
 		int gi = 0;
 		for(int setIdx = 0; setIdx < 4; setIdx++) {
 			ItemStack helmet = makeChargedArmor(ModItems.envsuit_helmet);
@@ -1106,6 +1161,9 @@ public final class EuropaStarterBaseBuilder {
 		gearItems[gi++] = com.makentmgreatagain.init.ModItems.storm_barometer != null
 				? new ItemStack(com.makentmgreatagain.init.ModItems.storm_barometer, 1)
 				: null;
+		gearItems[gi++] = com.makentmgreatagain.init.ModItems.atmosphere_detector != null
+				? new ItemStack(com.makentmgreatagain.init.ModItems.atmosphere_detector, 1)
+				: null;
 		fillCrate(w, 2, INSIDE_Y, 9, gearItems);
 
 		// ---- G. 舱内警示与功能标牌（随建图时的游戏语言自动生成中文或英文） ----
@@ -1132,6 +1190,47 @@ public final class EuropaStarterBaseBuilder {
 				loc("mnga.europa.sign.airlock.2"),
 				loc("mnga.europa.sign.airlock.3"),
 				loc("mnga.europa.sign.airlock.4"));
+	}
+
+	/** 在一楼西北角按当前存档种子随机堆叠补给箱（星辉 5~7、武器 2~5、罐头 9~15、危险品 3~7）。 */
+	private static void buildRandomSupplyPile(World w) {
+		Random rng = new Random(w.getSeed() ^ 0x5E7A11F3C9B204D1L);
+		int ammoCount   = 5 + rng.nextInt(3); // 5..7 星辉补给箱
+		int weaponCount = 2 + rng.nextInt(4); // 2..5 武器补给箱
+		int canCount    = 9 + rng.nextInt(7); // 9..15 罐头补给箱
+		int leadCount   = 3 + rng.nextInt(5); // 3..7 危险品补给箱
+
+		List<Block> crates = new ArrayList<Block>(34);
+		for(int i = 0; i < ammoCount && ModBlocks.crate_ammo != null; i++)     crates.add(ModBlocks.crate_ammo);
+		for(int i = 0; i < weaponCount && ModBlocks.crate_weapon != null; i++) crates.add(ModBlocks.crate_weapon);
+		for(int i = 0; i < canCount && ModBlocks.crate_can != null; i++)       crates.add(ModBlocks.crate_can);
+		for(int i = 0; i < leadCount && ModBlocks.crate_lead != null; i++)     crates.add(ModBlocks.crate_lead);
+		Collections.shuffle(crates, rng);
+
+		// 34 个严格自底向上、靠西北内墙逐级收窄的堆叠槽位（第 1 层 19 格，第 2 层 10 格，第 3 层 4 格，第 4 层 1 格）
+		int[][] slots = new int[][] {
+			// 第 1 层 (Y = INSIDE_Y, 共 19 格，最小总数 19 时恰好铺满底座)
+			{ -8, 0, -9 }, { -7, 0, -9 }, { -6, 0, -9 }, { -5, 0, -9 }, { -4, 0, -9 }, { -3, 0, -9 },
+			{ -8, 0, -8 }, { -7, 0, -8 }, { -6, 0, -8 }, { -5, 0, -8 }, { -4, 0, -8 },
+			{ -8, 0, -7 }, { -7, 0, -7 }, { -6, 0, -7 },
+			{ -8, 0, -6 }, { -7, 0, -6 }, { -6, 0, -6 },
+			{ -8, 0, -5 }, { -8, 0, -4 },
+			// 第 2 层 (Y = INSIDE_Y + 1, 共 10 格，均坐落于第 1 层之上)
+			{ -8, 1, -9 }, { -7, 1, -9 }, { -6, 1, -9 }, { -5, 1, -9 },
+			{ -8, 1, -8 }, { -7, 1, -8 }, { -6, 1, -8 },
+			{ -8, 1, -7 }, { -7, 1, -7 },
+			{ -8, 1, -6 },
+			// 第 3 层 (Y = INSIDE_Y + 2, 共 4 格，均坐落于第 2 层之上)
+			{ -8, 2, -9 }, { -7, 2, -9 }, { -8, 2, -8 }, { -7, 2, -8 },
+			// 第 4 层 (Y = INSIDE_Y + 3, 1 格，坐落于第 3 层之上)
+			{ -8, 3, -9 }
+		};
+
+		int count = Math.min(crates.size(), slots.length);
+		for(int i = 0; i < count; i++) {
+			int[] p = slots[i];
+			set(w, p[0], INSIDE_Y + p[1], p[2], crates.get(i), 0);
+		}
 	}
 
 	/** 生成满电动力护甲单件（如 M1TTY 环境套装）。 */

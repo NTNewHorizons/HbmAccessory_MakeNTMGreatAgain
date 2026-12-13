@@ -105,13 +105,77 @@ public final class EuropaClientHandler {
 		serverTargetHaze = MathHelper.clamp_float(haze, 0.0F, 1.0F);
 	}
 
+	/** 服务端同步下来的当前玩家所在舱室气池状态（-1 = 室外/无舱室）。 */
+	private static volatile int clientRoomStatus = -1;
+	private static volatile float clientRoomO2 = 0.0F;
+	private static volatile float clientRoomCO2 = 0.0F;
+	private static volatile float clientRoomOther = 0.0F;
+	private static volatile int clientRoomHazard = 0;
+
+	/** 随身大气检测仪详细遥测快照（气压 kPa + 全部气态流体组分，与洗涤机完全一致）。 */
+	private static volatile float clientPressureKpa = 101.3F;
+	private static volatile int clientRoomVolume = 0;
+	private static volatile float clientRoomRaw = 1.0F;
+	private static volatile float clientRoomSmoke = 0.0F;
+	private static volatile float clientRoomSteam = 0.0F;
+	private static volatile int clientOtherGasTotalTypes = 0;
+	private static volatile String[] clientOtherGasNames = new String[0];
+	private static volatile float[] clientOtherGasRatios = new float[0];
+	private static volatile byte[] clientOtherGasFlags = new byte[0];
+
+	public static void setServerDetectorDetail(float pressureKpa, int roomVolume,
+			float rawRatio, float smokeRatio, float steamRatio,
+			int totalOtherTypes, String[] otherNames, float[] otherRatios, byte[] otherFlags) {
+		clientPressureKpa = pressureKpa;
+		clientRoomVolume = Math.max(0, roomVolume);
+		clientRoomRaw = MathHelper.clamp_float(rawRatio, 0.0F, 1.0F);
+		clientRoomSmoke = MathHelper.clamp_float(smokeRatio, 0.0F, 1.0F);
+		clientRoomSteam = MathHelper.clamp_float(steamRatio, 0.0F, 1.0F);
+		clientOtherGasTotalTypes = Math.max(0, totalOtherTypes);
+		clientOtherGasNames = otherNames != null ? otherNames : new String[0];
+		clientOtherGasRatios = otherRatios != null ? otherRatios : new float[0];
+		clientOtherGasFlags = otherFlags != null ? otherFlags : new byte[0];
+	}
+
 	public static void setServerAtmosphereState(float haze, boolean inEuropa, int dimId) {
+		setServerAtmosphereState(haze, inEuropa, dimId, (byte) -1, 0.0F, 0.0F, 0.0F, (byte) 0);
+	}
+
+	public static void setServerAtmosphereState(float haze, boolean inEuropa, int dimId,
+			byte roomStatus, float o2Ratio, float co2Ratio, float otherRatio, byte hazardFlags) {
 		if(inEuropa) {
 			serverTargetHaze = MathHelper.clamp_float(haze, 0.0F, 1.0F);
 			serverTargetHazeDim = dimId;
+			clientRoomStatus = roomStatus;
+			clientRoomO2 = MathHelper.clamp_float(o2Ratio, 0.0F, 1.0F);
+			clientRoomCO2 = MathHelper.clamp_float(co2Ratio, 0.0F, 1.0F);
+			clientRoomOther = MathHelper.clamp_float(otherRatio, 0.0F, 1.0F);
+			clientRoomHazard = hazardFlags & 0xFF;
+			if(roomStatus != EuropaRoomAtmosphere.STATUS_SEALED
+					&& roomStatus != EuropaRoomAtmosphere.STATUS_DEPRESSURIZING) {
+				clientRoomVolume = 0;
+				clientRoomRaw = 1.0F;
+				clientRoomSmoke = 0.0F;
+				clientRoomSteam = 0.0F;
+				clientOtherGasTotalTypes = 0;
+				clientOtherGasNames = new String[0];
+				clientOtherGasRatios = new float[0];
+				clientOtherGasFlags = new byte[0];
+			}
 		} else if(serverTargetHazeDim == dimId || serverTargetHazeDim == Integer.MIN_VALUE) {
 			serverTargetHaze = 0.0F;
 			serverTargetHazeDim = Integer.MIN_VALUE;
+			clientRoomStatus = -1;
+			clientRoomO2 = 0.0F;
+			clientRoomCO2 = 0.0F;
+			clientRoomOther = 0.0F;
+			clientRoomHazard = 0;
+			clientPressureKpa = 101.3F;
+			clientRoomVolume = 0;
+			clientOtherGasTotalTypes = 0;
+			clientOtherGasNames = new String[0];
+			clientOtherGasRatios = new float[0];
+			clientOtherGasFlags = new byte[0];
 		}
 	}
 
@@ -166,6 +230,11 @@ public final class EuropaClientHandler {
 		if(mc == null || mc.theWorld == null || mc.thePlayer == null) {
 			serverTargetHaze = 1.0F;
 			serverTargetHazeDim = Integer.MIN_VALUE;
+			clientRoomStatus = -1;
+			clientRoomO2 = 0.0F;
+			clientRoomCO2 = 0.0F;
+			clientRoomOther = 0.0F;
+			clientRoomHazard = 0;
 			smoothedHaze = 0.0F;
 			ticksInEuropa = 0;
 			stormState = EuropaStormManager.STATE_CALM;
@@ -176,11 +245,13 @@ public final class EuropaClientHandler {
 			smoothedWindFactor = 0.0F;
 			smoothedRain = 0.0F;
 			VolcanoEruptionFX.clearAll();
+			HeadlampLightController.clear();
 			EuropaLostMode.clearClientSyncedState();
 			return;
 		}
 		if(!mc.isGamePaused()) {
 			VolcanoEruptionFX.tick(mc.theWorld);
+			HeadlampLightController.tick(mc);
 		}
 		// 欧罗巴失联存档内客户端同步锁定普通难度，防止通过选项菜单改回和平/简单/困难
 		if(EuropaLostMode.isEuropaSave(mc.theWorld)) {
@@ -571,11 +642,12 @@ public final class EuropaClientHandler {
 		}
 	}
 
-	/** 在全部透明海面 (Pass 1) 渲染完毕之后绘制欧罗巴绿色酸雨，并在世界通道末尾确保关闭 GL_FOG 防止高空泄漏至 HUD。 */
+	/** 在全部透明海面 (Pass 1) 渲染完毕之后绘制洗涤机范围预览与欧罗巴绿色酸雨，并在世界通道末尾确保关闭 GL_FOG 防止高空泄漏至 HUD。 */
 	@SubscribeEvent(priority = EventPriority.LOW)
 	public void onRenderWorldLast(RenderWorldLastEvent event) {
 		Minecraft mc = Minecraft.getMinecraft();
 		if(mc == null || mc.theWorld == null || mc.renderViewEntity == null) return;
+		ScrubberRangeRenderer.render(event.partialTicks);
 		if(!EuropaLostMode.isEuropaWorld(mc.theWorld)) return;
 		EuropaAcidRainRenderer.INSTANCE.render(event.partialTicks, mc.theWorld, mc);
 		GL11.glDisable(GL11.GL_FOG);
@@ -722,6 +794,153 @@ public final class EuropaClientHandler {
 		GL11.glPopAttrib();
 
 		GuiIngameForge.right_height += 6;
+	}
+
+	/**
+	 * 实时大气 HUD：仅当玩家背包或快捷栏携带「随身大气检测仪」（类似盖革计数器）时显示；
+	 * 渲染于屏幕右下角，避免与 HBM 左上角污染/信息 HUD、右上角小地图及左下角盖革计数器重叠。
+	 */
+	@SubscribeEvent
+	public void onRenderCleanRoomHud(RenderGameOverlayEvent.Post event) {
+		if(event.type != RenderGameOverlayEvent.ElementType.HOTBAR) return;
+		Minecraft mc = Minecraft.getMinecraft();
+		if(mc == null || mc.theWorld == null || mc.thePlayer == null || mc.gameSettings.showDebugInfo) return;
+		if(!ItemAtmosphereDetector.hasDetectorInInventory(mc.thePlayer)) return;
+
+		boolean inEuropa = EuropaLostMode.isEuropaWorld(mc.theWorld);
+		renderPortableAtmosphereDetectorHud(mc, event.resolution.getScaledWidth(), event.resolution.getScaledHeight(),
+				inEuropa, clientRoomStatus);
+	}
+
+	private static String resolveRoomWarningLine() {
+		if((clientRoomHazard & 1) != 0 && (clientRoomHazard & 2) != 0) {
+			return I18n.format("mnga.europa.hud.warn_toxic_corrosive");
+		}
+		if((clientRoomHazard & 1) != 0) {
+			return I18n.format("mnga.europa.hud.warn_toxic");
+		}
+		if((clientRoomHazard & 2) != 0) {
+			return I18n.format("mnga.europa.hud.warn_corrosive");
+		}
+		if(clientRoomO2 < 0.05F) {
+			return I18n.format("mnga.europa.hud.warn_suffocation");
+		}
+		if(clientRoomO2 < 0.10F) {
+			return I18n.format("mnga.europa.hud.warn_hypoxia");
+		}
+		if(clientRoomO2 < 0.15F) {
+			return I18n.format("mnga.europa.hud.warn_low_o2");
+		}
+		return null;
+	}
+
+	private static int resolveRoomWarningColor() {
+		if((clientRoomHazard & 1) != 0 && (clientRoomHazard & 2) != 0) return 0xFF55FF;
+		if((clientRoomHazard & 1) != 0) return 0xDD66FF;
+		if((clientRoomHazard & 2) != 0) return 0xBBFF44;
+		if(clientRoomO2 < 0.05F) return 0xFF3333;
+		if(clientRoomO2 < 0.10F) return 0xFF8844;
+		return 0xFFDD55;
+	}
+
+	private static void renderPortableAtmosphereDetectorHud(Minecraft mc, int screenW, int screenH, boolean inEuropa, int st) {
+		java.util.ArrayList<String> lines = new java.util.ArrayList<String>(10);
+		java.util.ArrayList<Integer> colors = new java.util.ArrayList<Integer>(10);
+
+		if(!inEuropa) {
+			lines.add("101.3 kPa (1.00 atm)");
+			colors.add(Integer.valueOf(0x55FFFF));
+			lines.add(I18n.format("item.atmosphere_detector.hud.overworld_air"));
+			colors.add(Integer.valueOf(0xCCCCCC));
+		} else {
+			boolean inRoom = (st == EuropaRoomAtmosphere.STATUS_SEALED || st == EuropaRoomAtmosphere.STATUS_DEPRESSURIZING);
+			float kpa = inRoom ? clientPressureKpa : (clientPressureKpa > 1.0F ? clientPressureKpa : stormPressureKpa);
+			String kpaStr = String.format(java.util.Locale.US, "%.1f", Float.valueOf(kpa));
+			String atmStr = String.format(java.util.Locale.US, "%.2f", Float.valueOf(kpa / 101.325F));
+
+			String tag = (st == EuropaRoomAtmosphere.STATUS_DEPRESSURIZING)
+					? " [" + I18n.format("item.atmosphere_detector.hud.tag_dep") + "]"
+					: (!inRoom ? " [" + I18n.format("item.atmosphere_detector.hud.tag_out") + "]" : "");
+			int pCol = (kpa > 125.0F) ? 0xFFAA00 : (kpa < 80.0F ? 0xFF5555 : (kpa < 98.0F ? 0xFFFF55 : 0x55FFFF));
+			lines.add(kpaStr + " kPa (" + atmStr + " atm)" + tag);
+			colors.add(Integer.valueOf(pCol));
+
+			if(!inRoom) {
+				lines.add(I18n.format("mnga.europa.fluid.eeloo_raw") + ": 100.0%");
+				colors.add(Integer.valueOf(0xAADD44));
+			} else {
+				String o2Name = I18n.format("mnga.europa.fluid.oxygen");
+				String co2Name = com.hbm.inventory.fluid.Fluids.CARBONDIOXIDE.getLocalizedName();
+				int o2Col = (clientRoomO2 < 0.05F) ? 0xFF3333
+						: (clientRoomO2 < 0.10F ? 0xFF6644
+						: (clientRoomO2 < 0.15F ? 0xFFFF55 : 0x55FFFF));
+				lines.add(String.format(java.util.Locale.US, "%s: %.1f%%", o2Name, Float.valueOf(clientRoomO2 * 100.0F)));
+				colors.add(Integer.valueOf(o2Col));
+
+				lines.add(String.format(java.util.Locale.US, "%s: %.1f%%", co2Name, Float.valueOf(clientRoomCO2 * 100.0F)));
+				colors.add(Integer.valueOf(0xCCCCCC));
+
+				if(clientRoomRaw >= 0.001F) {
+					lines.add(String.format(java.util.Locale.US, "%s: %.1f%%",
+							I18n.format("mnga.europa.fluid.eeloo_raw"), Float.valueOf(clientRoomRaw * 100.0F)));
+					colors.add(Integer.valueOf(0xAADD44));
+				}
+				if(clientRoomSteam >= 0.001F) {
+					lines.add(String.format(java.util.Locale.US, "%s: %.1f%%",
+							com.hbm.inventory.fluid.Fluids.STEAM.getLocalizedName(), Float.valueOf(clientRoomSteam * 100.0F)));
+					colors.add(Integer.valueOf(0xFFFFFF));
+				}
+				if(clientRoomSmoke >= 0.001F) {
+					lines.add(String.format(java.util.Locale.US, "%s: %.1f%%",
+							com.hbm.inventory.fluid.Fluids.SMOKE.getLocalizedName(), Float.valueOf(clientRoomSmoke * 100.0F)));
+					colors.add(Integer.valueOf(0xAAAAAA));
+				}
+
+				String[] names = clientOtherGasNames;
+				float[] ratios = clientOtherGasRatios;
+				byte[] flags = clientOtherGasFlags;
+				int shown = Math.min(names.length, ratios.length);
+				for(int i = 0; i < shown; i++) {
+					if(ratios[i] < 0.0005F) continue;
+					com.hbm.inventory.fluid.FluidType ft = com.hbm.inventory.fluid.Fluids.fromName(names[i]);
+					String disp = (ft != null && ft != com.hbm.inventory.fluid.Fluids.NONE) ? ft.getLocalizedName() : names[i];
+					byte f = (i < flags.length) ? flags[i] : 0;
+					int gc = ((f & 1) != 0) ? 0xFF55FF : (((f & 2) != 0) ? 0xAAFF44 : 0xFFAA00);
+					lines.add(String.format(java.util.Locale.US, "%s: %.1f%%", disp, Float.valueOf(ratios[i] * 100.0F)));
+					colors.add(Integer.valueOf(gc));
+				}
+				if(clientOtherGasTotalTypes > shown) {
+					lines.add(I18n.format("item.atmosphere_detector.hud.more_gases",
+							Integer.valueOf(clientOtherGasTotalTypes - shown)));
+					colors.add(Integer.valueOf(0x999999));
+				}
+
+				String warn = resolveRoomWarningLine();
+				if(warn != null) {
+					lines.add(warn);
+					colors.add(Integer.valueOf(resolveRoomWarningColor()));
+				}
+			}
+		}
+
+		int maxW = 0;
+		for(int i = 0; i < lines.size(); i++) {
+			int sw = mc.fontRenderer.getStringWidth(lines.get(i));
+			if(sw > maxW) maxW = sw;
+		}
+		int boxH = lines.size() * 10 + 4;
+		int x = Math.max(6, screenW - maxW - 8);
+		int y = Math.max(6, screenH - boxH - 6);
+		// HBM 原生风格极简暗底框 + 1px 细边
+		Gui.drawRect(x - 3, y - 2, x + maxW + 4, y + boxH, 0x80000000);
+		Gui.drawRect(x - 4, y - 3, x + maxW + 5, y - 2, 0xAA4A5560);
+		Gui.drawRect(x - 4, y + boxH, x + maxW + 5, y + boxH + 1, 0xAA4A5560);
+		Gui.drawRect(x - 4, y - 2, x - 3, y + boxH, 0xAA4A5560);
+		Gui.drawRect(x + maxW + 4, y - 2, x + maxW + 5, y + boxH, 0xAA4A5560);
+		for(int i = 0; i < lines.size(); i++) {
+			mc.fontRenderer.drawStringWithShadow(lines.get(i), x, y + i * 10, colors.get(i).intValue());
+		}
+		GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
 	}
 
 	// ---- 创建世界界面：选择「欧罗巴失联」时自动将默认世界名切换为「欧罗巴失联 / Europa Lost」 ----

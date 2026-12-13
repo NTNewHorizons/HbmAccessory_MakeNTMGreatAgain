@@ -33,13 +33,13 @@ import net.minecraft.world.World;
  *   <li><b>对称核心碰撞箱 + 真实世界坐标 8 足步进 IK</b>：物理核心 {@code 1.65×1.65} 紧贴岩面绝不悬空架出山崖，
  *       视觉包络仍保持 {@code 2.4×2.5} 的巨型高脚异虫压迫感；8 条蛛足各自维护独立的世界落足点（含向岩壁内侧回抓射线），
  *       交替四足步态钉死岩石推进，彻底告别滑冰与僵直悬空；</li>
- *   <li>战斗：高血量、近战扑咬与悬崖伏击飞扑、蓄力甩射扇形磷化骨刺齐射（常规 3 发 / 狂暴 5 发）、半血狂暴断棘。</li>
+ *   <li>战斗：高血量、极高机动近战撕咬（必须用螯肢/口器正对玩家才可咬击）与悬崖猛扑、半血狂暴断棘（已移除远程骨刺齐射）。</li>
  * </ul>
  */
 public class EntityBoneSpider extends EntityMob {
 
 	private static final int DW_FLAGS = 16;        // bit0=狂暴, bit1=贴附表面, bit2=飞扑
-	private static final int DW_VOLLEY_TICKS = 17; // 骨刺齐射动画倒计时 (0..20)
+	private static final int DW_VOLLEY_TICKS = 17; // 保留同步槽兼容渲染器（恒为 0）
 	private static final int DW_BITE_TICKS = 18;   // 螯肢撕咬动画倒计时 (0..12)
 	private static final int DW_NORM_X = 19;       // 连续 3D 表面法线 N.x
 	private static final int DW_NORM_Y = 20;       // 连续 3D 表面法线 N.y
@@ -57,9 +57,7 @@ public class EntityBoneSpider extends EntityMob {
 	public static final float[] LEG_Z_OFF_SHARED    = new float[] { -5.5F, -1.0F, 3.5F, 8.0F };
 
 	// ---- 服务端战斗与 3D 表面运动状态 ----
-	private int volleyCooldown = 50;
-	private int volleyChargeTicks = 0;
-	private int pounceCooldown = 40;
+	private int pounceCooldown = 30;
 	private int meleeCooldown = 0;
 	private boolean shedTriggered = false;
 
@@ -68,6 +66,7 @@ public class EntityBoneSpider extends EntityMob {
 	private double wanderDirX = 0.0D, wanderDirY = 0.0D, wanderDirZ = 1.0D;
 	private int wanderTimer = 0;
 	private int wanderPauseTimer = 0;
+	private int stuckTicks = 0;
 	private int detachGraceTicks = 0;
 	private double stepSoundAccum = 0.0D;
 
@@ -132,7 +131,8 @@ public class EntityBoneSpider extends EntityMob {
 	protected void applyEntityAttributes() {
 		super.applyEntityAttributes();
 		this.getEntityAttribute(SharedMonsterAttributes.maxHealth).setBaseValue(90.0D);
-		this.getEntityAttribute(SharedMonsterAttributes.movementSpeed).setBaseValue(0.33D);
+		// 机动性提高 1 倍（×2.0）：0.33 -> 0.66
+		this.getEntityAttribute(SharedMonsterAttributes.movementSpeed).setBaseValue(0.66D);
 		this.getEntityAttribute(SharedMonsterAttributes.attackDamage).setBaseValue(9.0D);
 		this.getEntityAttribute(SharedMonsterAttributes.followRange).setBaseValue(32.0D);
 		this.getEntityAttribute(SharedMonsterAttributes.knockbackResistance).setBaseValue(0.55D);
@@ -347,7 +347,6 @@ public class EntityBoneSpider extends EntityMob {
 		super.onLivingUpdate();
 
 		if(!this.worldObj.isRemote) {
-			if(this.volleyCooldown > 0) this.volleyCooldown--;
 			if(this.pounceCooldown > 0) this.pounceCooldown--;
 			if(this.meleeCooldown > 0) this.meleeCooldown--;
 			if(this.detachGraceTicks > 0) this.detachGraceTicks--;
@@ -364,6 +363,7 @@ public class EntityBoneSpider extends EntityMob {
 			EntityLivingBase target = this.getAttackTarget();
 			if(target != null && target.isEntityAlive()) {
 				if(target instanceof EntityBoneSpider || target instanceof EntityFluoriteGolem
+						|| target instanceof EntitySilicaWheel || target instanceof EntityAcidPitcher
 						|| target instanceof EntityEuropaFish) {
 					this.setAttackTarget(null);
 					target = null;
@@ -376,9 +376,6 @@ public class EntityBoneSpider extends EntityMob {
 
 			if(target != null) {
 				tickCombatSkills(target);
-			} else if(this.volleyChargeTicks > 0) {
-				this.volleyChargeTicks = 0;
-				this.dataWatcher.updateObject(DW_VOLLEY_TICKS, Byte.valueOf((byte) 0));
 			}
 		} else {
 			updateClientBasisAndProceduralLegs();
@@ -450,8 +447,8 @@ public class EntityBoneSpider extends EntityMob {
 					// 距离越近权重按 1 / (d^2 + 0.08)^2 急剧放大，确保脚下与紧贴岩壁起主导作用
 					double inv = 1.0D / (distSq + 0.08D);
 					double w = inv * inv;
-					// 轻微偏好支撑面在下方或侧面，防止靠近屋顶天花板时意外被吸倒挂
-					if(dy < -0.15D) w *= 0.25D;
+					// 忽略头顶/屋檐下侧方块，彻底杜绝爬到屋顶棱角时被吸成倒挂翻滚
+					if(dy < -0.05D) continue;
 					sumX += (dx / dist) * w;
 					sumY += (dy / dist) * w;
 					sumZ += (dz / dist) * w;
@@ -477,18 +474,21 @@ public class EntityBoneSpider extends EntityMob {
 				double tnx = sumX / sLen;
 				double tny = sumY / sLen;
 				double tnz = sumZ / sLen;
-				// 限制最大翻仰角在 98° 内（不倒挂天花板，但可流畅贴爬 90° 绝壁与微内倾岩壁）
-				if(tny < -0.14D) {
-					tny = -0.14D;
+				// 限制最大倾角在 89° 内（tny >= 0.02），可稳贴 90° 绝壁但绝不翻成倒挂/头朝下翻跟头
+				if(tny < 0.02D) {
+					tny = 0.02D;
 					double hl = Math.sqrt(tnx * tnx + tnz * tnz);
 					if(hl > 1e-4D) {
 						double s = Math.sqrt(1.0D - tny * tny) / hl;
 						tnx *= s; tnz *= s;
+					} else {
+						tnx = 0.0D; tny = 1.0D; tnz = 0.0D;
 					}
 				}
-				this.srvNormX += (tnx - this.srvNormX) * 0.34D;
-				this.srvNormY += (tny - this.srvNormY) * 0.34D;
-				this.srvNormZ += (tnz - this.srvNormZ) * 0.34D;
+				double normRate = (target != null) ? 0.30D : 0.22D;
+				this.srvNormX += (tnx - this.srvNormX) * normRate;
+				this.srvNormY += (tny - this.srvNormY) * normRate;
+				this.srvNormZ += (tnz - this.srvNormZ) * normRate;
 				double nl = Math.sqrt(this.srvNormX * this.srvNormX + this.srvNormY * this.srvNormY + this.srvNormZ * this.srvNormZ);
 				if(nl > 1e-5D) {
 					this.srvNormX /= nl; this.srvNormY /= nl; this.srvNormZ /= nl;
@@ -498,30 +498,40 @@ public class EntityBoneSpider extends EntityMob {
 			relaxNormalToUp();
 		}
 
-		// 2. 计算期望 3D 移动方向并投影到当前表面切平面
-		double desX = 0.0D, desY = 0.0D, desZ = 0.0D;
-		double speed = isEnraged() ? 0.25D : 0.195D;
-		boolean wantMove = false;
+		// 统计位移停滞计数，取代原先“贴墙 isCollidedHorizontally 就每 8 tick 乱换方向”的抽搐逻辑
+		double stepMoved = Math.sqrt(
+				(this.posX - this.prevPosX) * (this.posX - this.prevPosX)
+				+ (this.posY - this.prevPosY) * (this.posY - this.prevPosY)
+				+ (this.posZ - this.prevPosZ) * (this.posZ - this.prevPosZ));
+		if(target == null && this.wanderPauseTimer <= 0 && stepMoved < 0.035D) {
+			this.stuckTicks++;
+		} else {
+			this.stuckTicks = 0;
+		}
 
-		if(this.volleyChargeTicks > 0) {
-			// 蓄力甩射骨刺时抓紧岩面原地停稳
-			wantMove = false;
-		} else if(target != null) {
+		// 2. 计算期望 3D 移动方向并投影到当前表面切平面（机动性翻倍 ×2.0）
+		double desX = 0.0D, desY = 0.0D, desZ = 0.0D;
+		double speed = isEnraged() ? 0.50D : 0.39D;
+		boolean wantMove = false;
+		boolean wantFace = false;
+
+		if(target != null) {
 			double dx = target.posX - cx;
 			double dy = (target.posY + target.height * 0.45D) - cy;
 			double dz = target.posZ - cz;
 			double distSq = dx * dx + dy * dy + dz * dz;
+			double dist = Math.sqrt(Math.max(1e-6D, distSq));
+			desX = dx / dist;
+			desY = dy / dist;
+			desZ = dz / dist;
+			wantFace = true;
 
-			// 近身撕咬判定（支持在斜坡与绝壁上直接扑咬）
-			if(distSq <= 8.5D && this.meleeCooldown <= 0 && this.canEntityBeSeen(target)) {
+			// 近身撕咬判定：必须用嘴（躯干正前方 F）正对目标且口器进入咬合距离才可发动攻击
+			if(this.meleeCooldown <= 0 && canMouthBiteTarget(target)) {
 				this.attackEntityAsMob(target);
 			}
 
-			if(distSq > 2.8D) {
-				double dist = Math.sqrt(distSq);
-				desX = dx / dist;
-				desY = dy / dist;
-				desZ = dz / dist;
+			if(distSq > 2.5D) {
 				wantMove = true;
 			}
 		} else {
@@ -531,7 +541,8 @@ public class EntityBoneSpider extends EntityMob {
 				wantMove = false;
 			} else {
 				if(this.wanderTimer > 0) this.wanderTimer--;
-				if(this.wanderTimer <= 0 || (this.isCollidedHorizontally && this.rand.nextInt(8) == 0)) {
+				if(this.wanderTimer <= 0 || this.stuckTicks >= 16) {
+					this.stuckTicks = 0;
 					if(this.rand.nextInt(100) < 28 && this.wanderTimer <= 0) {
 						this.wanderPauseTimer = 25 + this.rand.nextInt(45);
 						this.wanderTimer = 50 + this.rand.nextInt(60);
@@ -542,62 +553,61 @@ public class EntityBoneSpider extends EntityMob {
 				desX = this.wanderDirX;
 				desY = this.wanderDirY;
 				desZ = this.wanderDirZ;
-				speed *= 0.62D;
+				speed *= 0.58D;
 				wantMove = true;
+				wantFace = true;
 			}
 		}
 
 		if(hasSurface) {
 			double tx = 0.0D, ty = 0.0D, tz = 0.0D;
-			if(wantMove) {
+			if(wantFace) {
 				// 投影期望方向到垂直于 N 的切平面
 				double dotDN = desX * this.srvNormX + desY * this.srvNormY + desZ * this.srvNormZ;
 				tx = desX - dotDN * this.srvNormX;
 				ty = desY - dotDN * this.srvNormY;
 				tz = desZ - dotDN * this.srvNormZ;
 				double tLen = Math.sqrt(tx * tx + ty * ty + tz * tz);
-				if(tLen > 0.04D) {
+				if(tLen > 0.08D) {
 					tx /= tLen; ty /= tLen; tz /= tLen;
 				} else {
-					// 目标正好在墙背面（des 平行于 -N）：向上翻越障碍
-					double upDot = this.srvNormY;
-					tx = -upDot * this.srvNormX;
-					ty = 1.0D - upDot * this.srvNormY;
-					tz = -upDot * this.srvNormZ;
-					double ul = Math.sqrt(tx * tx + ty * ty + tz * tz);
-					if(ul > 0.04D) {
-						tx /= ul; ty /= ul; tz /= ul;
-					} else {
-						tx = this.srvFwdX; ty = this.srvFwdY; tz = this.srvFwdZ;
-					}
+					// 目标几乎垂直于当前表面（在墙背面）：优先保持沿当前前向继续翻越，避免原地 180° 抖动
+					tx = this.srvFwdX; ty = this.srvFwdY; tz = this.srvFwdZ;
 				}
 
-				// 若前方紧贴垂直挡墙而当前法线还偏平，补充柔和向上攀升分量助其顺畅过渡到陡坡/岩壁
-				if(this.isCollidedHorizontally && ty < 0.35D) {
-					ty = Math.min(0.85D, ty + 0.55D);
+				// 仅在平地（srvNormY > 0.75）撞到前方立墙时补充向上爬墙分量；已在崖壁/棱角上时绝不强行反转 ty！
+				if(wantMove && this.srvNormY > 0.75D && this.isCollidedHorizontally && ty < 0.35D) {
+					ty = Math.min(0.82D, ty + 0.52D);
 					double tl = Math.sqrt(tx * tx + ty * ty + tz * tz);
 					if(tl > 1e-4D) { tx /= tl; ty /= tl; tz /= tl; }
 				}
 
-				// 沿表面切向平滑旋转躯干前向 F
-				slewServerForward(tx, ty, tz, 0.24D);
+				// 限角速率平滑转向（追敌 24°/tick 极快甩头对嘴，巡逻 10°/tick 沉稳不打转）
+				double maxTurnRad = (target != null) ? 0.42D : 0.175D;
+				slewServerForward(tx, ty, tz, maxTurnRad);
 			} else {
 				// 停驻时保持 F 严格正交于 N
 				orthonormalizeServerForward();
 			}
 
-			// 施加表面切向速度 + 沿 -N 的稳固表面吸附力（平地贴地、斜坡贴坡、绝壁贴墙，绝不悬空飘离！）
-			double adhesion = 0.125D;
+			// 施加表面切向速度 + 沿 -N 的表面吸附力：
+			// 跨过屋顶 90° 凸棱角（0.22 < srvNormY < 0.78）时降低吸附力，让切向速度顺畅带离棱角，绝不卡死在屋檐角打转！
+			boolean onConvexCorner = (this.srvNormY > 0.22D && this.srvNormY < 0.78D);
+			double adhesion = !wantMove ? 0.08D : (onConvexCorner ? 0.055D : 0.125D);
 			double moveSpeed = wantMove ? speed : 0.0D;
 			double targetVX = (wantMove ? this.srvFwdX * moveSpeed : 0.0D) - this.srvNormX * adhesion;
 			double targetVY = (wantMove ? this.srvFwdY * moveSpeed : 0.0D) - this.srvNormY * adhesion;
 			double targetVZ = (wantMove ? this.srvFwdZ * moveSpeed : 0.0D) - this.srvNormZ * adhesion;
 
-			this.motionX += (targetVX - this.motionX) * 0.48D;
-			this.motionY += (targetVY - this.motionY) * 0.48D;
-			this.motionZ += (targetVZ - this.motionZ) * 0.48D;
+			this.motionX += (targetVX - this.motionX) * 0.56D;
+			this.motionY += (targetVY - this.motionY) * 0.56D;
+			this.motionZ += (targetVZ - this.motionZ) * 0.56D;
 		} else {
-			orthonormalizeServerForward();
+			if(wantFace && target != null) {
+				slewServerForward(desX, 0.0D, desZ, 0.38D);
+			} else {
+				orthonormalizeServerForward();
+			}
 		}
 
 		// 同步实体基础朝向供视线/音效/头部追踪使用
@@ -655,9 +665,8 @@ public class EntityBoneSpider extends EntityMob {
 				swimX = dx / h;
 				swimZ = dz / h;
 			}
-			// 水面近身依然可咬击
-			double dy = (target.posY + target.height * 0.45D) - cy;
-			if(dx * dx + dy * dy + dz * dz <= 8.5D && this.meleeCooldown <= 0 && this.canEntityBeSeen(target)) {
+			// 水面近身同样必须嘴部正对目标才可咬击
+			if(this.meleeCooldown <= 0 && canMouthBiteTarget(target)) {
 				this.attackEntityAsMob(target);
 			}
 		} else {
@@ -676,17 +685,17 @@ public class EntityBoneSpider extends EntityMob {
 		if(hLen > 1e-4D) {
 			swimX /= hLen;
 			swimZ /= hLen;
-			slewServerForward(swimX, 0.0D, swimZ, 0.22D);
-			double accel = (target != null ? (isEnraged() ? 0.070D : 0.055D) : 0.044D);
+			slewServerForward(swimX, 0.0D, swimZ, 0.44D);
+			double accel = (target != null ? (isEnraged() ? 0.140D : 0.110D) : 0.088D);
 			this.motionX += this.srvFwdX * accel;
 			this.motionZ += this.srvFwdZ * accel;
 		}
 
 		// 触及岸边或海中堤墙时猛蹬出水，顺利转入 3D 表面爬墙/登岸
 		if(this.isCollidedHorizontally) {
-			this.motionY = Math.max(this.motionY, 0.36D);
-			this.motionX += this.srvFwdX * 0.08D;
-			this.motionZ += this.srvFwdZ * 0.08D;
+			this.motionY = Math.max(this.motionY, 0.44D);
+			this.motionX += this.srvFwdX * 0.14D;
+			this.motionZ += this.srvFwdZ * 0.14D;
 		}
 
 		float bodyYaw = (float) (Math.atan2(this.srvFwdZ, this.srvFwdX) * (180.0D / Math.PI)) - 90.0F;
@@ -742,8 +751,8 @@ public class EntityBoneSpider extends EntityMob {
 	private void pickNewWanderDirection() {
 		this.wanderTimer = 55 + this.rand.nextInt(65);
 		double baseAng = Math.atan2(this.srvFwdZ, this.srvFwdX);
-		double ang = baseAng + (this.rand.nextDouble() - 0.5D) * 2.2D;
-		double dy = (this.rand.nextDouble() - 0.45D) * 0.75D;
+		double ang = baseAng + (this.rand.nextDouble() - 0.5D) * 1.9D;
+		double dy = (this.rand.nextDouble() - 0.5D) * 0.36D;
 		// 离地太高时偏向水平或缓降
 		if(this.posY > 115.0D && dy > 0.0D) dy = -Math.abs(dy);
 		double cosP = Math.sqrt(Math.max(0.25D, 1.0D - dy * dy));
@@ -762,19 +771,36 @@ public class EntityBoneSpider extends EntityMob {
 		}
 	}
 
-	private void slewServerForward(double tx, double ty, double tz, double rate) {
+	/** 在当前表面切平面内按严格上限角速度（弧度/tick）将 F 旋转向目标切向 T，彻底杜绝急转甩尾与 180° 陀螺打转。 */
+	private void slewServerForward(double tx, double ty, double tz, double maxAngleRad) {
 		orthonormalizeServerForward();
-		// 防止恰好 180° 反向插值穿过零向量
-		double dot = this.srvFwdX * tx + this.srvFwdY * ty + this.srvFwdZ * tz;
-		if(dot < -0.92D) {
-			double rx = this.srvFwdY * this.srvNormZ - this.srvFwdZ * this.srvNormY;
-			double ry = this.srvFwdZ * this.srvNormX - this.srvFwdX * this.srvNormZ;
-			double rz = this.srvFwdX * this.srvNormY - this.srvFwdY * this.srvNormX;
-			tx = rx; ty = ry; tz = rz;
-		}
-		this.srvFwdX += (tx - this.srvFwdX) * rate;
-		this.srvFwdY += (ty - this.srvFwdY) * rate;
-		this.srvFwdZ += (tz - this.srvFwdZ) * rate;
+		// 先将 T 投影到当前表面切平面并归一化
+		double dotTN = tx * this.srvNormX + ty * this.srvNormY + tz * this.srvNormZ;
+		tx -= dotTN * this.srvNormX;
+		ty -= dotTN * this.srvNormY;
+		tz -= dotTN * this.srvNormZ;
+		double tLen = Math.sqrt(tx * tx + ty * ty + tz * tz);
+		if(tLen < 1e-5D) return;
+		tx /= tLen; ty /= tLen; tz /= tLen;
+
+		// 右手系右向量 R = F × N
+		double rx = this.srvFwdY * this.srvNormZ - this.srvFwdZ * this.srvNormY;
+		double ry = this.srvFwdZ * this.srvNormX - this.srvFwdX * this.srvNormZ;
+		double rz = this.srvFwdX * this.srvNormY - this.srvFwdY * this.srvNormX;
+
+		double cosA = MathHelper.clamp_double(this.srvFwdX * tx + this.srvFwdY * ty + this.srvFwdZ * tz, -1.0D, 1.0D);
+		double sinA = rx * tx + ry * ty + rz * tz;
+		double angle = Math.atan2(sinA, cosA);
+		double step = MathHelper.clamp_double(angle, -maxAngleRad, maxAngleRad);
+
+		double c = Math.cos(step);
+		double s = Math.sin(step);
+		double nfx = this.srvFwdX * c + rx * s;
+		double nfy = this.srvFwdY * c + ry * s;
+		double nfz = this.srvFwdZ * c + rz * s;
+		this.srvFwdX = nfx;
+		this.srvFwdY = nfy;
+		this.srvFwdZ = nfz;
 		orthonormalizeServerForward();
 	}
 
@@ -845,15 +871,15 @@ public class EntityBoneSpider extends EntityMob {
 			this.prevCliFwdY = this.cliFwdY;
 			this.prevCliFwdZ = this.cliFwdZ;
 
-			this.cliNormX += (tnx - this.cliNormX) * 0.34D;
-			this.cliNormY += (tny - this.cliNormY) * 0.34D;
-			this.cliNormZ += (tnz - this.cliNormZ) * 0.34D;
+			this.cliNormX += (tnx - this.cliNormX) * 0.36D;
+			this.cliNormY += (tny - this.cliNormY) * 0.36D;
+			this.cliNormZ += (tnz - this.cliNormZ) * 0.36D;
 			double nl = Math.sqrt(this.cliNormX * this.cliNormX + this.cliNormY * this.cliNormY + this.cliNormZ * this.cliNormZ);
 			if(nl > 1e-5D) { this.cliNormX /= nl; this.cliNormY /= nl; this.cliNormZ /= nl; }
 
-			this.cliFwdX += (tfx - this.cliFwdX) * 0.34D;
-			this.cliFwdY += (tfy - this.cliFwdY) * 0.34D;
-			this.cliFwdZ += (tfz - this.cliFwdZ) * 0.34D;
+			this.cliFwdX += (tfx - this.cliFwdX) * 0.36D;
+			this.cliFwdY += (tfy - this.cliFwdY) * 0.36D;
+			this.cliFwdZ += (tfz - this.cliFwdZ) * 0.36D;
 			double fl = Math.sqrt(this.cliFwdX * this.cliFwdX + this.cliFwdY * this.cliFwdY + this.cliFwdZ * this.cliFwdZ);
 			if(fl > 1e-5D) { this.cliFwdX /= fl; this.cliFwdY /= fl; this.cliFwdZ /= fl; }
 		}
@@ -898,10 +924,10 @@ public class EntityBoneSpider extends EntityMob {
 			vx = vy = vz = 0.0D;
 			moved = 0.0D;
 		}
-		// 预测落足前探量（移动时主动往前进方向跨步，静止时居中站稳）
-		double leadX = MathHelper.clamp_double(vx * 3.2D, -0.55D, 0.55D);
-		double leadY = MathHelper.clamp_double(vy * 3.2D, -0.55D, 0.55D);
-		double leadZ = MathHelper.clamp_double(vz * 3.2D, -0.55D, 0.55D);
+		// 预测落足前探量（适配 2 倍高速奔爬，迈步更干脆不滑冰）
+		double leadX = MathHelper.clamp_double(vx * 2.4D, -0.82D, 0.82D);
+		double leadY = MathHelper.clamp_double(vy * 2.4D, -0.82D, 0.82D);
+		double leadZ = MathHelper.clamp_double(vz * 2.4D, -0.82D, 0.82D);
 
 		// 统计两组交替步态当前是否有腿在空中（保证任何时刻至少 4 条对角腿牢牢抓岩）
 		boolean groupAStepping = false;
@@ -915,7 +941,7 @@ public class EntityBoneSpider extends EntityMob {
 
 		double hipUpFromPivot = ((24.0D - 9.5D) * 0.0625D) - pivotY; // +0.08125 格
 		boolean attached = isAttachedToSurface() && this.deathTime <= 0;
-		float stepRate = isEnraged() ? 0.30F : 0.24F;
+		float stepRate = isEnraged() ? 0.56F : 0.46F;
 		double[] idealOut = new double[3];
 
 		for(int sideIdx = 0; sideIdx < 2; sideIdx++) {
@@ -960,7 +986,7 @@ public class EntityBoneSpider extends EntityMob {
 				if(!attached) {
 					// 水中主动划水：8 足按交替节律前后划动；空中跃起则柔顺收拢探空
 					if(this.isInWater() || this.handleLavaMovement()) {
-						float swimPhase = this.ticksExisted * 0.34F
+						float swimPhase = this.ticksExisted * 0.56F
 								+ (isLegGroupA(k) ? 0.0F : (float) Math.PI)
 								+ i * 0.42F;
 						double paddleFwd = Math.sin(swimPhase) * 0.46D;
@@ -1117,92 +1143,96 @@ public class EntityBoneSpider extends EntityMob {
 	}
 
 	// =========================================================================
-	// 战斗技能：高位/崖壁猛扑、扇形骨刺齐射、半血狂暴断棘
+	// 战斗技能：嘴部正对咬合判定、高位/崖壁猛扑、半血狂暴断棘（无远程攻击）
 	// =========================================================================
+
+	/**
+	 * 严格口器朝向校验：要求目标位于蜘蛛嘴部正前方窄扇区（切平面夹角 ≤ 28°，三维夹角 ≤ 45°）且在口器咬合范围内，
+	 * 禁止侧面或背身凭碰撞箱蹭咬玩家。
+	 */
+	private boolean canMouthBiteTarget(EntityLivingBase target) {
+		if(target == null || !target.isEntityAlive() || !this.canEntityBeSeen(target)) return false;
+		double cx = this.posX;
+		double cy = this.posY + this.height * 0.5D;
+		double cz = this.posZ;
+		double tx = target.posX;
+		double ty = target.posY + target.height * 0.5D;
+		double tz = target.posZ;
+
+		double dx = tx - cx;
+		double dy = ty - cy;
+		double dz = tz - cz;
+		double distSq = dx * dx + dy * dy + dz * dz;
+		if(distSq > 9.6D) return false;
+
+		// 检查从口器前端（沿 F 偏移 1.05 格）到目标的咬合距离
+		double mouthX = cx + this.srvFwdX * 1.05D;
+		double mouthY = cy + this.srvFwdY * 1.05D;
+		double mouthZ = cz + this.srvFwdZ * 1.05D;
+		double mdx = tx - mouthX;
+		double mdy = ty - mouthY;
+		double mdz = tz - mouthZ;
+		if(mdx * mdx + mdy * mdy + mdz * mdz > 2.25D * 2.25D) return false;
+
+		return isMouthAlignedWithTarget(dx, dy, dz, 0.88D, 0.70D);
+	}
+
+	/** 判断蜘蛛前向 F（口器朝向）是否正对目标向量 (dx, dy, dz)。 */
+	private boolean isMouthAlignedWithTarget(double dx, double dy, double dz, double minTangentCos, double min3DCos) {
+		double dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+		if(dist < 0.05D) return true;
+		double nx = dx / dist;
+		double ny = dy / dist;
+		double nz = dz / dist;
+
+		double dot3D = this.srvFwdX * nx + this.srvFwdY * ny + this.srvFwdZ * nz;
+		if(dot3D < min3DCos) return false;
+
+		// 将目标向量投影到当前爬行表面切平面（垂直于 N），校验左右偏航角必须正对嘴部
+		double dotN = nx * this.srvNormX + ny * this.srvNormY + nz * this.srvNormZ;
+		double px = nx - dotN * this.srvNormX;
+		double py = ny - dotN * this.srvNormY;
+		double pz = nz - dotN * this.srvNormZ;
+		double pLen = Math.sqrt(px * px + py * py + pz * pz);
+		if(pLen < 0.15D) return dot3D >= minTangentCos;
+		double dotTangent = (this.srvFwdX * px + this.srvFwdY * py + this.srvFwdZ * pz) / pLen;
+		return dotTangent >= minTangentCos;
+	}
 
 	private void tickCombatSkills(EntityLivingBase target) {
 		double distSq = this.getDistanceSqToEntity(target);
 		boolean enraged = isEnraged();
 
-		if(this.volleyChargeTicks > 0) {
-			this.volleyChargeTicks--;
-			this.dataWatcher.updateObject(DW_VOLLEY_TICKS, Byte.valueOf((byte) Math.min(20, this.volleyChargeTicks)));
-			if(this.volleyChargeTicks == 4) {
-				fireBoneSpineVolley(target, enraged);
-			}
-			return;
-		}
-
-		// 中距离（5.5 ~ 12.5 格）猛扑（平地或高崖伏击均可直接蹬离岩面扑向目标）
-		if(this.pounceCooldown <= 0 && isAttachedToSurface() && distSq >= 30.25D && distSq <= 156.25D
+		// 中距离（5.0 ~ 13.0 格）正面猛扑（必须嘴部正对目标才扑击；速度与频次配合双倍机动增强）
+		if(this.pounceCooldown <= 0 && isAttachedToSurface() && distSq >= 25.0D && distSq <= 169.0D
 				&& this.canEntityBeSeen(target)) {
 			double dx = target.posX - this.posX;
-			double dy = (target.posY + 0.5D) - this.posY;
+			double dy = (target.posY + 0.5D) - (this.posY + this.height * 0.5D);
 			double dz = target.posZ - this.posZ;
+			if(!isMouthAlignedWithTarget(dx, dy, dz, 0.82D, 0.62D)) {
+				return;
+			}
 			double horiz = Math.sqrt(dx * dx + dz * dz);
 			if(horiz > 0.1D) {
-				double power = enraged ? 0.96D : 0.80D;
-				this.motionX = (dx / horiz) * power + this.srvNormX * 0.22D;
-				this.motionZ = (dz / horiz) * power + this.srvNormZ * 0.22D;
-				this.motionY = MathHelper.clamp_double(0.45D + dy * 0.04D, 0.28D, 0.58D);
+				double power = enraged ? 1.48D : 1.24D;
+				this.motionX = (dx / horiz) * power + this.srvNormX * 0.24D;
+				this.motionZ = (dz / horiz) * power + this.srvNormZ * 0.24D;
+				this.motionY = MathHelper.clamp_double(0.46D + dy * 0.045D, 0.28D, 0.62D);
 				setFlag(FLAG_ATTACHED, false);
 				setFlag(FLAG_LUNGING, true);
 				this.detachGraceTicks = 12;
-				this.pounceCooldown = enraged ? 70 : 105;
+				this.pounceCooldown = enraged ? 38 : 55;
 				this.worldObj.playSoundAtEntity(this, "mob.spider.say", 1.15F, 0.55F);
-				return;
 			}
 		}
-
-		// 中远程（7 ~ 26 格）甩射磷化骨刺扇形弹幕
-		if(this.volleyCooldown <= 0 && distSq >= 49.0D && distSq <= 676.0D && this.canEntityBeSeen(target)) {
-			this.volleyChargeTicks = 18;
-			this.dataWatcher.updateObject(DW_VOLLEY_TICKS, Byte.valueOf((byte) 18));
-			this.volleyCooldown = enraged ? 65 : 95;
-			this.worldObj.playSoundAtEntity(this, "mob.skeleton.say", 1.1F, 0.52F);
-		}
-	}
-
-	private void fireBoneSpineVolley(EntityLivingBase target, boolean enraged) {
-		int count = enraged ? 5 : 3;
-		float dmg = enraged ? 8.0F : 6.0F;
-		double tx = target.posX;
-		double ty = target.boundingBox.minY + target.height * 0.55D;
-		double tz = target.posZ;
-
-		// 从背离岩面的背棘一侧发射，绝不卡在山体或墙体内
-		double originX = this.posX + this.srvNormX * 0.95D;
-		double originY = this.posY + this.height * 0.5D + this.srvNormY * 0.95D;
-		double originZ = this.posZ + this.srvNormZ * 0.95D;
-
-		double dx = tx - originX;
-		double dz = tz - originZ;
-		double baseYaw = Math.atan2(dz, dx);
-		double dist = Math.sqrt(dx * dx + dz * dz);
-		double spreadStep = enraged ? 0.11D : 0.13D;
-
-		for(int i = 0; i < count; i++) {
-			double offset = (i - (count - 1) * 0.5D) * spreadStep;
-			double ang = baseYaw + offset;
-			EntityEuropaSpike spine = new EntityEuropaSpike(
-					this.worldObj, this, EntityEuropaSpike.TYPE_BONE_SPINE, dmg);
-			spine.setPosition(
-					originX + Math.cos(ang) * 0.55D,
-					originY,
-					originZ + Math.sin(ang) * 0.55D);
-			double aimX = originX + Math.cos(ang) * Math.max(4.0D, dist);
-			double aimZ = originZ + Math.sin(ang) * Math.max(4.0D, dist);
-			spine.launchToward(aimX, ty, aimZ, enraged ? 1.55F : 1.35F, 1.8F);
-			this.worldObj.spawnEntityInWorld(spine);
-		}
-		this.worldObj.playSoundAtEntity(this, "random.bow", 1.1F, 0.62F + this.rand.nextFloat() * 0.12F);
 	}
 
 	@SuppressWarnings("unchecked")
 	private void triggerSpineBurstEnrage() {
 		this.shedTriggered = true;
 		setFlag(FLAG_ENRAGED, true);
-		this.getEntityAttribute(SharedMonsterAttributes.movementSpeed).setBaseValue(0.39D);
+		// 狂暴移速同步翻倍：0.39 -> 0.78
+		this.getEntityAttribute(SharedMonsterAttributes.movementSpeed).setBaseValue(0.78D);
 		this.getEntityAttribute(SharedMonsterAttributes.attackDamage).setBaseValue(12.0D);
 
 		this.worldObj.playSoundAtEntity(this, "mob.spider.death", 1.3F, 0.55F);
@@ -1220,6 +1250,7 @@ public class EntityBoneSpider extends EntityMob {
 				EntityLivingBase v = nearby.get(i);
 				if(v == null || v == this || !v.isEntityAlive()) continue;
 				if(v instanceof EntityBoneSpider || v instanceof EntityFluoriteGolem
+						|| v instanceof EntitySilicaWheel || v instanceof EntityAcidPitcher
 						|| v instanceof EntityEuropaFish) continue;
 				if(v instanceof EntityPlayer && ((EntityPlayer) v).capabilities.isCreativeMode) continue;
 				v.attackEntityFrom(DamageSource.causeMobDamage(this), 6.0F);
@@ -1305,7 +1336,7 @@ public class EntityBoneSpider extends EntityMob {
 		this.shedTriggered = nbt.getBoolean("ShedTriggered");
 		if(nbt.getBoolean("Enraged")) {
 			setFlag(FLAG_ENRAGED, true);
-			this.getEntityAttribute(SharedMonsterAttributes.movementSpeed).setBaseValue(0.39D);
+			this.getEntityAttribute(SharedMonsterAttributes.movementSpeed).setBaseValue(0.78D);
 			this.getEntityAttribute(SharedMonsterAttributes.attackDamage).setBaseValue(12.0D);
 		}
 	}

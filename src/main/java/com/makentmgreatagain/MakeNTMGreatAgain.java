@@ -77,7 +77,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 
     public static final String MODID = "makentmgreatagain";
     public static final String NAME = "Make NTM Great Again";
-    public static final String VERSION = "1.0.451_5894-5853H261";
+    public static final String VERSION = "1.0.453_5894-5853H261";
 
     /** 统一用这个 logger 打日志，输出会带上模组名，比 System.out.println 好排查。 */
     public static final Logger LOG = LogManager.getLogger(NAME);
@@ -399,6 +399,8 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 		SerializableRecipe.additionalListeners.add(new IRecipeRegisterListener() {
 			@Override
 			public void onRecipeLoad(String recipeClassName) {
+				// 英雄剑 16 阶全流程机器配方（须早于下方大型化工重建）
+				com.makentmgreatagain.herosword.HeroSwordRecipes.onRecipeLoad(recipeClassName);
 				if(recipeClassName.equals("BlastFurnaceRecipesNT")) {
 					ModRecipes.addAdvancedAlloyRecipe();
 					ModRecipes.addGypsumBlastRecipe();// 石膏 + 焦炭 → 硫 + 钙粉
@@ -410,6 +412,8 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 				ModRecipes.addTungstenCarbideArcRecipe();
 				ModRecipes.addTungstencobaltArcRecipe();
 				ModRecipes.addTc388ArcRecipe();
+				ModRecipes.addSilicaCarapaceArcRecipe();
+				ModRecipes.addEuropaFishArcRecipes();
 			}
 				if(recipeClassName.equals("ElectrolyserFluidRecipes")) {
 					ModRecipes.addSaltWaterElectrolyserRecipe();
@@ -493,6 +497,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 					ModRecipes.addEuropaSeawaterChemRecipes();// 欧罗巴核海馏分化工厂：氟磺酸拆解 / 六氯乙硅烷制硅晶
 					ModRecipes.addSyntheticSugarAndLeatherRecipes();// 全局化学制糖与合成皮革（对齐航天版 chem.synleather）
 					ModRecipes.addEuropaExclusiveChemicalRecipes();// 欧罗巴独占矿物湿法高产：蓝石棉矿粉碱洗 / 烧绿石粉硫酸与氢氟酸浸出
+					ModRecipes.addEuropaWildlifeProcessingRecipes();// 欧罗巴原生生物掉落物加工链（含硅晶甲片化工厂精炼）
 					com.makentmgreatagain.recipes.VolcanicSinterRecipes.addChemicalPlantRecipes();// 火山凝晶矿多段湿法闭环
 
 					// 等本体表和附属配方都补齐后，再重建大型机的配方表
@@ -561,9 +566,11 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 					ModRecipes.addEuropaExclusiveShredderRecipes();// 蓝石棉矿粉、烧绿石粉
 					com.makentmgreatagain.recipes.VolcanicSinterRecipes.addShredderRecipes();// 火山凝晶矿粉
 					com.makentmgreatagain.recipes.StoneBrickRecipeCompat.patchShredderRecipes();// Eeloo 石砖/岩石/圆石 → 沙砾
+					ModRecipes.addEuropaWildlifeProcessingRecipes();
 					com.makentmgreatagain.europa.EuropaSaveRecipeController.onRecipesReloaded(recipeClassName);
 				}
 				if(recipeClassName.equals("PressRecipes")) {
+					ModRecipes.addEuropaFishPressRecipes();
 					com.makentmgreatagain.europa.EuropaSaveRecipeController.onRecipesReloaded(recipeClassName);
 				}
 				if(recipeClassName.equals("CentrifugeRecipes")) {
@@ -576,6 +583,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 					ModRecipes.addDepletedRTGPelletCentrifugeRecipes();// 12 种附属枯竭 RTG 靶丸离心提取
 					ModRecipes.addCinnabarCrystalCentrifugeRecipe();// 朱砂晶体离心：6 红石 + 4 朱砂 + 2 一滴水银
 					ModRecipes.addEuropaExclusiveCentrifugeRecipes();// 蓝石棉矿粉、烧绿石粉离心分离
+					ModRecipes.addEuropaWildlifeProcessingRecipes();
 					com.makentmgreatagain.recipes.VolcanicSinterRecipes.addCentrifugeRecipes();// 萤钽共沉泥离心提取
 				}
 				if(recipeClassName.equals("FractionRecipes")) {
@@ -703,6 +711,9 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 
         // 为欧罗巴失联/Eeloo 安装 IWorldGenerator 隔离层，彻底禁止外部地雷、遗迹、氟石/硝石与第三方矿物混入
         com.makentmgreatagain.europa.EuropaLostMode.installWorldGeneratorGuard();
+
+        // 航天版防崩服兜底：关闭后台线程大气泄压（防止开气闸门引发 EntityTracker CME）
+        com.makentmgreatagain.europa.EuropaSpaceCompat.disableUnsafeThreadedAtmospheres();
     }
 
     @SuppressWarnings("unchecked")
@@ -745,6 +756,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
         }
         com.makentmgreatagain.europa.EuropaLostMode.installWorldGeneratorGuard();
         com.makentmgreatagain.europa.EuropaSaveRecipeController.setActive(europa);
+        com.makentmgreatagain.europa.EuropaSpaceCompat.disableUnsafeThreadedAtmospheres();
     }
 
     @EventHandler

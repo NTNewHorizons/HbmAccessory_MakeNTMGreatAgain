@@ -22,11 +22,12 @@ public class BlockErbiumGlassPane extends BlockNTMGlassPane implements IBlockCT 
 	public CTStitchReceiver rec;
 
 	public BlockErbiumGlassPane() {
-		super(1, "makentmgreatagain:glass_erbium", "makentmgreatagain:glass_erbium_pane_top", Material.glass, true);
+		super(0, "makentmgreatagain:glass_erbium", "makentmgreatagain:glass_erbium_pane_top", Material.glass, true);
 		setStepSound(soundTypeGlass);
 		setHardness(2.0F);
 		// 1.7.10 中 getExplosionResistance(null) = resistance * 3 / 5，35 * 0.6 = 21.0
 		setResistance(35.0F);
+		setLightOpacity(0);
 	}
 
 	@Override

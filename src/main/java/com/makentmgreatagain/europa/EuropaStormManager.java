@@ -14,6 +14,7 @@ import com.hbm.tileentity.TileEntityMachineBase;
 import com.hbm.tileentity.network.TileEntityCableBaseNT;
 import com.hbm.tileentity.network.TileEntityPipeBaseNT;
 import com.hbm.tileentity.network.TileEntityPipelineBase;
+import com.hbm.tileentity.turret.TileEntityTurretBaseNT;
 import com.makentmgreatagain.init.ModNetwork;
 import com.makentmgreatagain.packet.EuropaStormSyncPacket;
 import com.makentmgreatagain.tileentity.TileEntityBrewVat;
@@ -511,6 +512,7 @@ public final class EuropaStormManager {
 			if(ent instanceof com.makentmgreatagain.europa.entity.EntityFluoriteGolem
 					&& ((com.makentmgreatagain.europa.entity.EntityFluoriteGolem) ent).isDormant()) continue;
 
+			if(ent instanceof com.makentmgreatagain.europa.entity.EntityAcidPitcher) continue;
 			if(ent instanceof EntityPlayer) {
 				EntityPlayer p = (EntityPlayer) ent;
 				if(p.capabilities.isCreativeMode && p.capabilities.isFlying) continue;
@@ -530,7 +532,8 @@ public final class EuropaStormManager {
 
 			double mult = isHoverboat ? 0.52D : (ent.isSneaking() ? 0.55D : 1.0D);
 			if(ent instanceof com.makentmgreatagain.europa.entity.EntityFluoriteGolem
-					|| ent instanceof com.makentmgreatagain.europa.entity.EntityBoneSpider) {
+					|| ent instanceof com.makentmgreatagain.europa.entity.EntityBoneSpider
+					|| ent instanceof com.makentmgreatagain.europa.entity.EntitySilicaWheel) {
 				mult *= 0.25D;
 			}
 			if(ent instanceof EntityPlayer && ((EntityPlayer) ent).capabilities.isCreativeMode) {
@@ -548,7 +551,7 @@ public final class EuropaStormManager {
 				ent.motionX *= s;
 				ent.motionZ *= s;
 			}
-			if(ent instanceof EntityPlayerMP) {
+			if(ent instanceof EntityPlayerMP || isHoverboat) {
 				ent.velocityChanged = true;
 			}
 		}
@@ -579,6 +582,8 @@ public final class EuropaStormManager {
 			if(!world.blockExists(cx, cy, cz)) continue;
 			Block blk = world.getBlock(cx, cy, cz);
 			if(!isStormVulnerableMachine(world, te, blk, cx, cy, cz)) continue;
+			// 所有防御炮塔在暴风中免疫风蚀损毁（但露天酸雨仍会正常腐蚀）
+			if(isTurretMachine(te, blk)) continue;
 
 			// 正压洁净室内完全受墙体与气压保护
 			if(EuropaCleanRoomManager.getAtmosphereHaze(world, cx, cy, cz) < 0.35F) continue;
@@ -732,6 +737,14 @@ public final class EuropaStormManager {
 			if(world.getPrecipitationHeight(maxX, maxZ) <= maxY + 1) return false;
 		}
 		return true;
+	}
+
+	/** 判定该 TileEntity/方块是否属于 HBM 防御炮塔（原版与航天版通用 13 种炮塔均继承 TileEntityTurretBaseNT 或位于 turret 包）。 */
+	private static boolean isTurretMachine(TileEntity te, Block blk) {
+		if(te instanceof TileEntityTurretBaseNT) return true;
+		if(te != null && te.getClass().getName().startsWith("com.hbm.tileentity.turret.")) return true;
+		if(blk != null && blk.getClass().getName().startsWith("com.hbm.blocks.turret.")) return true;
+		return false;
 	}
 
 	/** 判定该 TileEntity 是否属于暴露室外会被强风吹毁的机器（多方块仅在核心格计一次，排除自然地标/电缆管道/纯家具）。 */

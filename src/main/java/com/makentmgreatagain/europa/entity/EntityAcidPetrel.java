@@ -1,23 +1,29 @@
 package com.makentmgreatagain.europa.entity;
 
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+import com.hbm.util.TrackerUtil;
 import com.makentmgreatagain.europa.EuropaLostMode;
 import com.makentmgreatagain.europa.EuropaStormManager;
 import com.makentmgreatagain.init.ModItems;
 
+import cpw.mods.fml.relauncher.ReflectionHelper;
 import net.minecraft.block.Block;
 import net.minecraft.block.material.Material;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityCreature;
 import net.minecraft.entity.EntityLiving;
 import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.entity.EntityTracker;
+import net.minecraft.entity.EntityTrackerEntry;
 import net.minecraft.entity.SharedMonsterAttributes;
 import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.monster.IMob;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
 import net.minecraft.item.Item;
@@ -25,6 +31,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 import net.minecraft.nbt.NBTTagString;
+import net.minecraft.network.play.server.S13PacketDestroyEntities;
 import net.minecraft.potion.Potion;
 import net.minecraft.potion.PotionEffect;
 import net.minecraft.util.AxisAlignedBB;
@@ -35,6 +42,8 @@ import net.minecraft.util.MathHelper;
 import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.util.Vec3;
 import net.minecraft.world.World;
+import net.minecraft.world.WorldServer;
+import net.minecraft.world.chunk.Chunk;
 import net.minecraftforge.common.util.Constants;
 import net.minecraftforge.oredict.OreDictionary;
 
@@ -52,8 +61,8 @@ import net.minecraftforge.oredict.OreDictionary;
  */
 public class EntityAcidPetrel extends EntityEuropaFlier {
 
-	public static final int COLOR_COUNT = 10;
-	public static final int MORPH_COUNT = 8;
+	public static final int COLOR_COUNT = 16;
+	public static final int MORPH_COUNT = 12;
 	public static final int MORPH_NORMAL = 0;
 	public static final int MORPH_CRESTED = 1;
 	public static final int MORPH_BROADWING = 2;
@@ -62,14 +71,24 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 	public static final int MORPH_RUFFED = 5;
 	public static final int MORPH_HORNED = 6;
 	public static final int MORPH_ROYAL = 7;
+	public static final int MORPH_PLUME = 8;
+	public static final int MORPH_ARMORED = 9;
+	public static final int MORPH_RAZORWING = 10;
+	public static final int MORPH_TEMPEST = 11;
 
-	public static final int EFFECT_COUNT = 6;
+	public static final int EFFECT_TYPE_COUNT = 9;
+	public static final int EFFECT_COUNT = EFFECT_TYPE_COUNT + 1;
 	public static final int EFFECT_NONE = 0;
 	public static final int EFFECT_POISON = 1;
 	public static final int EFFECT_SLOW = 2;
 	public static final int EFFECT_CORRODE = 3;
 	public static final int EFFECT_BLIND = 4;
 	public static final int EFFECT_WITHER = 5;
+	public static final int EFFECT_SCORCH = 6;
+	public static final int EFFECT_SHOCK = 7;
+	public static final int EFFECT_LEECH = 8;
+	public static final int EFFECT_REND = 9;
+	public static final int EFFECT_ALL_MASK = (1 << EFFECT_TYPE_COUNT) - 1;
 
 	public static final int MAX_PETS_PER_PLAYER = 2;
 	private static final String TAG_PLAYER_PETS = "mnga_acid_gull_pets";
@@ -81,8 +100,8 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 	private static final int DW_AFFINITY = 20;
 	private static final int DW_HUNGER = 21;
 	private static final int DW_SHOULDER_OWNER = 22; // 停肩时主人 entityId，供客户端精准锁定肩头位置与朝向
-	private static final int DW_MORPH_TYPE = 23;     // 0..7：8 种 3D 羽冠/尾翎/翼展/角羽形态
-	private static final int DW_ATTACK_EFFECT = 24;  // 0..5：特殊攻击效果（酸毒/迟滞/蚀甲/蚀目/凋零）
+	private static final int DW_MORPH_TYPE = 23;     // 0..11：12 种 3D 羽冠/尾翎/翼展/角羽/重甲/凤尾/刃翼/风暴形态
+	private static final int DW_ATTACK_EFFECT = 24;  // int 位掩码：支持多特性同时生效（9 种特效，低概率出现 2~3+ 种复合特性）
 	private static final int DW_CARRIED_DISPLAY = 25; // 叼取战利品客户端显示编码 (itemId<<16 | meta)
 
 	private static final int FLAG_COMBAT_TALONS = 0x04;
@@ -233,6 +252,8 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 	private int stayPerchX, stayPerchY, stayPerchZ;
 	private double stayPerchCx, stayPerchTopY, stayPerchCz;
 	private boolean hasStayPerch = false;
+	/** 远距离传送后延迟 0.5 秒二次刷新 EntityTracker，避免目标区块加载晚于传送包导致客户端漏显海鸥。 */
+	private int postTeleportResyncTicks = 0;
 	private boolean stayHoverPending = false;
 	private int stayHoverIdleTicks = 0;
 	private double wildPerchCx, wildPerchTopY, wildPerchCz;
@@ -270,79 +291,146 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 		this.dataWatcher.addObject(DW_HUNGER, Byte.valueOf((byte) 100));
 		this.dataWatcher.addObject(DW_SHOULDER_OWNER, Integer.valueOf(0));
 		this.dataWatcher.addObject(DW_MORPH_TYPE, Byte.valueOf((byte) 0));
-		this.dataWatcher.addObject(DW_ATTACK_EFFECT, Byte.valueOf((byte) 0));
+		this.dataWatcher.addObject(DW_ATTACK_EFFECT, Integer.valueOf(0));
 		this.dataWatcher.addObject(DW_CARRIED_DISPLAY, Integer.valueOf(0));
 	}
 
-	private void rollRandomTraits() {
+	private int rollWildColor() {
 		int cRoll = this.rand.nextInt(100);
-		int color = (cRoll < 4) ? 9 : this.rand.nextInt(COLOR_COUNT - 1); // 幽白(9)为稀有变异色
+		if(cRoll < 3) return 9;   // 幽白(9) 稀有变异色
+		if(cRoll < 6) return 15;  // 星辉(15) 稀有变异色
+		int idx = this.rand.nextInt(COLOR_COUNT - 2);
+		if(idx >= 9) idx++; // 跳过 9，落在 0..8 与 10..14
+		return idx;
+	}
 
+	private int rollWildMorph() {
 		int morphRoll = this.rand.nextInt(100);
-		int morph;
-		if(morphRoll < 20) morph = MORPH_NORMAL;
-		else if(morphRoll < 35) morph = MORPH_CRESTED;
-		else if(morphRoll < 49) morph = MORPH_BROADWING;
-		else if(morphRoll < 63) morph = MORPH_RAPTOR;
-		else if(morphRoll < 75) morph = MORPH_FORKTAIL;
-		else if(morphRoll < 86) morph = MORPH_RUFFED;
-		else if(morphRoll < 94) morph = MORPH_HORNED;
-		else morph = MORPH_ROYAL;
+		if(morphRoll < 14) return MORPH_NORMAL;
+		if(morphRoll < 25) return MORPH_CRESTED;
+		if(morphRoll < 35) return MORPH_BROADWING;
+		if(morphRoll < 45) return MORPH_RAPTOR;
+		if(morphRoll < 54) return MORPH_FORKTAIL;
+		if(morphRoll < 63) return MORPH_RUFFED;
+		if(morphRoll < 71) return MORPH_HORNED;
+		if(morphRoll < 79) return MORPH_PLUME;
+		if(morphRoll < 86) return MORPH_ARMORED;
+		if(morphRoll < 92) return MORPH_RAZORWING;
+		if(morphRoll < 96) return MORPH_ROYAL;
+		return MORPH_TEMPEST;
+	}
 
-		boolean combatTalons = (morph == MORPH_RAPTOR || morph == MORPH_HORNED || morph == MORPH_ROYAL)
-				|| (this.rand.nextInt(100) < 34);
+	private static boolean isAlwaysCombatMorph(int morph) {
+		return morph == MORPH_RAPTOR || morph == MORPH_HORNED || morph == MORPH_ROYAL
+				|| morph == MORPH_RAZORWING || morph == MORPH_TEMPEST;
+	}
+
+	private static boolean isEliteMorph(int morph) {
+		return morph == MORPH_ROYAL || morph == MORPH_TEMPEST;
+	}
+
+	private void rollRandomTraits() {
+		int color = rollWildColor();
+		int morph = rollWildMorph();
+		boolean combatTalons = isAlwaysCombatMorph(morph) || (this.rand.nextInt(100) < 35);
 		setColorVariant(color);
 		setMorphType(morph);
 		setHasCombatBeakTalons(combatTalons);
-		setAttackEffect(rollAttackEffect(combatTalons));
+		setAttackEffectMask(rollAttackEffectMask(combatTalons, morph));
 		rollIndividualStats(morph);
 	}
 
-	private int rollAttackEffect(boolean combat) {
-		int r = this.rand.nextInt(100);
-		if(combat) {
-			if(r < 24) return EFFECT_POISON;
-			if(r < 46) return EFFECT_SLOW;
-			if(r < 60) return EFFECT_CORRODE;
-			if(r < 68) return EFFECT_BLIND;
-			if(r < 74) return EFFECT_WITHER;
-			return EFFECT_NONE;
-		} else {
-			if(r < 12) return EFFECT_POISON;
-			if(r < 24) return EFFECT_SLOW;
-			if(r < 29) return EFFECT_CORRODE;
-			if(r < 32) return EFFECT_BLIND;
-			if(r < 34) return EFFECT_WITHER;
-			return EFFECT_NONE;
+	public static int effectBit(int effectId) {
+		if(effectId < 1 || effectId > EFFECT_TYPE_COUNT) return 0;
+		return 1 << (effectId - 1);
+	}
+
+	/** 从 9 种攻击特性中按权重抽取 1 个尚未拥有的特性 ID（稀有强力特性权重略低）。 */
+	private int rollSingleEffectId(int excludeMask) {
+		int[] weights = new int[] {
+			20, // 1 酸毒
+			18, // 2 迟滞
+			14, // 3 蚀甲
+			10, // 4 蚀目
+			8,  // 5 凋零
+			13, // 6 灼羽
+			12, // 7 震击
+			8,  // 8 汲血
+			7   // 9 碎骨
+		};
+		int total = 0;
+		for(int id = 1; id <= EFFECT_TYPE_COUNT; id++) {
+			if((excludeMask & effectBit(id)) == 0) total += weights[id - 1];
 		}
+		if(total <= 0) return EFFECT_NONE;
+		int r = this.rand.nextInt(total);
+		int acc = 0;
+		for(int id = 1; id <= EFFECT_TYPE_COUNT; id++) {
+			if((excludeMask & effectBit(id)) != 0) continue;
+			acc += weights[id - 1];
+			if(r < acc) return id;
+		}
+		return EFFECT_NONE;
+	}
+
+	/**
+	 * 野生特性位掩码抽取：
+	 * <ul>
+	 *   <li>战斗型约 76% 获得 1 种主特性（非战斗型 34%）；</li>
+	 *   <li>已获主特性后，低概率觉醒第 2 种特性（普通战斗型 14%，王冠/风暴稀有形态 24%，非战斗型 4%）；</li>
+	 *   <li>极低概率继续觉醒第 3 种复合特性（战斗型再乘 12%，稀有精英形态再乘 18%）。</li>
+	 * </ul>
+	 */
+	private int rollAttackEffectMask(boolean combat, int morph) {
+		int firstChance = combat ? (isEliteMorph(morph) ? 88 : 76) : 34;
+		if(this.rand.nextInt(100) >= firstChance) return 0;
+
+		int mask = effectBit(rollSingleEffectId(0));
+		if(mask == 0) return 0;
+
+		int secondChance = combat ? (isEliteMorph(morph) ? 24 : 14) : 4;
+		if(this.rand.nextInt(100) < secondChance) {
+			mask |= effectBit(rollSingleEffectId(mask));
+			int thirdChance = combat ? (isEliteMorph(morph) ? 18 : 12) : 0;
+			if(thirdChance > 0 && this.rand.nextInt(100) < thirdChance) {
+				mask |= effectBit(rollSingleEffectId(mask));
+			}
+		}
+		return mask & EFFECT_ALL_MASK;
 	}
 
 	private void rollIndividualStats(int morph) {
 		int hp = 12 + this.rand.nextInt(19); // 基础血量 12~30
-		if(morph == MORPH_RAPTOR || morph == MORPH_ROYAL) hp = Math.min(30, hp + 2 + this.rand.nextInt(3));
+		if(morph == MORPH_ARMORED) hp = Math.min(30, hp + 4 + this.rand.nextInt(3));
+		else if(morph == MORPH_TEMPEST) hp = Math.min(30, hp + 3 + this.rand.nextInt(3));
+		else if(morph == MORPH_RAPTOR || morph == MORPH_ROYAL) hp = Math.min(30, hp + 2 + this.rand.nextInt(3));
 		else if(morph == MORPH_BROADWING || morph == MORPH_RUFFED) hp = Math.min(30, hp + 1 + this.rand.nextInt(2));
 		this.baseMaxHealth = MathHelper.clamp_int(hp, 12, 30);
 
 		int def = 5 + this.rand.nextInt(21); // 基础天然防御 5%~25%
-		if(morph == MORPH_RAPTOR || morph == MORPH_RUFFED) def = Math.min(28, def + 3);
-		else if(morph == MORPH_ROYAL) def = Math.min(28, def + 4);
-		this.baseDefensePct = MathHelper.clamp_int(def, 5, 28);
+		if(morph == MORPH_ARMORED) def = Math.min(30, def + 6);
+		else if(morph == MORPH_ROYAL || morph == MORPH_TEMPEST) def = Math.min(30, def + 4);
+		else if(morph == MORPH_RAPTOR || morph == MORPH_RUFFED) def = Math.min(30, def + 3);
+		this.baseDefensePct = MathHelper.clamp_int(def, 5, 30);
 
 		int spd = 88 + this.rand.nextInt(29); // 基础飞速 88%~116%
-		if(morph == MORPH_BROADWING || morph == MORPH_FORKTAIL) spd = Math.min(122, spd + 6);
-		this.baseSpeedPct = MathHelper.clamp_int(spd, 85, 122);
+		if(morph == MORPH_PLUME) spd = Math.min(126, spd + 7);
+		else if(morph == MORPH_BROADWING || morph == MORPH_FORKTAIL || morph == MORPH_RAZORWING || morph == MORPH_TEMPEST) spd = Math.min(126, spd + 6);
+		this.baseSpeedPct = MathHelper.clamp_int(spd, 85, 126);
 
 		int agi = 88 + this.rand.nextInt(31); // 基础机动 88%~118%
-		if(morph == MORPH_CRESTED || morph == MORPH_FORKTAIL) agi = Math.min(124, agi + 6);
-		else if(morph == MORPH_HORNED) agi = Math.min(124, agi + 4);
-		this.baseAgilityPct = MathHelper.clamp_int(agi, 85, 124);
+		if(morph == MORPH_PLUME) agi = Math.min(128, agi + 7);
+		else if(morph == MORPH_CRESTED || morph == MORPH_FORKTAIL || morph == MORPH_TEMPEST) agi = Math.min(128, agi + 6);
+		else if(morph == MORPH_HORNED || morph == MORPH_RAZORWING) agi = Math.min(128, agi + 4);
+		this.baseAgilityPct = MathHelper.clamp_int(agi, 85, 128);
 
 		float atk = 3.2F + this.rand.nextFloat() * 3.0F;
 		if(hasCombatBeakTalons()) atk += 0.7F;
-		if(morph == MORPH_RAPTOR) atk += 0.9F;
+		if(morph == MORPH_RAZORWING) atk += 1.1F;
+		else if(morph == MORPH_RAPTOR || morph == MORPH_TEMPEST) atk += 0.9F;
 		else if(morph == MORPH_ROYAL) atk += 0.7F;
-		else if(morph == MORPH_HORNED) atk += 0.5F;
-		this.baseAttackDmg = MathHelper.clamp_float(atk, 3.0F, 8.0F);
+		else if(morph == MORPH_HORNED || morph == MORPH_ARMORED) atk += 0.5F;
+		this.baseAttackDmg = MathHelper.clamp_float(atk, 3.0F, 8.5F);
 
 		refreshAffinityStats();
 		this.setHealth(this.getMaxHealth());
@@ -375,13 +463,33 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 		this.dataWatcher.updateObject(DW_MORPH_TYPE, Byte.valueOf((byte) (Math.abs(morph) % MORPH_COUNT)));
 	}
 
+	public int getAttackEffectMask() {
+		return this.dataWatcher.getWatchableObjectInt(DW_ATTACK_EFFECT) & EFFECT_ALL_MASK;
+	}
+
+	public void setAttackEffectMask(int mask) {
+		this.dataWatcher.updateObject(DW_ATTACK_EFFECT, Integer.valueOf(mask & EFFECT_ALL_MASK));
+	}
+
+	public boolean hasAttackEffect(int effectId) {
+		return (getAttackEffectMask() & effectBit(effectId)) != 0;
+	}
+
+	public int getAttackEffectCount() {
+		return Integer.bitCount(getAttackEffectMask());
+	}
+
+	/** 返回首个生效的攻击特性 ID（无特性返回 0），兼容单特性读取。 */
 	public int getAttackEffect() {
-		int e = this.dataWatcher.getWatchableObjectByte(DW_ATTACK_EFFECT) & 0xFF;
-		return e % EFFECT_COUNT;
+		int mask = getAttackEffectMask();
+		for(int id = 1; id <= EFFECT_TYPE_COUNT; id++) {
+			if((mask & effectBit(id)) != 0) return id;
+		}
+		return EFFECT_NONE;
 	}
 
 	public void setAttackEffect(int effect) {
-		this.dataWatcher.updateObject(DW_ATTACK_EFFECT, Byte.valueOf((byte) (Math.abs(effect) % EFFECT_COUNT)));
+		setAttackEffectMask(effectBit(effect));
 	}
 
 	public ItemStack getCarriedDisplayStack() {
@@ -570,6 +678,137 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 		this.recallGen = gen;
 	}
 
+	public void schedulePostTeleportResync() {
+		if(!this.worldObj.isRemote) {
+			this.postTeleportResyncTicks = 12;
+		}
+	}
+
+	private static Field destroyedItemsNetCacheField = null;
+	private static boolean destroyedItemsNetCacheLookedUp = false;
+
+	/**
+	 * 从所有在线玩家的 {@code EntityPlayerMP.destroyedItemsNetCache} 中移除指定实体 ID。
+	 * <p>1.7.10 的 {@code EntityTrackerEntry.tryStartWachingThis} 发完 {@code S0FPacketSpawnMob} 后
+	 * 不会自动清理 {@code destroyedItemsNetCache}；如果同一 tick（或传送前后）曾把实体加入销毁队列，
+	 * 下一 tick {@code EntityPlayerMP.onUpdate} 会补发延迟的 {@code S13PacketDestroyEntities}，
+	 * 把客户端刚刷出的海鸥直接删掉，导致主人和附近好友完全看不见（直到重新登录才会重发）。</p>
+	 */
+	@SuppressWarnings("rawtypes")
+	private static void purgeFromDestroyedNetCache(WorldServer ws, int entityId) {
+		if(ws == null || ws.playerEntities == null || ws.playerEntities.isEmpty()) return;
+		if(!destroyedItemsNetCacheLookedUp) {
+			destroyedItemsNetCacheLookedUp = true;
+			try {
+				destroyedItemsNetCacheField = ReflectionHelper.findField(
+						EntityPlayerMP.class, "destroyedItemsNetCache", "field_71130_g");
+				destroyedItemsNetCacheField.setAccessible(true);
+			} catch(Throwable ignored) {
+				destroyedItemsNetCacheField = null;
+			}
+		}
+		if(destroyedItemsNetCacheField == null) return;
+		Integer boxed = Integer.valueOf(entityId);
+		for(int i = 0; i < ws.playerEntities.size(); i++) {
+			Object o = ws.playerEntities.get(i);
+			if(!(o instanceof EntityPlayerMP)) continue;
+			try {
+				Object listObj = destroyedItemsNetCacheField.get(o);
+				if(listObj instanceof List) {
+					List cache = (List) listObj;
+					while(cache.remove(boxed)) {
+						// 清除全部重复延迟销毁条目
+					}
+				}
+			} catch(Throwable ignored) {}
+		}
+	}
+
+	/** 立即刷新区块归属并按严格 TCP 顺序同步 EntityTracker（先立即 S13 → 清延迟销毁队列 → 再发 S0F），避免任何玩家客户端隐身。 */
+	private void refreshEntityTracker() {
+		if(this.worldObj == null || this.worldObj.isRemote || this.isDead) return;
+		if(!(this.worldObj instanceof WorldServer)) return;
+		WorldServer ws = (WorldServer) this.worldObj;
+		int ncx = MathHelper.floor_double(this.posX) >> 4;
+		int ncy = MathHelper.clamp_int(MathHelper.floor_double(this.posY) >> 4, 0, 15);
+		int ncz = MathHelper.floor_double(this.posZ) >> 4;
+		if(!this.addedToChunk || this.chunkCoordX != ncx || this.chunkCoordY != ncy || this.chunkCoordZ != ncz) {
+			if(this.addedToChunk && ws.theChunkProviderServer.chunkExists(this.chunkCoordX, this.chunkCoordZ)) {
+				Chunk oldChunk = ws.getChunkFromChunkCoords(this.chunkCoordX, this.chunkCoordZ);
+				if(oldChunk != null) oldChunk.removeEntityAtIndex(this, this.chunkCoordY);
+			}
+			if(ws.theChunkProviderServer.chunkExists(ncx, ncz)) {
+				Chunk newChunk = ws.getChunkFromChunkCoords(ncx, ncz);
+				if(newChunk != null) {
+					this.addedToChunk = true;
+					newChunk.addEntity(this);
+				}
+			} else {
+				this.addedToChunk = false;
+			}
+		}
+		EntityTracker tracker = ws.getEntityTracker();
+		if(tracker == null) return;
+
+		EntityTrackerEntry entry = null;
+		try {
+			entry = TrackerUtil.getTrackerEntry(ws, this.getEntityId());
+		} catch(Throwable ignored) {}
+
+		if(entry == null) {
+			purgeFromDestroyedNetCache(ws, this.getEntityId());
+			tracker.addEntityToTracker(this);
+			return;
+		}
+
+		// 不调用 removeEntityFromAllTrackingPlayers（它会往 destroyedItemsNetCache 塞延迟销毁包）；
+		// 改为当场直发 S13 清旧副本，再彻底清掉所有玩家的延迟销毁缓存，随后更新坐标并立即重发 S0F 生成包。
+		S13PacketDestroyEntities destroyPkt = new S13PacketDestroyEntities(new int[] { this.getEntityId() });
+		for(Object o : entry.trackingPlayers) {
+			if(o instanceof EntityPlayerMP) {
+				EntityPlayerMP mp = (EntityPlayerMP) o;
+				if(mp.playerNetServerHandler != null) {
+					mp.playerNetServerHandler.sendPacket(destroyPkt);
+				}
+			}
+		}
+		entry.trackingPlayers.clear();
+		purgeFromDestroyedNetCache(ws, this.getEntityId());
+
+		entry.lastScaledXPosition = this.myEntitySize.multiplyBy32AndRound(this.posX);
+		entry.lastScaledYPosition = MathHelper.floor_double(this.posY * 32.0D);
+		entry.lastScaledZPosition = this.myEntitySize.multiplyBy32AndRound(this.posZ);
+		entry.lastYaw = MathHelper.floor_float(this.rotationYaw * 256.0F / 360.0F);
+		entry.lastPitch = MathHelper.floor_float(this.rotationPitch * 256.0F / 360.0F);
+		entry.lastHeadMotion = MathHelper.floor_float(this.rotationYawHead * 256.0F / 360.0F);
+		entry.playerEntitiesUpdated = false;
+		entry.sendEventsToPlayers(ws.playerEntities);
+		entry.ticks = 0;
+	}
+
+	/** 安全传送至目标点并在跨越 >12 格时立刻+延迟刷新 EntityTracker，确保客户端完整重建并可见。 */
+	private void teleportToWithTrackerSync(double tx, double ty, double tz, float yaw) {
+		double dx = tx - this.posX;
+		double dy = ty - this.posY;
+		double dz = tz - this.posZ;
+		double jumpSq = dx * dx + dy * dy + dz * dz;
+		this.setLocationAndAngles(tx, ty, tz, yaw, 0.0F);
+		this.prevPosX = tx;
+		this.prevPosY = ty;
+		this.prevPosZ = tz;
+		this.lastTickPosX = tx;
+		this.lastTickPosY = ty;
+		this.lastTickPosZ = tz;
+		this.motionX = 0.0D;
+		this.motionY = 0.0D;
+		this.motionZ = 0.0D;
+		this.fallDistance = 0.0F;
+		if(!this.worldObj.isRemote && jumpSq > 144.0D) {
+			refreshEntityTracker();
+			this.postTeleportResyncTicks = 12;
+		}
+	}
+
 	public void onRecalledNearOwner(EntityPlayer owner) {
 		setShoulderSide(0);
 		setShoulderOwnerId(0);
@@ -577,6 +816,8 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 		this.hasSafePerch = false;
 		this.combatTarget = null;
 		this.aiState = STATE_FOLLOWING;
+		this.whistleRecallTimeoutTicks = 0;
+		this.postTeleportResyncTicks = 12;
 		setFlightFlag(1, false);
 		setFlightFlag(2, false);
 		if(owner != null) {
@@ -913,18 +1154,43 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 		sendChat(player, EnumChatFormatting.GREEN, "mnga.gull.info.stats",
 				Integer.valueOf(hp), Integer.valueOf(maxHp), atkStr, Integer.valueOf(defPct), Integer.valueOf(agiPct));
 
-		ChatComponentTranslation effComp = new ChatComponentTranslation("mnga.gull.effect." + getAttackEffect());
+		net.minecraft.util.IChatComponent effComp = buildAttackEffectsComponent();
+		int effCount = getAttackEffectCount();
 		if(isTamed()) {
 			int aff = getAffinity();
 			int hun = getHunger();
-			EnumChatFormatting hunCol = (hun < 40) ? EnumChatFormatting.RED : EnumChatFormatting.YELLOW;
+			EnumChatFormatting hunCol = (hun < 40) ? EnumChatFormatting.RED
+					: (effCount >= 3 ? EnumChatFormatting.LIGHT_PURPLE
+					: (effCount == 2 ? EnumChatFormatting.GOLD : EnumChatFormatting.YELLOW));
 			sendChat(player, hunCol, "mnga.gull.info.bond", effComp, Integer.valueOf(aff), Integer.valueOf(hun));
 			if(hun < 40) {
 				sendChat(player, EnumChatFormatting.RED, "mnga.gull.info.hungry_tip");
 			}
+			if(isLowHpResting()) {
+				sendChat(player, EnumChatFormatting.RED, "mnga.gull.info.low_hp_tip");
+			}
 		} else {
-			sendChat(player, EnumChatFormatting.YELLOW, "mnga.gull.info.effect_only", effComp);
+			EnumChatFormatting effCol = (effCount >= 3) ? EnumChatFormatting.LIGHT_PURPLE
+					: (effCount == 2 ? EnumChatFormatting.GOLD : EnumChatFormatting.YELLOW);
+			sendChat(player, effCol, "mnga.gull.info.effect_only", effComp);
 		}
+	}
+
+	/** 构造服务端/客户端语言一致的多特性文本组件（例如 "酸毒(中毒) + 汲血(吸血)"）。 */
+	private net.minecraft.util.IChatComponent buildAttackEffectsComponent() {
+		int mask = getAttackEffectMask();
+		if(mask == 0) {
+			return new ChatComponentTranslation("mnga.gull.effect.0");
+		}
+		net.minecraft.util.ChatComponentText root = new net.minecraft.util.ChatComponentText("");
+		boolean first = true;
+		for(int id = 1; id <= EFFECT_TYPE_COUNT; id++) {
+			if((mask & effectBit(id)) == 0) continue;
+			if(!first) root.appendText(" + ");
+			root.appendSibling(new ChatComponentTranslation("mnga.gull.effect." + id));
+			first = false;
+		}
+		return root;
 	}
 
 	private static void consumeOne(EntityPlayer player, ItemStack stack) {
@@ -990,11 +1256,19 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 						0.55D + this.rand.nextDouble() * 0.3D, 0.0D, 0.0D);
 				return;
 			}
-			if(state >= 20 && state <= 24) {
-				String p = (state == 20) ? "slime"
-						: (state == 21) ? "snowshovel"
-						: (state == 22) ? "magicCrit"
-						: (state == 23) ? "largesmoke" : "witchMagic";
+			if(state >= 20 && state <= 28) {
+				String p;
+				switch(state) {
+				case 20: p = "slime"; break;
+				case 21: p = "snowshovel"; break;
+				case 22: p = "magicCrit"; break;
+				case 23: p = "largesmoke"; break;
+				case 24: p = "witchMagic"; break;
+				case 25: p = "flame"; break;
+				case 26: p = "explode"; break;
+				case 27: p = "heart"; break;
+				default: p = "crit"; break;
+				}
 				for(int i = 0; i < 7; i++) {
 					this.worldObj.spawnParticle(p,
 							this.posX + (this.rand.nextDouble() - 0.5D) * 0.8D,
@@ -1142,8 +1416,17 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 		super.setDead();
 	}
 
+	/** 是否处于低血量休整态（血量 ≤ 30% 或低血撤退冷却中且血量 < 50%），需喂食硫磺/生酸鱼回血后才可响应出击/巡逻/捡物指令。 */
+	public boolean isLowHpResting() {
+		float max = Math.max(1.0F, this.getMaxHealth());
+		float hp = this.getHealth();
+		return hp <= Math.max(2.0F, max * 0.30F)
+				|| (this.retreatCooldown > 0 && hp < max * 0.50F);
+	}
+
 	/** 血量过低或触发非主人致死/代码杀时，强制撤出战斗并立刻返回主人身上休整。 */
 	public void triggerLowHpReturnToOwner(boolean urgent) {
+		boolean freshRetreat = (this.retreatCooldown <= 0);
 		this.combatTarget = null;
 		this.strikeFollowThroughTicks = 0;
 		this.peckAnimTicks = 0;
@@ -1156,6 +1439,9 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 		}
 		EntityPlayer owner = getOwnerPlayer();
 		if(owner == null || !owner.isEntityAlive()) return;
+		if(freshRetreat) {
+			sendChat(owner, EnumChatFormatting.YELLOW, "mnga.gull.low_hp_retreat");
+		}
 
 		if(!isOwnerInLiquid(owner) && !owner.isSprinting()) {
 			int side = pickAvailableShoulderSide(owner);
@@ -1165,10 +1451,7 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 					// 距离超过 14 格先瞬移至主人身旁 3~5 格空域，再流畅飞上肩头，不生硬瞬移贴脸
 					double[] arrive = findSafeArrivalSpotNear(this.worldObj, owner);
 					if(arrive != null) {
-						this.setPosition(arrive[0], arrive[1], arrive[2]);
-						this.motionX = 0.0D;
-						this.motionY = 0.0D;
-						this.motionZ = 0.0D;
+						teleportToWithTrackerSync(arrive[0], arrive[1], arrive[2], owner.rotationYaw);
 					}
 				}
 				this.ownerStillTicks = 120;
@@ -1179,13 +1462,11 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 		if(urgent) {
 			double[] arrive = findSafeArrivalSpotNear(this.worldObj, owner);
 			if(arrive != null) {
-				this.setPosition(arrive[0], arrive[1], arrive[2]);
+				teleportToWithTrackerSync(arrive[0], arrive[1], arrive[2], owner.rotationYaw);
 			} else {
-				this.setPosition(owner.posX, owner.posY + 1.5D, owner.posZ);
+				teleportToWithTrackerSync(owner.posX, owner.posY + 1.5D, owner.posZ, owner.rotationYaw);
 			}
-			this.motionX = 0.0D;
 			this.motionY = 0.12D;
-			this.motionZ = 0.0D;
 		}
 		this.aiState = STATE_FOLLOWING;
 	}
@@ -1213,7 +1494,7 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 		this.hasSafePerch = false;
 		this.targetShoulderSide = side;
 		this.ownerStillTicks = 120;
-		this.whistleCallTicks = 260; // 13 秒口哨优先返肩窗口，覆盖 10 秒超时瞬移与回飞过程
+		this.whistleCallTicks = 160; // 8 秒口哨优先返肩窗口，覆盖 5 秒超时直接落肩兜底
 		this.whistleRecallActive = true;
 		this.whistleRecallTimeoutTicks = 0;
 		this.aiState = STATE_APPROACHING_SHOULDER;
@@ -1222,10 +1503,7 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 		if(this.getDistanceSqToEntity(owner) > 1296.0D) {
 			double[] arrive = findSafeArrivalSpotNear(this.worldObj, owner);
 			if(arrive != null) {
-				this.setPosition(arrive[0], arrive[1], arrive[2]);
-				this.motionX = 0.0D;
-				this.motionY = 0.0D;
-				this.motionZ = 0.0D;
+				teleportToWithTrackerSync(arrive[0], arrive[1], arrive[2], owner.rotationYaw);
 			}
 		}
 		this.worldObj.setEntityState(this, (byte) 19);
@@ -1267,6 +1545,7 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 			}
 		}
 		enterStayMode(explicitPt);
+		this.retreatCooldown = 0;
 		if(explicitPt != null) {
 			this.stayPerchX = chosenX;
 			this.stayPerchY = chosenY;
@@ -1276,9 +1555,10 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 		return true;
 	}
 
-	/** 供口哨「盘旋护主」模式调用：从肩头或停留态升空，并锁定持续盘旋护主（不再自动落肩）。 */
+	/** 供口哨「盘旋护主」模式调用：从肩头或停留态升空，并锁定持续盘旋护主（不再自动落肩）；低血量休整态拒绝升空以免闪回肩头。 */
 	public boolean commandPatrolByWhistle(EntityPlayer owner) {
 		if(owner == null || !isOwner(owner) || isBabyGull()) return false;
+		if(isLowHpResting()) return false;
 		dismountShoulder();
 		setTraitFlag(FLAG_STAYING, false);
 		this.whistleOrder = ORDER_PATROL;
@@ -1290,6 +1570,7 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 		this.whistleRecallActive = false;
 		this.whistleRecallTimeoutTicks = 0;
 		this.whistleLootSweepTicks = 0;
+		this.retreatCooldown = 0;
 		this.ownerStillTicks = 0;
 		this.aiState = STATE_FOLLOWING;
 		setFlightFlag(1, false);
@@ -1302,6 +1583,7 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 	/** 供口哨「定点集火」模式调用：解除停留与停肩，全力俯冲集火目标，击杀并收完掉落物后立即直飞回肩！ */
 	public boolean commandAttackByWhistle(EntityPlayer owner, EntityLivingBase target) {
 		if(owner == null || !isOwner(owner) || isBabyGull() || !hasCombatBeakTalons()) return false;
+		if(isLowHpResting()) return false;
 		if(target == null || !target.isEntityAlive() || target == this || target == owner) return false;
 		if(target instanceof EntityAcidPetrel && ((EntityAcidPetrel) target).isOwner(owner)) return false;
 
@@ -1325,6 +1607,7 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 	/** 供口哨「搜寻捡物」模式调用：解除停留与停肩，搜寻 24 格内掉落物并交付后立即回肩。 */
 	public boolean commandLootSweepByWhistle(EntityPlayer owner) {
 		if(owner == null || !isOwner(owner) || isBabyGull()) return false;
+		if(isLowHpResting()) return false;
 		dismountShoulder();
 		setTraitFlag(FLAG_STAYING, false);
 		this.whistleOrder = ORDER_LOOT;
@@ -1335,6 +1618,7 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 		this.whistleCallTicks = 0;
 		this.whistleRecallActive = false;
 		this.whistleRecallTimeoutTicks = 0;
+		this.retreatCooldown = 0;
 		this.combatTarget = null;
 		this.ownerStillTicks = 0;
 		this.whistleLootSweepTicks = 300; // 15 秒拾物巡航窗口
@@ -1392,10 +1676,17 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 		setShoulderOwnerId(owner.getEntityId());
 		this.aiState = STATE_SHOULDER_PERCH;
 		this.noClip = true;
-		this.setPosition(sp[0], sp[1], sp[2]);
-		this.motionX = 0.0D;
-		this.motionY = 0.0D;
-		this.motionZ = 0.0D;
+		double jdx = sp[0] - this.posX;
+		double jdy = sp[1] - this.posY;
+		double jdz = sp[2] - this.posZ;
+		if(jdx * jdx + jdy * jdy + jdz * jdz > 144.0D) {
+			teleportToWithTrackerSync(sp[0], sp[1], sp[2], bodyYaw);
+		} else {
+			this.setPosition(sp[0], sp[1], sp[2]);
+			this.motionX = 0.0D;
+			this.motionY = 0.0D;
+			this.motionZ = 0.0D;
+		}
 		this.rotationYaw = bodyYaw;
 		this.prevRotationYaw = bodyYaw;
 		this.renderYawOffset = bodyYaw;
@@ -1481,6 +1772,12 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 				return;
 			}
 		}
+		if(!this.worldObj.isRemote && this.postTeleportResyncTicks > 0) {
+			this.postTeleportResyncTicks--;
+			if(this.postTeleportResyncTicks == 0 && !this.isDead && this.isEntityAlive()) {
+				refreshEntityTracker();
+			}
+		}
 		super.onLivingUpdate();
 		// 客户端实时将停肩海鸥平滑过渡并贴合至主人肩膀外侧正前方，并驱动灵动头部、开心扑翅与驯服细节小动画
 		if(this.worldObj.isRemote) {
@@ -1521,7 +1818,19 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 							}
 							this.prevClientShoulderPerched = true;
 						} else {
-							this.shoulderMountBlend = Math.min(1.0F, this.shoulderMountBlend + 0.16F);
+							double mJumpSq = (this.mountStartX - sp[0]) * (this.mountStartX - sp[0])
+									+ (this.mountStartY - sp[1]) * (this.mountStartY - sp[1])
+									+ (this.mountStartZ - sp[2]) * (this.mountStartZ - sp[2]);
+							if(this.shoulderMountBlend < 1.0F && mJumpSq > 36.0D) {
+								this.mountStartX = sp[0];
+								this.mountStartY = sp[1];
+								this.mountStartZ = sp[2];
+								this.mountStartYaw = bodyYaw;
+								this.shoulderMountBlend = 1.0F;
+								this.prevShoulderMountBlend = 1.0F;
+							} else {
+								this.shoulderMountBlend = Math.min(1.0F, this.shoulderMountBlend + 0.16F);
+							}
 						}
 
 						this.noClip = true;
@@ -1686,6 +1995,43 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 				}
 			}
 		}
+
+		// 停靠在主人肩头且受伤（尤其低血量休整态）时，每 1.5 秒自动从主人背包里啄食 1 个硫磺回血
+		if(ownerOnline && isShoulderPerched()
+				&& (this.getHealth() < this.getMaxHealth() - 0.5F)
+				&& (((this.ticksExisted + this.getEntityId()) % 30) == 0)) {
+			tryAutoEatOwnerSulfur(owner);
+		}
+	}
+
+	/** 停肩休整时自动寻找并消耗主人背包里的 1 个硫磺回血（+4 HP，+25 饱食）。 */
+	private boolean tryAutoEatOwnerSulfur(EntityPlayer owner) {
+		if(owner == null || owner.inventory == null || owner.inventory.mainInventory == null) return false;
+		ItemStack[] inv = owner.inventory.mainInventory;
+		for(int i = 0; i < inv.length; i++) {
+			ItemStack st = inv[i];
+			if(st != null && st.stackSize > 0 && isSulfurItem(st)) {
+				if(!owner.capabilities.isCreativeMode) {
+					st.stackSize--;
+					if(st.stackSize <= 0) {
+						inv[i] = null;
+					}
+					owner.inventory.markDirty();
+					if(owner.inventoryContainer != null) {
+						owner.inventoryContainer.detectAndSendChanges();
+					}
+				}
+				this.heal(4.0F);
+				setHunger(getHunger() + 25);
+				if(!isLowHpResting()) {
+					this.retreatCooldown = 0;
+				}
+				this.worldObj.playSoundAtEntity(this, "random.eat", 0.55F, 1.48F);
+				this.worldObj.setEntityState(this, (byte) 19);
+				return true;
+			}
+		}
+		return false;
 	}
 
 	// ---- 幼鸟逻辑：严格只跟随父母 ----
@@ -1784,33 +2130,39 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 		baby.parentAUUID = this.getUniqueID().toString();
 		baby.parentBUUID = mate.getUniqueID().toString();
 
-		// 颜色与形态遗传 + 高随机变异
+		// 1. 羽色双亲遗传 + 稀有变异
 		int cRoll = this.rand.nextInt(100);
-		if(cRoll < 40) baby.setColorVariant(this.getColorVariant());
-		else if(cRoll < 80) baby.setColorVariant(mate.getColorVariant());
-		else baby.setColorVariant(this.rand.nextInt(COLOR_COUNT));
+		if(cRoll < 42) baby.setColorVariant(this.getColorVariant());
+		else if(cRoll < 84) baby.setColorVariant(mate.getColorVariant());
+		else baby.setColorVariant(baby.rollWildColor());
 
+		// 2. 形态双亲遗传 + 变异（双亲含王冠/风暴时略提高精英形态突变率）
 		int mRoll = this.rand.nextInt(100);
-		if(mRoll < 35) baby.setMorphType(this.getMorphType());
-		else if(mRoll < 70) baby.setMorphType(mate.getMorphType());
-		else baby.setMorphType(this.rand.nextInt(MORPH_COUNT));
+		if(mRoll < 40) baby.setMorphType(this.getMorphType());
+		else if(mRoll < 80) baby.setMorphType(mate.getMorphType());
+		else if((isEliteMorph(this.getMorphType()) || isEliteMorph(mate.getMorphType())) && this.rand.nextInt(100) < 25) {
+			baby.setMorphType(this.rand.nextBoolean() ? MORPH_ROYAL : MORPH_TEMPEST);
+		} else {
+			baby.setMorphType(baby.rollWildMorph());
+		}
 
-		boolean parentCombat = this.hasCombatBeakTalons() || mate.hasCombatBeakTalons();
+		// 3. 攻击性喙爪双亲遗传
 		int babyMorph = baby.getMorphType();
-		baby.setHasCombatBeakTalons(babyMorph == MORPH_RAPTOR || babyMorph == MORPH_HORNED || babyMorph == MORPH_ROYAL
-				|| this.rand.nextInt(100) < (parentCombat ? 65 : 34));
+		boolean bothCombat = this.hasCombatBeakTalons() && mate.hasCombatBeakTalons();
+		boolean eitherCombat = this.hasCombatBeakTalons() || mate.hasCombatBeakTalons();
+		int combatChance = bothCombat ? 90 : (eitherCombat ? 56 : 32);
+		baby.setHasCombatBeakTalons(isAlwaysCombatMorph(babyMorph) || this.rand.nextInt(100) < combatChance);
 
-		int eRoll = this.rand.nextInt(100);
-		if(eRoll < 38) baby.setAttackEffect(this.getAttackEffect());
-		else if(eRoll < 76) baby.setAttackEffect(mate.getAttackEffect());
-		else baby.setAttackEffect(baby.rollAttackEffect(baby.hasCombatBeakTalons()));
+		// 4. 攻击特性双亲概率继承与复合叠加（可同时继承父母双方特性，低概率形成 2~4 重复合特性）
+		baby.setAttackEffectMask(inheritAttackEffectMask(
+				this.getAttackEffectMask(), mate.getAttackEffectMask(), baby.hasCombatBeakTalons(), babyMorph));
 
-		// 遗传父母个体属性并附带小幅随机变异（基础血量仍严格保持 12~30）
-		baby.baseMaxHealth = MathHelper.clamp_int((this.baseMaxHealth + mate.baseMaxHealth) / 2 + this.rand.nextInt(7) - 3, 12, 30);
-		baby.baseDefensePct = MathHelper.clamp_int((this.baseDefensePct + mate.baseDefensePct) / 2 + this.rand.nextInt(7) - 3, 5, 28);
-		baby.baseSpeedPct = MathHelper.clamp_int((this.baseSpeedPct + mate.baseSpeedPct) / 2 + this.rand.nextInt(9) - 4, 85, 122);
-		baby.baseAgilityPct = MathHelper.clamp_int((this.baseAgilityPct + mate.baseAgilityPct) / 2 + this.rand.nextInt(9) - 4, 85, 124);
-		baby.baseAttackDmg = MathHelper.clamp_float((this.baseAttackDmg + mate.baseAttackDmg) * 0.5F + (this.rand.nextFloat() - 0.5F), 3.0F, 8.0F);
+		// 5. 个体基础数值双亲遗传（每项独立随机：继承父 / 继承母 / 偏向高值杂交 / 10% 优胜突破）
+		baby.baseMaxHealth = inheritStatInt(this.baseMaxHealth, mate.baseMaxHealth, 12, 30, 2);
+		baby.baseDefensePct = inheritStatInt(this.baseDefensePct, mate.baseDefensePct, 5, 30, 2);
+		baby.baseSpeedPct = inheritStatInt(this.baseSpeedPct, mate.baseSpeedPct, 85, 126, 3);
+		baby.baseAgilityPct = inheritStatInt(this.baseAgilityPct, mate.baseAgilityPct, 85, 128, 3);
+		baby.baseAttackDmg = inheritStatFloat(this.baseAttackDmg, mate.baseAttackDmg, 3.0F, 8.5F, 0.45F);
 		baby.refreshAffinityStats();
 		baby.setHealth(baby.getMaxHealth());
 
@@ -2174,10 +2526,18 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 			double[] sp = computeShoulderPos(owner, getShoulderSide(), bodyYaw, false);
 			setShoulderOwnerId(owner.getEntityId());
 			this.noClip = true;
-			this.setPosition(sp[0], sp[1], sp[2]);
-			this.motionX = 0.0D;
-			this.motionY = 0.0D;
-			this.motionZ = 0.0D;
+			double sdx = sp[0] - this.posX;
+			double sdy = sp[1] - this.posY;
+			double sdz = sp[2] - this.posZ;
+			if(sdx * sdx + sdy * sdy + sdz * sdz > 144.0D) {
+				// 主人触发传送（跨距 > 12 格）：同步刷新区块归属与 EntityTracker，防止部分停肩海鸥在客户端隐身
+				teleportToWithTrackerSync(sp[0], sp[1], sp[2], bodyYaw);
+			} else {
+				this.setPosition(sp[0], sp[1], sp[2]);
+				this.motionX = 0.0D;
+				this.motionY = 0.0D;
+				this.motionZ = 0.0D;
+			}
 			this.rotationYaw = bodyYaw;
 			this.prevRotationYaw = bodyYaw;
 			this.renderYawOffset = bodyYaw;
@@ -2231,50 +2591,27 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 			this.hasSafePerch = false;
 		}
 
-		// B2.5 落肩召回 10 秒超时兜底：玩家吹响「落肩召回」后，若 10 秒（200 ticks）仍未能飞回肩头，
-		// 自动瞬移至主人附近安全空域再优雅飞回肩头，彻底解决绕墙/隔门卡住飞不回的问题
-		if(this.whistleRecallActive && !isShoulderPerched()) {
-			if(!ownerInWater && !ownerSprinting && !owner.isPlayerSleeping()) {
-				this.whistleRecallTimeoutTicks++;
-				if(this.whistleRecallTimeoutTicks >= 200 && canGullReachOrPerchOwner(this.worldObj, owner)) {
-					this.whistleRecallTimeoutTicks = 0;
-					double[] arrive = findSafeArrivalSpotNear(this.worldObj, owner);
-					if(arrive == null) {
-						int ox = MathHelper.floor_double(owner.posX);
-						int oy = MathHelper.floor_double(owner.posY);
-						int oz = MathHelper.floor_double(owner.posZ);
-						if(this.worldObj.isAirBlock(ox, oy + 1, oz)) {
-							arrive = new double[] { owner.posX, owner.posY + 1.35D, owner.posZ };
-						}
-					}
-					if(arrive != null) {
-						this.noClip = false;
-						this.setPosition(arrive[0], arrive[1], arrive[2]);
-						this.motionX = 0.0D;
-						this.motionY = 0.0D;
-						this.motionZ = 0.0D;
-						this.whistleCallTicks = Math.max(this.whistleCallTicks, 140);
-						this.aiState = STATE_APPROACHING_SHOULDER;
-						setFlightFlag(1, false);
-						setFlightFlag(2, false);
-						this.worldObj.setEntityState(this, (byte) 19);
-					}
-				}
-			}
-		}
-
 		// C. 严格按口哨指令决定落肩或盘旋：
-		//   · ORDER_SHOULDER（落肩召回 / 集火完成 / 捡物完成）或低血量撤退：只要主人未入水未冲刺，立刻平滑飞回肩头，无需等待 5 秒！
+		//   · ORDER_SHOULDER（落肩召回 / 集火完成 / 捡物完成）或低血量撤退：只要主人未入水未冲刺，立刻平滑飞回肩头；
+		//   · 无论距离远近（即使仅 3 格被栏杆/门框/机器卡住），只要尝试回肩超过 5 秒（100 ticks）仍未落肩，直接落回主人肩上！
 		//   · ORDER_PATROL（盘旋护主）：持续在空中盘旋警戒，绝不自动回肩（仅低血量保命回肩）。
 		boolean wantShoulder = (this.whistleCallTicks > 0)
+				|| this.whistleRecallActive
 				|| (this.whistleOrder == ORDER_SHOULDER && !hasCarriedLoot())
 				|| (this.retreatCooldown > 0 && this.getHealth() < this.getMaxHealth() * 0.50F);
-		if(wantShoulder && !ownerInWater && !ownerSprinting) {
+		if(wantShoulder && !ownerInWater && !ownerSprinting && !owner.isPlayerSleeping()) {
 			int side = (this.aiState == STATE_APPROACHING_SHOULDER && this.targetShoulderSide != 0
 					&& isShoulderSideFree(owner, this.targetShoulderSide))
 					? this.targetShoulderSide
 					: pickAvailableShoulderSide(owner);
 			if(side != 0) {
+				this.whistleRecallTimeoutTicks++;
+				if(this.whistleRecallTimeoutTicks >= 100) {
+					// 超过 5 秒仍未能飞回肩头：直接稳落到主人肩上，彻底杜绝近距卡墙/绕不过去
+					mountOwnerShoulder(owner, side);
+					this.worldObj.setEntityState(this, (byte) 19);
+					return;
+				}
 				this.targetShoulderSide = side;
 				this.aiState = STATE_APPROACHING_SHOULDER;
 				float bodyYaw = owner.rotationYaw;
@@ -2333,6 +2670,7 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 		}
 
 		// D. 优雅伴飞跟随主人（距离过远时检测主人周围环境，若安全则瞬移到旁边 4~7 格再飞过来）
+		this.whistleRecallTimeoutTicks = 0;
 		dismountShoulder();
 		this.aiState = STATE_FOLLOWING;
 		setFlightFlag(1, false);
@@ -2342,10 +2680,7 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 			if(canGullReachOrPerchOwner(this.worldObj, owner)) {
 				double[] arrive = findSafeArrivalSpotNear(this.worldObj, owner);
 				if(arrive != null) {
-					this.setPosition(arrive[0], arrive[1], arrive[2]);
-					this.motionX = 0.0D;
-					this.motionY = 0.0D;
-					this.motionZ = 0.0D;
+					teleportToWithTrackerSync(arrive[0], arrive[1], arrive[2], owner.rotationYaw);
 				}
 			}
 			return;
@@ -2793,34 +3128,158 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 		return false;
 	}
 
+	/** 双亲遗传单项整数数值：30% 随父、30% 随母、30% 偏向高值融合、10% 杂交优胜突破。 */
+	private int inheritStatInt(int a, int b, int minVal, int maxVal, int jitter) {
+		int hi = Math.max(a, b);
+		int lo = Math.min(a, b);
+		int roll = this.rand.nextInt(100);
+		int val;
+		if(roll < 30) {
+			val = a + this.rand.nextInt(jitter * 2 + 1) - jitter;
+		} else if(roll < 60) {
+			val = b + this.rand.nextInt(jitter * 2 + 1) - jitter;
+		} else if(roll < 90) {
+			val = (int) Math.round(hi * 0.60D + lo * 0.40D) + this.rand.nextInt(jitter * 2 + 1) - jitter;
+		} else {
+			val = hi + 1 + this.rand.nextInt(Math.max(1, jitter));
+		}
+		return MathHelper.clamp_int(val, minVal, maxVal);
+	}
+
+	private float inheritStatFloat(float a, float b, float minVal, float maxVal, float jitter) {
+		float hi = Math.max(a, b);
+		float lo = Math.min(a, b);
+		int roll = this.rand.nextInt(100);
+		float val;
+		if(roll < 30) {
+			val = a + (this.rand.nextFloat() * 2.0F - 1.0F) * jitter;
+		} else if(roll < 60) {
+			val = b + (this.rand.nextFloat() * 2.0F - 1.0F) * jitter;
+		} else if(roll < 90) {
+			val = (hi * 0.60F + lo * 0.40F) + (this.rand.nextFloat() * 2.0F - 1.0F) * jitter;
+		} else {
+			val = hi + 0.25F + this.rand.nextFloat() * jitter;
+		}
+		return MathHelper.clamp_float(val, minVal, maxVal);
+	}
+
+	/**
+	 * 双亲攻击特性位掩码遗传：
+	 * <ul>
+	 *   <li>双亲共有特性：82% 稳定遗传；</li>
+	 *   <li>单亲独有特性：优先继承（第 1~2 个特性 48%，第 3 个递减至 30%，第 4 个 12%），可杂交出双亲复合特性；</li>
+	 *   <li>若未继承到特性则按野生规则小概率觉醒；已有 1~2 个特性时也有低概率额外突变出新特性（上限 4 个）。</li>
+	 * </ul>
+	 */
+	private int inheritAttackEffectMask(int maskA, int maskB, boolean babyCombat, int babyMorph) {
+		int shared = (maskA & maskB) & EFFECT_ALL_MASK;
+		int unique = (maskA ^ maskB) & EFFECT_ALL_MASK;
+		int result = 0;
+
+		// 1. 双亲共有特性高概率继承
+		for(int id = 1; id <= EFFECT_TYPE_COUNT; id++) {
+			int bit = effectBit(id);
+			if((shared & bit) != 0 && this.rand.nextInt(100) < 82) {
+				result |= bit;
+			}
+		}
+
+		// 2. 单亲独有特性按随机顺序依次尝试继承（数量越多递减概率越严，确保 2~4 重复合特性稀有而有价值）
+		int[] uniqueIds = new int[EFFECT_TYPE_COUNT];
+		int uniqueLen = 0;
+		for(int id = 1; id <= EFFECT_TYPE_COUNT; id++) {
+			if((unique & effectBit(id)) != 0) uniqueIds[uniqueLen++] = id;
+		}
+		for(int i = uniqueLen - 1; i > 0; i--) {
+			int j = this.rand.nextInt(i + 1);
+			int tmp = uniqueIds[i];
+			uniqueIds[i] = uniqueIds[j];
+			uniqueIds[j] = tmp;
+		}
+		for(int i = 0; i < uniqueLen; i++) {
+			int curCount = Integer.bitCount(result);
+			if(curCount >= 4) break;
+			int chance = (curCount < 2) ? 48 : (curCount == 2 ? 30 : 12);
+			if(this.rand.nextInt(100) < chance) {
+				result |= effectBit(uniqueIds[i]);
+			}
+		}
+
+		// 3. 自发突变：无特性时按正常概率觉醒，已有 1~2 个特性时极低概率再觉醒 1 个新特性
+		int countNow = Integer.bitCount(result);
+		if(countNow == 0) {
+			result = rollAttackEffectMask(babyCombat, babyMorph);
+		} else if(countNow == 1 && this.rand.nextInt(100) < (babyCombat ? 12 : 4)) {
+			result |= effectBit(rollSingleEffectId(result));
+		} else if(countNow == 2 && babyCombat && this.rand.nextInt(100) < (isEliteMorph(babyMorph) ? 10 : 6)) {
+			result |= effectBit(rollSingleEffectId(result));
+		}
+
+		// 安全上限：最多 4 种特性
+		while(Integer.bitCount(result) > 4) {
+			int lowest = result & -result;
+			result &= ~lowest;
+		}
+		return result & EFFECT_ALL_MASK;
+	}
+
 	private void applySpecialAttackEffect(EntityLivingBase foe) {
-		int eff = getAttackEffect();
-		switch(eff) {
-		case EFFECT_POISON:
+		int mask = getAttackEffectMask();
+		if(mask == 0) return;
+
+		byte primaryParticle = 0;
+		if((mask & effectBit(EFFECT_POISON)) != 0) {
 			foe.addPotionEffect(new PotionEffect(Potion.poison.id, 90, 1));
-			this.worldObj.setEntityState(this, (byte) 20);
-			break;
-		case EFFECT_SLOW:
+			primaryParticle = 20;
+		}
+		if((mask & effectBit(EFFECT_SLOW)) != 0) {
 			foe.addPotionEffect(new PotionEffect(Potion.moveSlowdown.id, 100, 1));
-			this.worldObj.setEntityState(this, (byte) 21);
-			break;
-		case EFFECT_CORRODE:
+			if(primaryParticle == 0) primaryParticle = 21;
+		}
+		if((mask & effectBit(EFFECT_CORRODE)) != 0) {
 			foe.addPotionEffect(new PotionEffect(Potion.weakness.id, 100, 0));
 			foe.hurtResistantTime = 0;
 			foe.attackEntityFrom(DamageSource.magic, 1.5F);
-			this.worldObj.setEntityState(this, (byte) 22);
-			break;
-		case EFFECT_BLIND:
+			if(primaryParticle == 0) primaryParticle = 22;
+		}
+		if((mask & effectBit(EFFECT_BLIND)) != 0) {
 			foe.addPotionEffect(new PotionEffect(Potion.blindness.id, 60, 0));
 			foe.addPotionEffect(new PotionEffect(Potion.moveSlowdown.id, 60, 0));
-			this.worldObj.setEntityState(this, (byte) 23);
-			break;
-		case EFFECT_WITHER:
+			if(primaryParticle == 0) primaryParticle = 23;
+		}
+		if((mask & effectBit(EFFECT_WITHER)) != 0) {
 			foe.addPotionEffect(new PotionEffect(Potion.wither.id, 70, 0));
-			this.worldObj.setEntityState(this, (byte) 24);
-			break;
-		default:
-			break;
+			primaryParticle = 24;
+		}
+		if((mask & effectBit(EFFECT_SCORCH)) != 0) {
+			foe.setFire(4);
+			if(primaryParticle == 0) primaryParticle = 25;
+		}
+		if((mask & effectBit(EFFECT_SHOCK)) != 0) {
+			double kx = foe.posX - this.posX;
+			double kz = foe.posZ - this.posZ;
+			double kl = Math.sqrt(kx * kx + kz * kz);
+			if(kl > 0.05D) {
+				foe.motionX += (kx / kl) * 0.45D;
+				foe.motionZ += (kz / kl) * 0.45D;
+				foe.motionY = Math.max(foe.motionY, 0.24D);
+			}
+			foe.addPotionEffect(new PotionEffect(Potion.digSlowdown.id, 80, 1));
+			if(primaryParticle == 0) primaryParticle = 26;
+		}
+		if((mask & effectBit(EFFECT_LEECH)) != 0) {
+			this.heal(1.5F);
+			if(primaryParticle == 0) primaryParticle = 27;
+		}
+		if((mask & effectBit(EFFECT_REND)) != 0) {
+			if(this.rand.nextInt(100) < 35) {
+				foe.hurtResistantTime = 0;
+				foe.attackEntityFrom(DamageSource.causeMobDamage(this).setDamageBypassesArmor(), 3.0F);
+				primaryParticle = 28;
+			}
+		}
+		if(primaryParticle != 0) {
+			this.worldObj.setEntityState(this, primaryParticle);
 		}
 	}
 
@@ -2873,21 +3332,30 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 		return (b0 != null && b0.getMaterial().isLiquid()) || (b1 != null && b1.getMaterial().isLiquid());
 	}
 
-	/** 检测玩家周围环境是否允许海鸥飞过来或停靠在肩膀（非水中，且头顶/周围有足够开阔空气空间，排除逼仄 1×2 狭缝）。 */
+	/** 判断某格是否为非液体且无实心碰撞箱的可通行空间（兼容火把、灯具、开关门、标牌、电线等非完整方块）。 */
+	public static boolean isPassableAirSpace(World world, int x, int y, int z) {
+		if(world == null || y < 1 || y > 254 || !world.blockExists(x, y, z)) return false;
+		Block b = world.getBlock(x, y, z);
+		if(b == null || b.isAir(world, x, y, z)) return true;
+		if(b.getMaterial() != null && b.getMaterial().isLiquid()) return false;
+		return b.getCollisionBoundingBoxFromPool(world, x, y, z) == null;
+	}
+
+	/** 检测玩家周围环境是否允许海鸥飞过来或停靠在肩膀（非水中，且头顶/周围有足够开阔空间，排除逼仄 1×2 狭缝）。 */
 	public static boolean canGullReachOrPerchOwner(World world, EntityPlayer owner) {
 		if(world == null || owner == null || isOwnerInLiquid(owner)) return false;
 		int ox = MathHelper.floor_double(owner.posX);
 		int oy = MathHelper.floor_double(owner.posY);
 		int oz = MathHelper.floor_double(owner.posZ);
 		if(!world.blockExists(ox, oy, oz)) return false;
-		if(!world.isAirBlock(ox, oy + 1, oz)) return false;
+		if(!isPassableAirSpace(world, ox, oy + 1, oz)) return false;
 		// 头顶有 ≥3 格净高（可停肩/盘旋），或头侧至少 2 个方向通透（非逼仄 1×2 单格矿道/气闸）
-		if(world.isAirBlock(ox, oy + 2, oz)) return true;
+		if(isPassableAirSpace(world, ox, oy + 2, oz)) return true;
 		int adjAir = 0;
-		if(world.isAirBlock(ox + 1, oy + 1, oz)) adjAir++;
-		if(world.isAirBlock(ox - 1, oy + 1, oz)) adjAir++;
-		if(world.isAirBlock(ox, oy + 1, oz + 1)) adjAir++;
-		if(world.isAirBlock(ox, oy + 1, oz - 1)) adjAir++;
+		if(isPassableAirSpace(world, ox + 1, oy + 1, oz)) adjAir++;
+		if(isPassableAirSpace(world, ox - 1, oy + 1, oz)) adjAir++;
+		if(isPassableAirSpace(world, ox, oy + 1, oz + 1)) adjAir++;
+		if(isPassableAirSpace(world, ox, oy + 1, oz - 1)) adjAir++;
 		return adjAir >= 2;
 	}
 
@@ -3730,6 +4198,7 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 		nbt.setInteger("ColorVariant", getColorVariant());
 		nbt.setInteger("MorphType", getMorphType());
 		nbt.setInteger("AttackEffect", getAttackEffect());
+		nbt.setInteger("AttackEffectMask", getAttackEffectMask());
 		nbt.setBoolean("CombatTalons", hasCombatBeakTalons());
 		nbt.setBoolean("IsBaby", isBabyGull());
 		nbt.setInteger("GrowingAge", this.growingAge);
@@ -3768,17 +4237,19 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 		if(nbt.hasKey("ColorVariant")) setColorVariant(nbt.getInteger("ColorVariant"));
 		if(nbt.hasKey("MorphType")) setMorphType(nbt.getInteger("MorphType"));
 		if(nbt.hasKey("CombatTalons")) setHasCombatBeakTalons(nbt.getBoolean("CombatTalons"));
-		if(nbt.hasKey("AttackEffect")) {
+		if(nbt.hasKey("AttackEffectMask")) {
+			setAttackEffectMask(nbt.getInteger("AttackEffectMask"));
+		} else if(nbt.hasKey("AttackEffect")) {
 			setAttackEffect(nbt.getInteger("AttackEffect"));
 		} else {
-			setAttackEffect(rollAttackEffect(hasCombatBeakTalons()));
+			setAttackEffectMask(rollAttackEffectMask(hasCombatBeakTalons(), getMorphType()));
 		}
 		if(nbt.hasKey("BaseMaxHP")) {
 			this.baseMaxHealth = MathHelper.clamp_int(nbt.getInteger("BaseMaxHP"), 12, 30);
-			this.baseDefensePct = MathHelper.clamp_int(nbt.getInteger("BaseDefPct"), 5, 28);
-			this.baseSpeedPct = MathHelper.clamp_int(nbt.getInteger("BaseSpdPct"), 85, 122);
-			this.baseAgilityPct = MathHelper.clamp_int(nbt.getInteger("BaseAgiPct"), 85, 124);
-			this.baseAttackDmg = nbt.hasKey("BaseAtk") ? MathHelper.clamp_float(nbt.getFloat("BaseAtk"), 3.0F, 8.0F) : 4.5F;
+			this.baseDefensePct = MathHelper.clamp_int(nbt.getInteger("BaseDefPct"), 5, 30);
+			this.baseSpeedPct = MathHelper.clamp_int(nbt.getInteger("BaseSpdPct"), 85, 126);
+			this.baseAgilityPct = MathHelper.clamp_int(nbt.getInteger("BaseAgiPct"), 85, 128);
+			this.baseAttackDmg = nbt.hasKey("BaseAtk") ? MathHelper.clamp_float(nbt.getFloat("BaseAtk"), 3.0F, 8.5F) : 4.5F;
 		} else {
 			rollIndividualStats(getMorphType());
 		}

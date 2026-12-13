@@ -16,13 +16,15 @@ import net.minecraft.world.World;
  * 欧罗巴陆地敌对生物通用尖刺投射物：
  * <ul>
  *   <li>{@link #TYPE_BONE_SPINE} (0)：骨棘酸蛛甩射的磷化骨刺（穿刺物理伤害 + 短暂减速）；</li>
- *   <li>{@link #TYPE_FLUORITE_SHARD} (1)：氟晶石魔发射的氟晶棱刺（高能穿刺 + 短暂氟酸中毒）。</li>
+ *   <li>{@link #TYPE_FLUORITE_SHARD} (1)：氟晶石魔发射的氟晶棱刺（高能穿刺 + 短暂氟酸中毒）；</li>
+ *   <li>{@link #TYPE_SILICA_SHARD} (2)：活体硅晶轮绽放迸射的高纯硅晶棱刺（水中极低阻力高速穿刺 + 减速）。</li>
  * </ul>
  */
 public class EntityEuropaSpike extends EntityThrowable {
 
 	public static final byte TYPE_BONE_SPINE = 0;
 	public static final byte TYPE_FLUORITE_SHARD = 1;
+	public static final byte TYPE_SILICA_SHARD = 2;
 
 	private static final int DW_SPIKE_TYPE = 16;
 
@@ -67,7 +69,9 @@ public class EntityEuropaSpike extends EntityThrowable {
 
 	@Override
 	protected float getGravityVelocity() {
-		return getSpikeType() == TYPE_BONE_SPINE ? 0.018F : 0.009F;
+		byte t = getSpikeType();
+		if(t == TYPE_SILICA_SHARD) return 0.004F;
+		return t == TYPE_BONE_SPINE ? 0.018F : 0.009F;
 	}
 
 	@Override
@@ -91,6 +95,12 @@ public class EntityEuropaSpike extends EntityThrowable {
 						this.posY + (this.rand.nextDouble() - 0.5D) * 0.18D,
 						this.posZ + (this.rand.nextDouble() - 0.5D) * 0.18D,
 						0.0D, 0.01D, 0.0D);
+			} else if(getSpikeType() == TYPE_SILICA_SHARD) {
+				this.worldObj.spawnParticle("bubble",
+						this.posX + (this.rand.nextDouble() - 0.5D) * 0.16D,
+						this.posY + (this.rand.nextDouble() - 0.5D) * 0.16D,
+						this.posZ + (this.rand.nextDouble() - 0.5D) * 0.16D,
+						0.0D, 0.01D, 0.0D);
 			} else {
 				this.worldObj.spawnParticle("smoke",
 						this.posX + (this.rand.nextDouble() - 0.5D) * 0.14D,
@@ -111,26 +121,30 @@ public class EntityEuropaSpike extends EntityThrowable {
 			if(hit == thrower) return;
 			// 不误伤同阵营原生怪物
 			if(hit instanceof EntityBoneSpider || hit instanceof EntityFluoriteGolem
+					|| hit instanceof EntitySilicaWheel
 					|| hit instanceof EntityEuropaFish || hit instanceof EntitySeabedCentipede
 					|| hit instanceof EntityCentipedePart) {
 				return;
 			}
 
 			if(!this.worldObj.isRemote) {
+				byte st = getSpikeType();
+				String dmgName = st == TYPE_FLUORITE_SHARD ? "mnga.fluorite_shard"
+						: (st == TYPE_SILICA_SHARD ? "mnga.silica_shard" : "mnga.bone_spine");
 				DamageSource ds = new EntityDamageSourceIndirect(
-						getSpikeType() == TYPE_FLUORITE_SHARD ? "mnga.fluorite_shard" : "mnga.bone_spine",
+						dmgName,
 						this, thrower != null ? thrower : this).setProjectile();
 				boolean hurt = hit.attackEntityFrom(ds, this.damage);
 				if(hurt && hit instanceof EntityLivingBase) {
 					EntityLivingBase living = (EntityLivingBase) hit;
-					if(getSpikeType() == TYPE_FLUORITE_SHARD) {
+					if(st == TYPE_FLUORITE_SHARD) {
 						living.addPotionEffect(new PotionEffect(Potion.poison.id, 80, 0));
 					} else {
 						living.addPotionEffect(new PotionEffect(Potion.moveSlowdown.id, 60, 0));
 					}
 				}
 				this.worldObj.playSoundAtEntity(this,
-						getSpikeType() == TYPE_FLUORITE_SHARD ? "random.glass" : "mob.skeleton.hurt",
+						st == TYPE_BONE_SPINE ? "mob.skeleton.hurt" : "random.glass",
 						0.7F, 1.15F + this.rand.nextFloat() * 0.25F);
 			}
 			spawnImpactParticles();

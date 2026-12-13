@@ -291,8 +291,8 @@ public class BrewDrunkHandler {
 		World world = player.worldObj;
 		NBTTagCompound ed = player.getEntityData();
 
-		// 窖藏天数额外延长单瓶时长（每多陈 10 天 +1 分钟，最多额外 +4 分钟）
-		int ageBonusTicks = Math.min(4, Math.max(0, d.cellarDays / 10)) * 20 * 60;
+		// 窖藏天数额外延长单瓶时长（每多陈 2 天 +1 分钟，最多额外 +4 分钟）
+		int ageBonusTicks = Math.min(4, Math.max(0, d.cellarDays / 2)) * 20 * 60;
 		final int MIN = 20 * 60;
 
 		if(d.cellarSecretMask != 0) {

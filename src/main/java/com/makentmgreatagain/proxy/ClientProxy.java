@@ -247,6 +247,15 @@ public class ClientProxy extends CommonProxy {
         cpw.mods.fml.client.registry.RenderingRegistry.registerEntityRenderingHandler(
                 com.makentmgreatagain.europa.entity.EntityEuropaSpike.class,
                 new com.makentmgreatagain.client.RenderEuropaSpike());
+        cpw.mods.fml.client.registry.RenderingRegistry.registerEntityRenderingHandler(
+                com.makentmgreatagain.europa.entity.EntitySilicaWheel.class,
+                new com.makentmgreatagain.client.RenderSilicaWheel());
+        cpw.mods.fml.client.registry.RenderingRegistry.registerEntityRenderingHandler(
+                com.makentmgreatagain.europa.entity.EntityAcidPitcher.class,
+                new com.makentmgreatagain.client.RenderAcidPitcher());
+        cpw.mods.fml.client.registry.RenderingRegistry.registerEntityRenderingHandler(
+                com.makentmgreatagain.herosword.EntityHeroSlashWave.class,
+                new com.makentmgreatagain.herosword.RenderHeroSlashWave());
 
         // 弃用单方块电容：用附属自己的 OBJ 模型与五面贴图渲染，不依赖原版 RenderCapacitor
         com.makentmgreatagain.blocks.BlockAddonCapacitor.renderID =
@@ -724,6 +733,16 @@ public class ClientProxy extends CommonProxy {
 
 			new ItemRenderTransformer(rtp, ttp_high, stp, rfp, tfp, sfp, rir, tir, sir));
 
+        // 英雄剑 16 阶成长武器 + 7 款中间剑坯：定制 GUI 底晕/扫光/冷却条 + 手持缩放与挥砍/技能动画
+        com.makentmgreatagain.herosword.ItemRendererHeroSword heroSwordRenderer =
+                new com.makentmgreatagain.herosword.ItemRendererHeroSword();
+        for(com.makentmgreatagain.herosword.ItemHeroSword sw : com.makentmgreatagain.herosword.HeroSwordItems.getAllSwords()) {
+            MinecraftForgeClient.registerItemRenderer(sw, heroSwordRenderer);
+        }
+        for(com.makentmgreatagain.herosword.ItemHeroSwordBlank bl : com.makentmgreatagain.herosword.HeroSwordItems.getAllBlanks()) {
+            MinecraftForgeClient.registerItemRenderer(bl, heroSwordRenderer);
+        }
+
         // 高级管锚（25m）：
         RenderPipeAnchorAdvanced advancedAnchorRenderer = new RenderPipeAnchorAdvanced(
                 Item.getItemFromBlock(ModBlocks.pipe_anchor_advanced),
@@ -1127,9 +1146,38 @@ public class ClientProxy extends CommonProxy {
     }
 
     @Override
+    public void setEuropaAtmosphereState(float hazeLevel, boolean inEuropaWorld, int dimensionId,
+            byte roomStatus, float roomO2Ratio, float roomCO2Ratio, float roomOtherRatio, byte roomHazardFlags) {
+        com.makentmgreatagain.europa.EuropaLostMode.setClientSyncedEuropaDim(inEuropaWorld, dimensionId);
+        com.makentmgreatagain.europa.EuropaClientHandler.setServerAtmosphereState(
+                hazeLevel, inEuropaWorld, dimensionId, roomStatus, roomO2Ratio, roomCO2Ratio, roomOtherRatio, roomHazardFlags);
+    }
+
+    @Override
+    public void setEuropaDetectorDetail(float pressureKpa, int roomVolume,
+            float rawRatio, float smokeRatio, float steamRatio,
+            int totalOtherTypes, String[] otherNames, float[] otherRatios, byte[] otherFlags) {
+        com.makentmgreatagain.europa.EuropaClientHandler.setServerDetectorDetail(
+                pressureKpa, roomVolume, rawRatio, smokeRatio, steamRatio,
+                totalOtherTypes, otherNames, otherRatios, otherFlags);
+    }
+
+    @Override
     public boolean isLocalPlayer(net.minecraft.entity.Entity entity) {
         if(entity == null) return false;
         Minecraft mc = Minecraft.getMinecraft();
         return mc != null && mc.thePlayer != null && entity == mc.thePlayer;
+    }
+
+    @Override
+    public void highlightAirScrubberRange(int dim, int coreX, int coreY, int coreZ, int dirOrdinal, long durationMs) {
+        com.makentmgreatagain.europa.ScrubberRangeRenderer.highlight(dim, coreX, coreY, coreZ, dirOrdinal, durationMs);
+    }
+
+    @Override
+    public void highlightAirScrubberLeaks(int dim, int coreX, int coreY, int coreZ,
+            int primaryX, int primaryY, int primaryZ, int[] leakBlocks, long durationMs) {
+        com.makentmgreatagain.europa.ScrubberRangeRenderer.highlightLeakBlocks(
+                dim, coreX, coreY, coreZ, primaryX, primaryY, primaryZ, leakBlocks, durationMs);
     }
 }

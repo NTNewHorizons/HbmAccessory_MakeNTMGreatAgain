@@ -11,7 +11,7 @@ import net.minecraft.block.material.Material;
 public class BlockErbiumGlass extends BlockNTMGlassCT {
 
 	public BlockErbiumGlass() {
-		super(1, "makentmgreatagain:glass_erbium", Material.glass, true);
+		super(0, "makentmgreatagain:glass_erbium", Material.glass, true);
 		setStepSound(soundTypeGlass);
 		setHardness(3.0F);
 		// 1.7.10 中 getExplosionResistance(null) = resistance * 3 / 5，140 * 0.6 = 84.0

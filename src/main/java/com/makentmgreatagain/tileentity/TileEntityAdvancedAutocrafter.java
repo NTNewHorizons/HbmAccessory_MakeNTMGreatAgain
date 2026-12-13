@@ -145,6 +145,7 @@ public class TileEntityAdvancedAutocrafter extends TileEntityMachineBase impleme
 	}
 
 	private void runCraftBatch() {
+		if(!com.makentmgreatagain.hook.EuropaMachineEnvHook.canOperatePrecisionOrChem(this)) return;
 		ParsedRecipe current = getCurrentRecipe();
 		if(current == null || this.power < CONSUMPTION) return;
 

@@ -68,6 +68,9 @@ public class TileEntityCrateTungsten extends TileEntityCrateBase implements ILas
 		
 		if(itemStack.getItem() == ModItems.crucible && itemStack.getItemDamage() > 0)
 			return false;
+
+		if(itemStack.getItem() == com.makentmgreatagain.herosword.HeroSwordItems.hero_sword_15_neutron)
+			return false;
 		
 		if(FurnaceRecipes.smelting().getSmeltingResult(itemStack) == null)
 			return true;
@@ -91,6 +94,13 @@ public class TileEntityCrateTungsten extends TileEntityCrateBase implements ILas
 			
 			if(slots[i].getItem() == ModItems.crucible && slots[i].getItemDamage() > 0 && energy > 10000000)
 				result = new ItemStack(ModItems.crucible, 1, 0);
+
+			if(slots[i].getItem() == com.makentmgreatagain.herosword.HeroSwordItems.hero_sword_15_neutron && energy > 40000000L) {
+				result = new ItemStack(com.makentmgreatagain.herosword.HeroSwordItems.hero_sword_16_hero_steel, 1);
+				if(slots[i].hasTagCompound()) {
+					result.setTagCompound((net.minecraft.nbt.NBTTagCompound) slots[i].getTagCompound().copy());
+				}
+			}
 			
 			int size = slots[i].stackSize;
 			

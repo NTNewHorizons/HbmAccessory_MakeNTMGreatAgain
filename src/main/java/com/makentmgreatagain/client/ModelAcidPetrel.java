@@ -26,6 +26,7 @@ public class ModelAcidPetrel extends ModelBase {
 
 	private final ModelRenderer body;
 	private final ModelRenderer breastKeel;
+	private final ModelRenderer chestArmor;
 	private final ModelRenderer neckRuff;
 	private final ModelRenderer neckHead;
 	private final ModelRenderer beak;
@@ -40,6 +41,7 @@ public class ModelAcidPetrel extends ModelBase {
 	private final ModelRenderer tail;
 	private final ModelRenderer tailForkLeft;
 	private final ModelRenderer tailForkRight;
+	private final ModelRenderer tailPlumeCenter;
 	private final ModelRenderer wingInnerLeft;
 	private final ModelRenderer wingOuterLeft;
 	private final ModelRenderer wingTipLeft;
@@ -71,6 +73,12 @@ public class ModelAcidPetrel extends ModelBase {
 		this.breastKeel.addBox(-1.5F, 1.2F, -3.5F, 3, 2, 6);
 		this.breastKeel.setRotationPoint(0.0F, 0.0F, 0.0F);
 		this.body.addChild(this.breastKeel);
+
+		// 重甲型：加厚胸背覆甲盾板
+		this.chestArmor = new ModelRenderer(this, 26, 0);
+		this.chestArmor.addBox(-2.4F, -2.5F, -3.6F, 5, 3, 7);
+		this.chestArmor.setRotationPoint(0.0F, 0.0F, 0.2F);
+		this.body.addChild(this.chestArmor);
 
 		// 领翎型 / 王冠型：厚实蓬松颈胸绒领
 		this.neckRuff = new ModelRenderer(this, 46, 12);
@@ -168,6 +176,13 @@ public class ModelAcidPetrel extends ModelBase {
 		this.tailForkRight.rotateAngleX = 0.06F;
 		this.tail.addChild(this.tailForkRight);
 
+		// 凤尾型 / 风暴型：中央修长飘逸尾翎
+		this.tailPlumeCenter = new ModelRenderer(this, 0, 26);
+		this.tailPlumeCenter.addBox(-0.5F, -0.5F, 0.0F, 1, 1, 7);
+		this.tailPlumeCenter.setRotationPoint(0.0F, -0.2F, 5.2F);
+		this.tailPlumeCenter.rotateAngleX = 0.14F;
+		this.tail.addChild(this.tailPlumeCenter);
+
 		// 双段后掠翼 + 宽翼型延展信天翁主羽翼尖
 		this.wingInnerLeft = new ModelRenderer(this, 0, 20);
 		this.wingInnerLeft.addBox(-0.6F, -0.5F, -1.5F, 8, 1, 5);
@@ -260,33 +275,41 @@ public class ModelAcidPetrel extends ModelBase {
 	public void render(Entity entity, float limbSwing, float limbSwingAmount, float ageInTicks, float netHeadYaw, float headPitch, float scale) {
 		setRotationAngles(limbSwing, limbSwingAmount, ageInTicks, netHeadYaw, headPitch, scale, entity);
 
-		boolean broadWing = false;
+		boolean wideWingScale = false;
 		if(entity instanceof EntityAcidPetrel) {
 			EntityAcidPetrel gull = (EntityAcidPetrel) entity;
 			int morph = gull.getMorphType();
 			boolean combat = gull.hasCombatBeakTalons();
+			boolean isRoyal = (morph == EntityAcidPetrel.MORPH_ROYAL);
+			boolean isTempest = (morph == EntityAcidPetrel.MORPH_TEMPEST);
+			boolean isPlume = (morph == EntityAcidPetrel.MORPH_PLUME);
+			boolean isArmored = (morph == EntityAcidPetrel.MORPH_ARMORED);
+			boolean isRazor = (morph == EntityAcidPetrel.MORPH_RAZORWING);
 			boolean hasCrest = (morph == EntityAcidPetrel.MORPH_CRESTED
 					|| morph == EntityAcidPetrel.MORPH_RAPTOR
-					|| morph == EntityAcidPetrel.MORPH_ROYAL);
-			boolean isRoyal = (morph == EntityAcidPetrel.MORPH_ROYAL);
-			boolean isHorned = (morph == EntityAcidPetrel.MORPH_HORNED);
-			boolean isRaptor = (morph == EntityAcidPetrel.MORPH_RAPTOR);
-			boolean hasRuff = (morph == EntityAcidPetrel.MORPH_RUFFED || isRoyal);
-			boolean hasFork = (morph == EntityAcidPetrel.MORPH_FORKTAIL || isRoyal);
-			broadWing = (morph == EntityAcidPetrel.MORPH_BROADWING);
+					|| isRoyal || isPlume || isTempest);
+			boolean isHorned = (morph == EntityAcidPetrel.MORPH_HORNED || isTempest);
+			boolean hasBrow = (morph == EntityAcidPetrel.MORPH_RAPTOR || isArmored || isRazor || isTempest);
+			boolean hasRuff = (morph == EntityAcidPetrel.MORPH_RUFFED || isRoyal || isArmored);
+			boolean hasFork = (morph == EntityAcidPetrel.MORPH_FORKTAIL || isRoyal || isPlume || isRazor || isTempest);
+			boolean hasPlumeTail = (isPlume || isTempest);
+			boolean hasWingTips = (morph == EntityAcidPetrel.MORPH_BROADWING || isRazor || isTempest);
+			wideWingScale = hasWingTips;
 
 			this.crestFront.showModel = hasCrest;
 			this.crestRear.showModel = hasCrest;
-			this.royalCrown.showModel = isRoyal;
+			this.royalCrown.showModel = isRoyal || isTempest;
 			this.hornLeft.showModel = isHorned;
 			this.hornRight.showModel = isHorned;
-			this.browLeft.showModel = isRaptor;
-			this.browRight.showModel = isRaptor;
+			this.browLeft.showModel = hasBrow;
+			this.browRight.showModel = hasBrow;
 			this.neckRuff.showModel = hasRuff;
+			this.chestArmor.showModel = isArmored;
 			this.tailForkLeft.showModel = hasFork;
 			this.tailForkRight.showModel = hasFork;
-			this.wingTipLeft.showModel = broadWing && this.interpPerch < 0.65F;
-			this.wingTipRight.showModel = broadWing && this.interpPerch < 0.65F;
+			this.tailPlumeCenter.showModel = hasPlumeTail;
+			this.wingTipLeft.showModel = hasWingTips && this.interpPerch < 0.65F;
+			this.wingTipRight.showModel = hasWingTips && this.interpPerch < 0.65F;
 			this.beakHook.showModel = combat;
 			this.talonLeft.showModel = combat;
 			this.talonRight.showModel = combat;
@@ -299,8 +322,10 @@ public class ModelAcidPetrel extends ModelBase {
 			this.browLeft.showModel = false;
 			this.browRight.showModel = false;
 			this.neckRuff.showModel = false;
+			this.chestArmor.showModel = false;
 			this.tailForkLeft.showModel = false;
 			this.tailForkRight.showModel = false;
+			this.tailPlumeCenter.showModel = false;
 			this.wingTipLeft.showModel = false;
 			this.wingTipRight.showModel = false;
 			this.beakHook.showModel = false;
@@ -308,7 +333,7 @@ public class ModelAcidPetrel extends ModelBase {
 			this.talonRight.showModel = false;
 		}
 
-		if(broadWing && this.interpPerch < 0.5F) {
+		if(wideWingScale && this.interpPerch < 0.5F) {
 			GL11.glPushMatrix();
 			GL11.glScalef(1.12F, 1.0F, 1.04F);
 			this.body.render(scale);

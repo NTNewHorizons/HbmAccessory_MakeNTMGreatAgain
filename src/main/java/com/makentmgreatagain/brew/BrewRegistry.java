@@ -628,6 +628,18 @@ public final class BrewRegistry {
 		regItem(com.makentmgreatagain.init.ModItems.arsenic_trioxide, -1, new IngredientProfile("白砷", CAT_TOXIC, 0xE8ECEF, 0.0F, -32.0F,
 				0, 12, 46, 22, 0F, 0F, 0, false, false, Potion.poison.id, 600, 2, "剧毒砒霜"));
 
+		// 欧罗巴深海异星鱼酿（木酒桶奇特发酵彩蛋：强酸鲱鱼露 / 硫鳐烈酿 / 毒鳗潜酿 / 熔铁炙酿）
+		regItem(com.makentmgreatagain.init.ModItems.europa_whole_fluorofin, -1, new IngredientProfile("酸灯鱼露", CAT_HERB, 0x7CE6CC, 12.0F, 6.0F,
+				4, 42, 16, 12, 0F, 0F, 8, true, false, Potion.waterBreathing.id, 3600, 0, "酸鲜鲱韵"));
+		regItem(com.makentmgreatagain.init.ModItems.europa_whole_sulfur_ray, -1, new IngredientProfile("硫鳐烈酿", CAT_HERB, 0xD99A38, 16.0F, 4.0F,
+				6, 28, 22, 24, 0F, 0F, 6, false, false, Potion.resistance.id, 2400, 0, "硫香厚腻"));
+		regItem(com.makentmgreatagain.init.ModItems.europa_whole_nitrosyl_eel, -1, new IngredientProfile("毒鳗深酿", CAT_NUCLEAR, 0xB83242, 22.0F, 8.0F,
+				2, 34, 28, 36, 0F, 0F, 12, true, true, Potion.digSpeed.id, 2800, 1, "深渊麻烈"));
+		regItem(com.makentmgreatagain.init.ModItems.europa_whole_vent_chimera, -1, new IngredientProfile("熔铁鱼酿", CAT_NUCLEAR, 0xD96528, 20.0F, 10.0F,
+				4, 18, 30, 34, 0F, 0F, 10, false, true, Potion.fireResistance.id, 3600, 0, "铁火焦香"));
+		regItem(com.makentmgreatagain.init.ModItems.acid_fish_raw, -1, new IngredientProfile("酸鱼鲜酿", CAT_HERB, 0x9AD8C8, 8.0F, 9.0F,
+				8, 26, 12, 8, 0F, 0F, 4, false, false, Potion.waterBreathing.id, 2400, 0, "微酸海鲜"));
+
 		regItem(com.makentmgreatagain.init.ModTarkovFood.get("pack_sugar"), -1, new IngredientProfile("方糖", CAT_GRAIN, 0xFFF9EC, 14.0F, 12.0F,
 				38, 2, 0, 2, 0F, 0F, 0, false, false, Potion.moveSpeed.id, 1800, 0, "诺文斯克甘甜"));
 		regItem(com.makentmgreatagain.init.ModTarkovFood.get("bar_alyonka"), -1, new IngredientProfile("阿廖卡", CAT_FRUIT, 0x6E3F24, 6.0F, 15.0F,

@@ -258,6 +258,7 @@ public class EntityFluoriteGolem extends EntityMob {
 
 			EntityLivingBase target = this.getAttackTarget();
 			if(target != null && (target instanceof EntityBoneSpider || target instanceof EntityFluoriteGolem
+					|| target instanceof EntitySilicaWheel || target instanceof EntityAcidPitcher
 					|| target instanceof EntityEuropaFish || !target.isEntityAlive())) {
 				this.setAttackTarget(null);
 				target = null;
@@ -374,6 +375,7 @@ public class EntityFluoriteGolem extends EntityMob {
 			EntityLivingBase v = list.get(i);
 			if(v == null || v == this || !v.isEntityAlive()) continue;
 			if(v instanceof EntityFluoriteGolem || v instanceof EntityBoneSpider
+					|| v instanceof EntitySilicaWheel || v instanceof EntityAcidPitcher
 					|| v instanceof EntityEuropaFish) continue;
 			if(v instanceof EntityPlayer && ((EntityPlayer) v).capabilities.isCreativeMode) continue;
 

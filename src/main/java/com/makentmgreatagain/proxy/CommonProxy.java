@@ -51,7 +51,7 @@ public class CommonProxy {
                 "mnga_thrown_bottle", 1, MakeNTMGreatAgain.instance, 64, 5, true);
         cpw.mods.fml.common.registry.EntityRegistry.registerModEntity(
                 com.makentmgreatagain.europa.EntityAcidHoverboat.class,
-                "mnga_acid_hoverboat", 2, MakeNTMGreatAgain.instance, 80, 1, false);
+                "mnga_acid_hoverboat", 2, MakeNTMGreatAgain.instance, 80, 2, true);
         cpw.mods.fml.common.registry.EntityRegistry.registerModEntity(
                 com.makentmgreatagain.europa.entity.EntityFluorofin.class,
                 "mnga_fluorofin", 3, MakeNTMGreatAgain.instance, 64, 3, true);
@@ -82,6 +82,18 @@ public class CommonProxy {
         cpw.mods.fml.common.registry.EntityRegistry.registerModEntity(
                 com.makentmgreatagain.europa.entity.EntityEuropaSpike.class,
                 "mnga_europa_spike", 12, MakeNTMGreatAgain.instance, 80, 2, true);
+        cpw.mods.fml.common.registry.EntityRegistry.registerModEntity(
+                com.makentmgreatagain.europa.entity.EntitySilicaWheel.class,
+                "mnga_silica_wheel", 13, MakeNTMGreatAgain.instance, 112, 2, true);
+        cpw.mods.fml.common.registry.EntityRegistry.registerModEntity(
+                com.makentmgreatagain.europa.entity.EntityAcidPitcher.class,
+                "mnga_acid_pitcher", 14, MakeNTMGreatAgain.instance, 80, 3, false);
+        cpw.mods.fml.common.registry.EntityRegistry.registerModEntity(
+                com.makentmgreatagain.herosword.EntityItemHeroSword.class,
+                "mnga_hero_sword_item", 15, MakeNTMGreatAgain.instance, 64, 5, true);
+        cpw.mods.fml.common.registry.EntityRegistry.registerModEntity(
+                com.makentmgreatagain.herosword.EntityHeroSlashWave.class,
+                "mnga_hero_slash_wave", 16, MakeNTMGreatAgain.instance, 96, 1, true);
     }
 
     /** 主初始化：注册本模组自己的合成配方（原版工作台配方，不依赖 HBM）。 */
@@ -91,6 +103,8 @@ public class CommonProxy {
         // 放在 init 而不是 preInit：此时所有模组的 preInit 矿物词典登记都已完成，不会重复登记。
         com.makentmgreatagain.init.HBMCompat.ensureZincDust();
         ModRecipes.init();
+        com.makentmgreatagain.herosword.HeroSwordRecipes.registerStaticRecipes();
+        MinecraftForge.EVENT_BUS.register(new com.makentmgreatagain.herosword.HeroSwordWorldEvents());
         cpw.mods.fml.common.registry.GameRegistry.addRecipe(new com.makentmgreatagain.brew.RecipeBlindBottle());
         net.minecraftforge.oredict.RecipeSorter.register(
                 "makentmgreatagain:blind_bottle",
@@ -270,6 +284,7 @@ public class CommonProxy {
         // 升级再多次也不会变。详见 com.makentmgreatagain.recipes.RecipeLedger 类注释。
         com.makentmgreatagain.recipes.RecipeLedger.get().begin();
         ModRecipes.injectAllFallback();
+        com.makentmgreatagain.herosword.HeroSwordRecipes.registerAllMachineRecipesFallback();
         com.makentmgreatagain.recipes.RecipeLedger.get().end();
         // 所有配方（本体化工厂 + 热解炉附属配方 + 独占配方）都就绪后，重建大型机的配方表。
         // NEI 插件可能更早拿过这张表，但拿到的是同一个实例，重建后内容会一起刷新。
@@ -397,8 +412,29 @@ public class CommonProxy {
 		setEuropaTargetHaze(hazeLevel);
 	}
 
+	/** 欧罗巴大气雾霾与所在舱室气池状态同步至客户端：仅客户端生效，专用服务端空实现。 */
+	public void setEuropaAtmosphereState(float hazeLevel, boolean inEuropaWorld, int dimensionId,
+			byte roomStatus, float roomO2Ratio, float roomCO2Ratio, float roomOtherRatio, byte roomHazardFlags) {
+		setEuropaAtmosphereState(hazeLevel, inEuropaWorld, dimensionId);
+	}
+
+	/** 随身大气检测仪详细气压与全流体组分同步至客户端：仅客户端生效，专用服务端空实现。 */
+	public void setEuropaDetectorDetail(float pressureKpa, int roomVolume,
+			float rawRatio, float smokeRatio, float steamRatio,
+			int totalOtherTypes, String[] otherNames, float[] otherRatios, byte[] otherFlags) {
+	}
+
 	/** 判断给定实体是否为当前客户端本地玩家（专用服务端恒为 false）。 */
 	public boolean isLocalPlayer(net.minecraft.entity.Entity entity) {
 		return false;
+	}
+
+	/** 标红显示正压空气洗涤机 48 格作用范围（仅客户端生效，专用服务端空实现）。 */
+	public void highlightAirScrubberRange(int dim, int coreX, int coreY, int coreZ, int dirOrdinal, long durationMs) {
+	}
+
+	/** 穿墙标红高亮正压空气洗涤机检测到的具体漏气缺口方块（仅客户端生效，专用服务端空实现）。 */
+	public void highlightAirScrubberLeaks(int dim, int coreX, int coreY, int coreZ,
+			int primaryX, int primaryY, int primaryZ, int[] leakBlocks, long durationMs) {
 	}
 }

@@ -1,80 +1,47 @@
 package com.makentmgreatagain.europa.entity;
 
-import java.util.HashMap;
-import java.util.Iterator;
 import java.util.List;
-import java.util.Map;
 
+import com.makentmgreatagain.europa.EuropaCleanRoomManager;
 import com.makentmgreatagain.europa.EuropaLostMode;
 
-import net.minecraft.block.Block;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.SharedMonsterAttributes;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.DamageSource;
-import net.minecraft.util.Facing;
 import net.minecraft.util.MathHelper;
-import net.minecraft.util.MovingObjectPosition;
-import net.minecraft.util.Vec3;
 import net.minecraft.world.World;
 
 /**
- * 「蚀甲酸鸦」(Corro-Shrike)：
+ * 「蚀墙酸鸦」(Corro-Crow / Corro-Shrike)：
  * <ul>
- *   <li>生态位：HBM 异虫风几丁质酸雾掠食飞行生物，成群向有玩家的区域集结攻击；</li>
- *   <li>紧凑体型：碰撞箱 {@code 0.72 × 0.72}，仅需 <b>1×1 单格完整方块缺口</b> 即可顺畅穿行寻路；</li>
- *   <li>分散围城啄墙：长时间（6 秒）攻击不到建筑内玩家时，尝试啄击隔着玩家的方块，固定 <b>每 2 秒啄 1 次</b>
- *       （单次 4.2 抗爆蚀伤，84 抗爆混凝土精确扛 20 下）；严格限制 <b>每个方块同时最多由 1 只酸鸦占用啄击</b>，
- *       其余同伴自动分散到相邻墙体/玻璃方块分别破防。</li>
+ *   <li>生态位：HBM 异虫风高机动群聚掠食飞行生物，不再破坏任何方块；</li>
+ *   <li>高空盘旋伏击：目标躲在基地建筑/室内时，整群酸鸦在玩家上空 8~16 格盘旋徘徊等待；</li>
+ *   <li>群体联动俯冲：一旦任意成员发现玩家走出室外/进入视线，立刻鸣叫通知半径 56 格内整群同时高速扑下围攻；</li>
+ *   <li>高机动性：巡航、盘旋、转向与俯冲加速度整体提升 50%，并保留 0.72×0.72 紧凑体型可钻过 1×1 缺口。</li>
  * </ul>
  */
 public class EntityCorroShrike extends EntityEuropaFlier {
 
-	/** 固定啄击频率：每 2 秒（40 tick）啄一次 */
-	public static final int PECK_INTERVAL_TICKS = 40;
-	/** 单次啄击抗爆蚀伤：84 抗爆混凝土 / 20 下 = 4.2F */
-	public static final float RESISTANCE_DAMAGE_PER_PECK = 84.0F / 20.0F;
-	/** 无法攻击到玩家超过 6 秒（120 tick）后转入啄墙破防模式 */
-	private static final int UNREACHABLE_TO_PECK_TICKS = 120;
+	/** 机动性倍率：整体航速、转向角速度与加速度相对旧版 +50% */
+	private static final double MOBILITY_MULT = 1.50D;
+	/** 群警报广播半径（格） */
+	private static final double FLOCK_ALERT_RADIUS = 56.0D;
 
-	/** 全局轻量方块啄击累计表（按维度+坐标索引，15 秒无啄击自动清理） */
-	private static final Map<Long, PeckProgress> PECK_MAP = new HashMap<Long, PeckProgress>();
-	/** 占用表：packedPos -> 正在啄该方块的酸鸦 entityId，杜绝 2 只以上同啄一块墙 */
-	private static final Map<Long, Integer> BLOCK_CLAIMS = new HashMap<Long, Integer>();
-	private static long lastPruneTick = 0L;
-
-	private static final class PeckProgress {
-		final int dimId;
-		final int x, y, z;
-		final int breakerId;
-		Block block;
-		float accumulated;
-		long lastPeckTick;
-
-		PeckProgress(int dimId, int x, int y, int z, Block block, long tick) {
-			this.dimId = dimId;
-			this.x = x;
-			this.y = y;
-			this.z = z;
-			this.block = block;
-			this.lastPeckTick = tick;
-			this.breakerId = 0x5E1C0000 ^ (x * 73856093) ^ (y * 19349663) ^ (z * 83492791);
-		}
-	}
+	/** 避免 30 只同时鸣叫爆音或重复扫表 */
+	private static long lastFlockAlertTick = 0L;
+	private static long lastSwarmCryTick = 0L;
 
 	private EntityPlayer targetPlayer;
 	private int attackCooldown;
-	private int unreachableTicks;
-	private int peckCooldown;
+	/** 群体围攻俯冲计时：>0 时无视盘旋，整群高速俯冲追击目标 */
+	private int swarmDiveTicks;
 
-	private boolean hasPeckTarget;
-	private int peckX, peckY, peckZ;
-	private int peckFace = 1;
-	private long claimedBlockKey = Long.MIN_VALUE;
-	private int rescanTimer;
-
-	/** 错峰缓存视线检测，大幅降低射线开销 */
+	/** 错峰缓存视线与室外暴露检测，大幅降低 30 只集群的射线开销 */
 	private boolean cachedCanSee;
+	private boolean cachedPlayerExposed;
+
 	/** 是否处于暴风后超远天际线滑翔来袭阶段（逐渐降低高度现身，避免突兀直冲） */
 	private boolean distantApproach;
 	private boolean playedApproachCry;
@@ -82,14 +49,20 @@ public class EntityCorroShrike extends EntityEuropaFlier {
 	private double patrolCenterX;
 	private double patrolCenterY;
 	private double patrolCenterZ;
+	private double orbitRadius = 12.0D;
+	private double orbitHeightOffset = 10.5D;
+	private double orbitDir = 1.0D;
 
 	public EntityCorroShrike(World world) {
 		super(world);
-		// 紧凑 0.72 × 0.72 体型：只需 1×1 单格完整方块缺口即可自由穿行寻路
+		// 紧凑 0.72 × 0.72 体型：只需 1×1 单格完整方块缺口即可顺畅穿行
 		this.setSize(0.72F, 0.72F);
 		this.experienceValue = 6;
 		if(world != null) {
 			this.patrolAngle = world.rand.nextDouble() * Math.PI * 2.0D;
+			this.orbitRadius = 8.5D + world.rand.nextDouble() * 10.5D;
+			this.orbitHeightOffset = 7.5D + world.rand.nextDouble() * 8.5D;
+			this.orbitDir = world.rand.nextBoolean() ? 1.0D : -1.0D;
 		}
 	}
 
@@ -97,63 +70,35 @@ public class EntityCorroShrike extends EntityEuropaFlier {
 	protected void applyEntityAttributes() {
 		super.applyEntityAttributes();
 		this.getEntityAttribute(SharedMonsterAttributes.maxHealth).setBaseValue(18.0D);
-		this.getEntityAttribute(SharedMonsterAttributes.movementSpeed).setBaseValue(0.38D);
+		// 机动性 +50%：0.38 -> 0.57
+		this.getEntityAttribute(SharedMonsterAttributes.movementSpeed).setBaseValue(0.38D * MOBILITY_MULT);
 	}
 
 	@Override
 	protected float getFlapSpeed() {
-		return 0.56F;
+		return 0.74F;
 	}
 
 	@Override
-	public void setDead() {
-		releasePeckClaim();
-		super.setDead();
-	}
-
-	private void releasePeckClaim() {
-		if(this.claimedBlockKey != Long.MIN_VALUE) {
-			Integer owner = BLOCK_CLAIMS.get(this.claimedBlockKey);
-			if(owner != null && owner.intValue() == this.getEntityId()) {
-				BLOCK_CLAIMS.remove(this.claimedBlockKey);
-			}
-			this.claimedBlockKey = Long.MIN_VALUE;
-		}
-		this.hasPeckTarget = false;
-	}
-
-	private boolean isClaimedByOther(long key) {
-		Integer ownerId = BLOCK_CLAIMS.get(key);
-		if(ownerId == null || ownerId.intValue() == this.getEntityId()) return false;
-		Entity other = this.worldObj.getEntityByID(ownerId.intValue());
-		if(!(other instanceof EntityCorroShrike) || !other.isEntityAlive()) {
-			BLOCK_CLAIMS.remove(key);
-			return false;
-		}
-		EntityCorroShrike mate = (EntityCorroShrike) other;
-		if(!mate.hasPeckTarget || mate.claimedBlockKey != key) {
-			BLOCK_CLAIMS.remove(key);
-			return false;
-		}
-		return true;
-	}
-
-	private void claimPeckBlock(int x, int y, int z, int face) {
-		releasePeckClaim();
-		long key = packPos(this.worldObj.provider.dimensionId, x, y, z);
-		this.peckX = x;
-		this.peckY = y;
-		this.peckZ = z;
-		this.peckFace = face;
-		this.claimedBlockKey = key;
-		this.hasPeckTarget = true;
-		BLOCK_CLAIMS.put(key, Integer.valueOf(this.getEntityId()));
+	protected void steerFlyToward(double tx, double ty, double tz, double speed, double accel) {
+		double dx = tx - this.posX;
+		double dy = ty - this.posY;
+		double dz = tz - this.posZ;
+		double len = Math.sqrt(dx * dx + dy * dy + dz * dz);
+		if(len < 0.001D) return;
+		double vx = (dx / len) * speed;
+		double vy = (dy / len) * speed;
+		double vz = (dz / len) * speed;
+		this.motionX += (vx - this.motionX) * accel;
+		this.motionY += (vy - this.motionY) * accel;
+		this.motionZ += (vz - this.motionZ) * accel;
+		// 转向机动同步提升 50%：18° -> 27°/tick
+		faceDirection(this.motionX, this.motionZ, 27.0F);
 	}
 
 	public void setRaidTarget(EntityPlayer player) {
 		if(player != null && !player.capabilities.isCreativeMode) {
 			this.targetPlayer = player;
-			this.unreachableTicks = 0;
 		}
 	}
 
@@ -179,26 +124,64 @@ public class EntityCorroShrike extends EntityEuropaFlier {
 		if(hit && !this.worldObj.isRemote && source != null) {
 			Entity src = source.getEntity();
 			if(src instanceof EntityPlayer && !((EntityPlayer) src).capabilities.isCreativeMode) {
-				this.targetPlayer = (EntityPlayer) src;
-				this.unreachableTicks = 0;
-				releasePeckClaim();
+				EntityPlayer attacker = (EntityPlayer) src;
+				this.targetPlayer = attacker;
+				this.distantApproach = false;
+				this.swarmDiveTicks = Math.max(this.swarmDiveTicks, 120);
+				alertFlockToDive(attacker, true);
 			}
 		}
 		return hit;
 	}
 
+	/** 判定目标玩家是否已经离开室内/顶棚庇护，暴露在室外空域或大门外。 */
+	private boolean isPlayerExposedOutside(EntityPlayer player) {
+		if(player == null || !player.isEntityAlive()) return false;
+		int px = MathHelper.floor_double(player.posX);
+		int py = MathHelper.clamp_int(MathHelper.floor_double(player.posY), 1, 252);
+		int pz = MathHelper.floor_double(player.posZ);
+		if(!this.worldObj.blockExists(px, py, pz)) return false;
+		// 在正压洁净室内视为未出来
+		if(EuropaCleanRoomManager.getAtmosphereHaze(this.worldObj, px, py, pz) < 0.35F) {
+			return false;
+		}
+		// 处于露天（头顶 1~2 格可直见天空）即判定为已经走出来
+		return this.worldObj.canBlockSeeTheSky(px, py + 1, pz)
+				|| this.worldObj.canBlockSeeTheSky(px, py + 2, pz);
+	}
+
+	/** 群体联动警报：任意成员发现玩家走出掩体后，立刻召唤附近整群酸鸦同步俯冲围攻。 */
+	@SuppressWarnings("unchecked")
+	private void alertFlockToDive(EntityPlayer player, boolean forceNow) {
+		if(player == null || player.capabilities.isCreativeMode) return;
+		long now = this.worldObj.getTotalWorldTime();
+		if(!forceNow && (now - lastFlockAlertTick) < 12L) return;
+		lastFlockAlertTick = now;
+
+		AxisAlignedBB box = AxisAlignedBB.getBoundingBox(
+				player.posX - FLOCK_ALERT_RADIUS, Math.max(1.0D, player.posY - 24.0D), player.posZ - FLOCK_ALERT_RADIUS,
+				player.posX + FLOCK_ALERT_RADIUS, Math.min(254.0D, player.posY + 48.0D), player.posZ + FLOCK_ALERT_RADIUS);
+		List<EntityCorroShrike> flock = this.worldObj.getEntitiesWithinAABB(EntityCorroShrike.class, box);
+		if(flock == null) return;
+		for(int i = 0; i < flock.size(); i++) {
+			EntityCorroShrike mate = flock.get(i);
+			if(mate == null || !mate.isEntityAlive()) continue;
+			mate.targetPlayer = player;
+			mate.distantApproach = false;
+			mate.swarmDiveTicks = Math.max(mate.swarmDiveTicks, 100);
+		}
+		if((now - lastSwarmCryTick) >= 24L) {
+			lastSwarmCryTick = now;
+			this.worldObj.playSoundAtEntity(this, "mob.bat.hurt", 0.90F, 0.54F + this.rand.nextFloat() * 0.14F);
+		}
+	}
+
 	@Override
 	protected void updateFlightBehavior() {
 		if(this.attackCooldown > 0) this.attackCooldown--;
-		if(this.peckCooldown > 0) this.peckCooldown--;
-		if(this.rescanTimer > 0) this.rescanTimer--;
+		if(this.swarmDiveTicks > 0) this.swarmDiveTicks--;
 
 		int phaseSlot = (this.ticksExisted + this.getEntityId());
-		long now = this.worldObj.getTotalWorldTime();
-		if(!PECK_MAP.isEmpty() && now - lastPruneTick >= 100L) {
-			lastPruneTick = now;
-			pruneStalePecks(this.worldObj, now);
-		}
 
 		// 1. 错峰索敌（支持 6~7+ 区块外暴风/污染来袭集群超远锁敌：保留半径 176 格）
 		if(this.targetPlayer == null || !this.targetPlayer.isEntityAlive()
@@ -207,9 +190,8 @@ public class EntityCorroShrike extends EntityEuropaFlier {
 			if((phaseSlot % 10) == 0) {
 				this.targetPlayer = this.worldObj.getClosestVulnerablePlayerToEntity(this, 128.0D);
 				if(this.targetPlayer == null) {
-					this.unreachableTicks = 0;
 					this.distantApproach = false;
-					releasePeckClaim();
+					this.swarmDiveTicks = 0;
 				}
 			}
 		}
@@ -221,39 +203,57 @@ public class EntityCorroShrike extends EntityEuropaFlier {
 				this.patrolCenterY = Math.max(this.posY + 4.0D, EuropaLostMode.SEA_LEVEL + 12.0D);
 				this.patrolCenterZ = this.posZ;
 			}
-			this.patrolAngle += 0.042D;
+			this.patrolAngle += 0.042D * MOBILITY_MULT;
 			double tx = this.patrolCenterX + Math.cos(this.patrolAngle) * 15.0D;
 			double tz = this.patrolCenterZ + Math.sin(this.patrolAngle) * 15.0D;
 			double ty = this.patrolCenterY + Math.sin(this.patrolAngle * 2.0D) * 2.2D;
-			steerFlyToward(tx, ty, tz, 0.32D, 0.14D);
+			steerFlyToward(tx, ty, tz, 0.32D * MOBILITY_MULT, 0.14D * MOBILITY_MULT);
 			return;
 		}
 
-		setFlightFlag(2, false);
 		double distSqToPlayer = this.getDistanceSqToEntity(this.targetPlayer);
 
-		// 错峰每 6 tick 更新视线判断，大幅减少 raytrace 次数
+		// 错峰每 6 tick 更新视线与玩家室外暴露状态
 		if((phaseSlot % 6) == 0) {
-			this.cachedCanSee = this.canEntityBeSeen(this.targetPlayer);
+			this.cachedCanSee = (distSqToPlayer <= 48.0D * 48.0D) && this.canEntityBeSeen(this.targetPlayer);
+			this.cachedPlayerExposed = (distSqToPlayer <= 56.0D * 56.0D) && isPlayerExposedOutside(this.targetPlayer);
 		}
 
-		// 2. 视线畅通：直接钻过 1×1 缺口或俯冲围攻玩家
-		if(this.cachedCanSee && distSqToPlayer < 28.0D * 28.0D) {
-			releasePeckClaim();
-			this.unreachableTicks = Math.max(0, this.unreachableTicks - 2);
+		// 2. 一旦发现玩家出来（直视可见或暴露在露天室外），立刻触发整群联动扑杀！
+		boolean spottedOutside = this.cachedCanSee || this.cachedPlayerExposed;
+		if(spottedOutside && distSqToPlayer <= 52.0D * 52.0D) {
+			this.distantApproach = false;
+			boolean freshAlert = (this.swarmDiveTicks <= 20);
+			this.swarmDiveTicks = Math.max(this.swarmDiveTicks, 90);
+			if(freshAlert || (phaseSlot % 20) == 0) {
+				alertFlockToDive(this.targetPlayer, false);
+			}
+		} else if(this.swarmDiveTicks > 32) {
+			// 玩家退回室内并关上门后，快速收束追击计时，整群平滑拉升回上空继续盘旋盯防
+			this.swarmDiveTicks = 32;
+		}
 
+		// 3. 群体俯冲围攻阶段：高机动直扑玩家，拉起与再俯冲全面加速 +50%
+		if(this.swarmDiveTicks > 0 && distSqToPlayer <= 58.0D * 58.0D) {
+			setFlightFlag(2, false);
 			double aimY = this.targetPlayer.posY + this.targetPlayer.getEyeHeight() * 0.65D;
-			if(this.attackCooldown > 14) {
-				steerFlyToward(this.targetPlayer.posX, aimY + 2.4D, this.targetPlayer.posZ, 0.34D, 0.18D);
+			if(this.attackCooldown > 10) {
+				// 命中后快速折返拉升再切入，保持高机动压迫感
+				double pullAng = this.patrolAngle + this.orbitDir * 0.14D;
+				this.patrolAngle = pullAng;
+				double pullX = this.targetPlayer.posX + Math.cos(pullAng) * 4.5D;
+				double pullZ = this.targetPlayer.posZ + Math.sin(pullAng) * 4.5D;
+				steerFlyToward(pullX, aimY + 3.0D, pullZ, 0.34D * MOBILITY_MULT, 0.18D * MOBILITY_MULT);
 			} else {
-				steerFlyToward(this.targetPlayer.posX, aimY, this.targetPlayer.posZ, 0.40D, 0.26D);
+				steerFlyToward(this.targetPlayer.posX, aimY, this.targetPlayer.posZ,
+						0.40D * MOBILITY_MULT, 0.26D * MOBILITY_MULT);
 			}
 			nudgeThroughSingleBlockGap(this.targetPlayer.posX, aimY, this.targetPlayer.posZ);
 			applyFlockSeparation(phaseSlot);
 
-			if(this.attackCooldown <= 0 && distSqToPlayer <= 2.2D * 2.2D) {
-				this.attackCooldown = 30;
-				this.peckAnimTicks = 10;
+			if(this.attackCooldown <= 0 && distSqToPlayer <= 2.35D * 2.35D && this.cachedCanSee) {
+				this.attackCooldown = 22;
+				this.peckAnimTicks = 9;
 				setFlightFlag(4, true);
 				if(this.targetPlayer.attackEntityFrom(DamageSource.causeMobDamage(this), 4.0F)) {
 					this.worldObj.playSoundAtEntity(this, "mob.bat.hurt", 0.70F, 0.62F);
@@ -262,94 +262,53 @@ public class EntityCorroShrike extends EntityEuropaFlier {
 			return;
 		}
 
-		// 3. 远距集群飞向玩家所在区域
-		if(distSqToPlayer > 24.0D * 24.0D && !this.hasPeckTarget) {
-			if(this.distantApproach && distSqToPlayer > 32.0D * 32.0D) {
+		// 4. 远距集群飞向玩家上空区域（机动 +50%）
+		if(distSqToPlayer > 28.0D * 28.0D) {
+			if(this.distantApproach && distSqToPlayer > 34.0D * 34.0D) {
 				double dist = Math.sqrt(distSqToPlayer);
-				// 随距离从 110 格逼近至 32 格，飞行高度由高空雾层平滑压低，带轻微蛇形盘旋滑翔感
-				double heightAbove = 6.0D + Math.min(20.0D, (dist - 30.0D) * 0.24D);
-				double flyY = Math.max(this.targetPlayer.posY + heightAbove, EuropaLostMode.SEA_LEVEL + 10.0D);
-				double sway = Math.sin((this.ticksExisted + this.getEntityId() * 17) * 0.045D) * Math.min(8.0D, dist * 0.10D);
+				double heightAbove = 9.0D + Math.min(20.0D, (dist - 30.0D) * 0.22D);
+				double flyY = Math.max(this.targetPlayer.posY + heightAbove, EuropaLostMode.SEA_LEVEL + 12.0D);
+				double sway = Math.sin((this.ticksExisted + this.getEntityId() * 17) * 0.055D) * Math.min(8.5D, dist * 0.10D);
 				double toX = this.targetPlayer.posX - this.posX;
 				double toZ = this.targetPlayer.posZ - this.posZ;
 				double norm = Math.max(1.0D, Math.sqrt(toX * toX + toZ * toZ));
 				double aimX = this.targetPlayer.posX + (-toZ / norm) * sway;
 				double aimZ = this.targetPlayer.posZ + (toX / norm) * sway;
 
-				// 间歇展翅滑翔，像从极远方借气流滑来的黑鸦群
-				setFlightFlag(2, ((this.ticksExisted + this.getEntityId()) % 70) > 38);
-				steerFlyToward(aimX, flyY, aimZ, 0.34D, 0.11D);
+				setFlightFlag(2, ((this.ticksExisted + this.getEntityId()) % 70) > 40);
+				steerFlyToward(aimX, flyY, aimZ, 0.34D * MOBILITY_MULT, 0.11D * MOBILITY_MULT);
 				applyFlockSeparation(phaseSlot);
 
-				// 飞入 56 格左右刚从浓雾中现身时发出一声清晰鸦鸣
-				if(!this.playedApproachCry && dist < 56.0D) {
+				if(!this.playedApproachCry && dist < 58.0D) {
 					this.playedApproachCry = true;
-					this.worldObj.playSoundAtEntity(this, "mob.bat.hurt", 0.72F, 0.56F + this.rand.nextFloat() * 0.14F);
+					long now = this.worldObj.getTotalWorldTime();
+					if((now - lastSwarmCryTick) >= 20L) {
+						lastSwarmCryTick = now;
+						this.worldObj.playSoundAtEntity(this, "mob.bat.hurt", 0.72F, 0.56F + this.rand.nextFloat() * 0.14F);
+					}
 				}
 				return;
 			}
 			this.distantApproach = false;
-			double flyY = Math.max(this.targetPlayer.posY + 4.0D, EuropaLostMode.SEA_LEVEL + 6.0D);
-			steerFlyToward(this.targetPlayer.posX, flyY, this.targetPlayer.posZ, 0.42D, 0.16D);
+			double flyY = Math.max(this.targetPlayer.posY + this.orbitHeightOffset, EuropaLostMode.SEA_LEVEL + 10.0D);
+			steerFlyToward(this.targetPlayer.posX, flyY, this.targetPlayer.posZ,
+					0.42D * MOBILITY_MULT, 0.16D * MOBILITY_MULT);
 			applyFlockSeparation(phaseSlot);
 			return;
 		}
 		this.distantApproach = false;
 
-		// 4. 玩家被建筑挡住无法直接攻击：累计不可达计时
-		this.unreachableTicks++;
-		if(this.unreachableTicks < UNREACHABLE_TO_PECK_TICKS) {
-			this.patrolAngle += 0.068D;
-			double tx = this.targetPlayer.posX + Math.cos(this.patrolAngle) * 7.5D;
-			double tz = this.targetPlayer.posZ + Math.sin(this.patrolAngle) * 7.5D;
-			double ty = Math.max(this.targetPlayer.posY + 2.0D, EuropaLostMode.SEA_LEVEL + 3.0D);
-			steerFlyToward(tx, ty, tz, 0.34D, 0.18D);
-			applyFlockSeparation(phaseSlot);
-			return;
-		}
+		// 5. 玩家仍在室内/建筑掩体中：不再啄墙破坏方块，整群在玩家上空附近高低错落盘旋徘徊，等待玩家出来！
+		this.patrolAngle += this.orbitDir * (0.068D * MOBILITY_MULT);
+		double radWave = this.orbitRadius + Math.sin(this.patrolAngle * 1.5D + (this.getEntityId() & 7)) * 2.2D;
+		double tx = this.targetPlayer.posX + Math.cos(this.patrolAngle) * radWave;
+		double tz = this.targetPlayer.posZ + Math.sin(this.patrolAngle) * radWave;
+		double baseHoverY = Math.max(this.targetPlayer.posY + this.orbitHeightOffset, EuropaLostMode.SEA_LEVEL + 10.0D);
+		double ty = baseHoverY + Math.sin(this.patrolAngle * 2.0D + (this.getEntityId() & 15)) * 1.8D;
 
-		// 5. 长时间攻击不到玩家 → 分散锁定各自独立的阻挡方块啄击（同一方块最多 1 只！）
-		if(!this.hasPeckTarget || !isValidPeckBlock(this.peckX, this.peckY, this.peckZ) || this.rescanTimer <= 0) {
-			this.rescanTimer = 50;
-			if(!this.hasPeckTarget || !isValidPeckBlock(this.peckX, this.peckY, this.peckZ)) {
-				acquireUniqueBarrierBlock();
-			}
-		}
-
-		if(!this.hasPeckTarget) {
-			this.patrolAngle += 0.060D;
-			steerFlyToward(
-					this.targetPlayer.posX + Math.cos(this.patrolAngle) * 6.5D,
-					this.targetPlayer.posY + 3.0D,
-					this.targetPlayer.posZ + Math.sin(this.patrolAngle) * 6.5D,
-					0.30D, 0.16D);
-			return;
-		}
-
-		// 悬停在目标方块外侧表面
-		double hoverX = this.peckX + 0.5D + Facing.offsetsXForSide[this.peckFace] * 1.05D;
-		double hoverY = this.peckY + 0.28D + Facing.offsetsYForSide[this.peckFace] * 1.05D;
-		double hoverZ = this.peckZ + 0.5D + Facing.offsetsZForSide[this.peckFace] * 1.05D;
-
-		double distToHoverSq = this.getDistanceSq(hoverX, hoverY, hoverZ);
-		if(distToHoverSq > 1.25D * 1.25D) {
-			steerFlyToward(hoverX, hoverY, hoverZ, 0.36D, 0.22D);
-			nudgeThroughSingleBlockGap(hoverX, hoverY, hoverZ);
-			applyFlockSeparation(phaseSlot);
-		} else {
-			this.motionX += (hoverX - this.posX) * 0.24D;
-			this.motionY += (hoverY - this.posY) * 0.24D;
-			this.motionZ += (hoverZ - this.posZ) * 0.24D;
-			this.motionX *= 0.70D;
-			this.motionY *= 0.70D;
-			this.motionZ *= 0.70D;
-			faceDirection((this.peckX + 0.5D) - this.posX, (this.peckZ + 0.5D) - this.posZ, 32.0F);
-
-			if(this.peckCooldown <= 0) {
-				this.peckCooldown = PECK_INTERVAL_TICKS;
-				performBlockPeck(this.peckX, this.peckY, this.peckZ);
-			}
-		}
+		setFlightFlag(2, ((this.ticksExisted + this.getEntityId() * 11) % 64) > 40);
+		steerFlyToward(tx, ty, tz, 0.34D * MOBILITY_MULT, 0.18D * MOBILITY_MULT);
+		applyFlockSeparation(phaseSlot);
 	}
 
 	/**
@@ -367,129 +326,9 @@ public class EntityCorroShrike extends EntityEuropaFlier {
 		int ny = MathHelper.floor_double(this.posY + 0.36D + (dy / len) * 0.9D);
 		int nz = MathHelper.floor_double(this.posZ + (dz / len) * 0.9D);
 		if(this.worldObj.isAirBlock(nx, ny, nz)) {
-			this.motionX += ((nx + 0.5D) - this.posX) * 0.18D;
-			this.motionY += ((ny + 0.15D) - this.posY) * 0.18D;
-			this.motionZ += ((nz + 0.5D) - this.posZ) * 0.18D;
-		}
-	}
-
-	/**
-	 * 射线查找隔在玩家之间的可破方块，若该方块已被同伙占用，则在墙面上自动分散寻找相邻的空闲方块，
-	 * 严格保证每个方块最多只有 1 只蚀甲酸鸦在啄。
-	 */
-	private void acquireUniqueBarrierBlock() {
-		releasePeckClaim();
-		Vec3 start = Vec3.createVectorHelper(this.posX, this.posY + this.height * 0.5D, this.posZ);
-		Vec3 end = Vec3.createVectorHelper(
-				this.targetPlayer.posX,
-				this.targetPlayer.posY + this.targetPlayer.getEyeHeight() * 0.70D,
-				this.targetPlayer.posZ);
-		MovingObjectPosition mop = this.worldObj.rayTraceBlocks(start, end, false);
-		if(mop == null || mop.typeOfHit != MovingObjectPosition.MovingObjectType.BLOCK) return;
-
-		int bx = mop.blockX;
-		int by = mop.blockY;
-		int bz = mop.blockZ;
-		int face = mop.sideHit;
-		int dimId = this.worldObj.provider.dimensionId;
-
-		// 1. 优先尝试正前方命中的方块（若未被占用）
-		if(isValidPeckBlock(bx, by, bz) && !isClaimedByOther(packPos(dimId, bx, by, bz))) {
-			claimPeckBlock(bx, by, bz, face);
-			return;
-		}
-
-		// 2. 若已被同伙占用：沿同一朝向面分散搜索周围 ±2 格内的空闲相邻墙块
-		int fx = Facing.offsetsXForSide[face];
-		int fy = Facing.offsetsYForSide[face];
-		int fz = Facing.offsetsZForSide[face];
-		int bestX = 0, bestY = -1, bestZ = 0;
-		double bestScore = Double.MAX_VALUE;
-
-		for(int ox = -2; ox <= 2; ox++) {
-			for(int oy = -1; oy <= 2; oy++) {
-				for(int oz = -2; oz <= 2; oz++) {
-					if(ox == 0 && oy == 0 && oz == 0) continue;
-					// 尽量贴近同一墙面平面（法向偏移不超过 1）
-					if(Math.abs(ox * fx + oy * fy + oz * fz) > 1) continue;
-					int cx = bx + ox;
-					int cy = by + oy;
-					int cz = bz + oz;
-					if(!isValidPeckBlock(cx, cy, cz)) continue;
-					// 确认外侧面对空气（鸟能悬停啄到）
-					if(!this.worldObj.isAirBlock(cx + fx, cy + fy, cz + fz)) continue;
-					long k = packPos(dimId, cx, cy, cz);
-					if(isClaimedByOther(k)) continue;
-
-					double score = this.targetPlayer.getDistanceSq(cx + 0.5D, cy + 0.5D, cz + 0.5D)
-							+ this.rand.nextDouble() * 1.5D;
-					if(score < bestScore) {
-						bestScore = score;
-						bestX = cx;
-						bestY = cy;
-						bestZ = cz;
-					}
-				}
-			}
-		}
-
-		if(bestY >= 0) {
-			claimPeckBlock(bestX, bestY, bestZ, face);
-		}
-	}
-
-	private boolean isValidPeckBlock(int x, int y, int z) {
-		if(y <= 1 || y >= 254 || !this.worldObj.blockExists(x, y, z)) return false;
-		Block b = this.worldObj.getBlock(x, y, z);
-		if(b == null || b.isAir(this.worldObj, x, y, z) || b.getMaterial().isLiquid()) return false;
-		float hardness = b.getBlockHardness(this.worldObj, x, y, z);
-		if(hardness < 0.0F) return false;
-		float res = b.getExplosionResistance(this, this.worldObj, x, y, z, x + 0.5D, y + 0.5D, z + 0.5D);
-		return res < 5000.0F;
-	}
-
-	/**
-	 * 执行单次啄击：固定 4.2F 抗爆蚀伤（84 抗爆混凝土最多扛 20 下，其余按抗爆线性换算）。
-	 */
-	private void performBlockPeck(int x, int y, int z) {
-		Block b = this.worldObj.getBlock(x, y, z);
-		if(!isValidPeckBlock(x, y, z)) {
-			releasePeckClaim();
-			return;
-		}
-
-		this.peckAnimTicks = 9;
-		setFlightFlag(4, true);
-
-		this.worldObj.playSoundEffect(x + 0.5D, y + 0.5D, z + 0.5D,
-				b.stepSound.getBreakSound(), 0.72F, 1.25F + this.rand.nextFloat() * 0.25F);
-		this.worldObj.playSoundEffect(x + 0.5D, y + 0.5D, z + 0.5D,
-				"random.fizz", 0.22F, 1.55F);
-
-		float resistance = Math.max(0.1F,
-				b.getExplosionResistance(this, this.worldObj, x, y, z, x + 0.5D, y + 0.5D, z + 0.5D));
-
-		int dimId = this.worldObj.provider.dimensionId;
-		long key = packPos(dimId, x, y, z);
-		long now = this.worldObj.getTotalWorldTime();
-		PeckProgress prog = PECK_MAP.get(key);
-		if(prog == null || prog.block != b) {
-			prog = new PeckProgress(dimId, x, y, z, b, now);
-			PECK_MAP.put(key, prog);
-		}
-		prog.lastPeckTick = now;
-		prog.accumulated += RESISTANCE_DAMAGE_PER_PECK;
-
-		if(prog.accumulated >= resistance - 0.001F) {
-			this.worldObj.destroyBlockInWorldPartially(prog.breakerId, x, y, z, -1);
-			PECK_MAP.remove(key);
-			releasePeckClaim();
-			this.worldObj.func_147480_a(x, y, z, true);
-			this.cachedCanSee = true;
-			this.rescanTimer = 5;
-		} else {
-			int stage = MathHelper.clamp_int((int) ((prog.accumulated / resistance) * 10.0F), 0, 9);
-			this.worldObj.destroyBlockInWorldPartially(prog.breakerId, x, y, z, stage);
+			this.motionX += ((nx + 0.5D) - this.posX) * 0.24D;
+			this.motionY += ((ny + 0.15D) - this.posY) * 0.24D;
+			this.motionZ += ((nz + 0.5D) - this.posZ) * 0.24D;
 		}
 	}
 
@@ -497,53 +336,22 @@ public class EntityCorroShrike extends EntityEuropaFlier {
 	private void applyFlockSeparation(int phaseSlot) {
 		if((phaseSlot & 7) != 0) return;
 		List<EntityCorroShrike> peers = this.worldObj.getEntitiesWithinAABB(
-				EntityCorroShrike.class, this.boundingBox.expand(2.2D, 1.8D, 2.2D));
+				EntityCorroShrike.class, this.boundingBox.expand(2.6D, 2.0D, 2.6D));
 		if(peers == null || peers.size() <= 1) return;
-		for(int i = 0; i < peers.size(); i++) {
+		int checked = 0;
+		for(int i = 0; i < peers.size() && checked < 8; i++) {
 			EntityCorroShrike p = peers.get(i);
 			if(p == this || !p.isEntityAlive()) continue;
+			checked++;
 			double dx = this.posX - p.posX;
 			double dy = this.posY - p.posY;
 			double dz = this.posZ - p.posZ;
 			double dSq = dx * dx + dy * dy + dz * dz;
-			if(dSq > 0.001D && dSq < 3.4D) {
-				double inv = 0.055D / Math.sqrt(dSq);
+			if(dSq > 0.001D && dSq < 4.5D) {
+				double inv = 0.075D / Math.sqrt(dSq);
 				this.motionX += dx * inv;
 				this.motionY += dy * inv;
 				this.motionZ += dz * inv;
-			}
-		}
-	}
-
-	private static long packPos(int dimId, int x, int y, int z) {
-		long lx = ((long) (x & 0x3FFFFFF)) << 38;
-		long lz = ((long) (z & 0x3FFFFFF)) << 12;
-		long ly = (y & 0xFFL) << 4;
-		long ld = (dimId & 0xFL);
-		return lx | lz | ly | ld;
-	}
-
-	private static void pruneStalePecks(World world, long now) {
-		int dimId = world.provider.dimensionId;
-		Iterator<Map.Entry<Long, PeckProgress>> it = PECK_MAP.entrySet().iterator();
-		while(it.hasNext()) {
-			PeckProgress p = it.next().getValue();
-			if(p.dimId != dimId) continue;
-			boolean stale = (now - p.lastPeckTick > 300L);
-			boolean changed = world.blockExists(p.x, p.y, p.z) && world.getBlock(p.x, p.y, p.z) != p.block;
-			if(stale || changed) {
-				world.destroyBlockInWorldPartially(p.breakerId, p.x, p.y, p.z, -1);
-				it.remove();
-			}
-		}
-		if(!BLOCK_CLAIMS.isEmpty()) {
-			Iterator<Map.Entry<Long, Integer>> cit = BLOCK_CLAIMS.entrySet().iterator();
-			while(cit.hasNext()) {
-				Integer id = cit.next().getValue();
-				Entity e = id != null ? world.getEntityByID(id.intValue()) : null;
-				if(!(e instanceof EntityCorroShrike) || !e.isEntityAlive()) {
-					cit.remove();
-				}
 			}
 		}
 	}

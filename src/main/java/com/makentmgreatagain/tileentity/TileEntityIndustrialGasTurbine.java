@@ -1038,7 +1038,7 @@ public class TileEntityIndustrialGasTurbine extends TileEntityMachineBase
 		double ratedFuelMb = ratedFuelFlowMb(ab);
 
 		// 断燃料/预热断电/关开关：若已有预热则进入不可中断的 15 秒泄压阶段，全部数值线性平滑衰减至 0
-		if(isActiveRunning()) {
+		if(isActiveRunning() && com.makentmgreatagain.hook.EuropaMachineEnvHook.consumeCombustionOxygen(this, true)) {
 
 			boolean stabilized = preheat >= MAX_PREHEAT;
 			double ratedRpm = getMaxRpm();

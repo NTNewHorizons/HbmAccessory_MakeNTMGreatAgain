@@ -215,6 +215,7 @@ public class TileEntityIndustrialBrewer extends TileEntityMachineBase
 
 	/** 判断当前是否具备自动酿造条件（缺电、缺液、缺空瓶、输出槽满或纯水无配料时自动待机）。 */
 	public boolean canBrewNow() {
+		if(!com.makentmgreatagain.hook.EuropaMachineEnvHook.canOperatePrecisionOrChem(this)) return false;
 		if(power < POWER_PER_TICK) return false;
 		if(tanks[0].getFill() < FLUID_PER_BOTTLE) return false;
 		if(!isEmptyBottleInput(slots[SLOT_BOTTLE_IN])) return false;

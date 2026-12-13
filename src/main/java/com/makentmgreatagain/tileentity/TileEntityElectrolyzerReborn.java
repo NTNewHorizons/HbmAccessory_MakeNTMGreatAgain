@@ -32,8 +32,7 @@ import net.minecraftforge.common.util.ForgeDirection;
  * 避免多位置端口把互不相连的外部管线桥接在一起；流体仍使用一个输入罐和两个输出罐。</p>
  *
  * <p>配方直接读 {@link ElectrolyserFluidRecipes#recipes}，每 tick 现查，
- * 所以 /ntmreload 之后原版与附属新增的电解配方立刻生效；需要两路流体输出，
- * 物品副产进入内部缓冲，单流体输出配方不适用。
+ * 所以 /ntmreload 之后原版与附属新增的电解配方立刻生效；严格只接受无固体副产、两路有效流体输出的纯流体配方。
  * 识别码只改输入罐类型。</p>
  *
  * <p>速度写在 {@link #speedMultiplier} 里：1.0 就是配方写的 duration，
@@ -155,14 +154,23 @@ public class TileEntityElectrolyzerReborn extends TileEntityMachineBase implemen
 		return isFluidRecipe(recipe) ? recipe : null;
 	}
 
-	/** 仅接受两路有效流体输出的配方；副产受缓冲区容量约束 */
+	/** 仅接受无固体副产、两路有效流体输出的纯流体电解配方 */
 	public static boolean isFluidRecipe(ElectrolysisRecipe recipe) {
 
 		if(recipe == null) return false;
 		if(recipe.output1 == null || recipe.output1.type == Fluids.NONE || recipe.output1.fill <= 0) return false;
 		if(recipe.output2 == null || recipe.output2.type == Fluids.NONE || recipe.output2.fill <= 0) return false;
+		if(hasByproducts(recipe)) return false;
 
 		return true;
+	}
+
+	private static boolean hasByproducts(ElectrolysisRecipe recipe) {
+		if(recipe.byproduct == null || recipe.byproduct.length == 0) return false;
+		for(ItemStack stack : recipe.byproduct) {
+			if(stack != null && stack.stackSize > 0) return true;
+		}
+		return false;
 	}
 
 	/** 换配方：只动输入罐，旧产物留在输出罐里等管道抽走 */
@@ -211,6 +219,7 @@ public class TileEntityElectrolyzerReborn extends TileEntityMachineBase implemen
 
 	public boolean canProcess(ElectrolysisRecipe recipe) {
 
+		if(!com.makentmgreatagain.hook.EuropaMachineEnvHook.canOperatePrecisionOrChem(this)) return false;
 		if(this.power < this.getUsage()) return false;
 		if(this.tanks[0].getFill() < recipe.amount) return false;
 		if(!canStore(this.tanks[1], recipe.output1)) return false;

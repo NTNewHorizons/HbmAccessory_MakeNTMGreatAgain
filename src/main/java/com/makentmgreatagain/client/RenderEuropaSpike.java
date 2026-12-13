@@ -27,11 +27,14 @@ public class RenderEuropaSpike extends Render {
 	public void doRender(Entity entity, double x, double y, double z, float entityYaw, float partialTicks) {
 		if(!(entity instanceof EntityEuropaSpike)) return;
 		EntityEuropaSpike spike = (EntityEuropaSpike) entity;
-		boolean fluorite = (spike.getSpikeType() == EntityEuropaSpike.TYPE_FLUORITE_SHARD);
+		byte st = spike.getSpikeType();
+		boolean fluorite = (st == EntityEuropaSpike.TYPE_FLUORITE_SHARD);
+		boolean silica   = (st == EntityEuropaSpike.TYPE_SILICA_SHARD);
+		boolean glowing  = fluorite;
 
 		float yaw = spike.prevRotationYaw + (spike.rotationYaw - spike.prevRotationYaw) * partialTicks;
 		float pitch = spike.prevRotationPitch + (spike.rotationPitch - spike.prevRotationPitch) * partialTicks;
-		float spin = (spike.ticksExisted + partialTicks) * (fluorite ? 18.0F : 9.0F);
+		float spin = (spike.ticksExisted + partialTicks) * (glowing ? 20.0F : 9.0F);
 
 		float savedLightX = OpenGlHelper.lastBrightnessX;
 		float savedLightY = OpenGlHelper.lastBrightnessY;
@@ -46,22 +49,22 @@ public class RenderEuropaSpike extends Render {
 
 			GL11.glDisable(GL11.GL_TEXTURE_2D);
 			GL11.glDisable(GL11.GL_CULL_FACE);
-			if(fluorite) {
+			if(glowing) {
 				GL11.glDisable(GL11.GL_LIGHTING);
 				OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, 240.0F, 240.0F);
 			}
 
-			float rFront = fluorite ? 0.45F : 0.90F;
-			float gFront = fluorite ? 0.96F : 0.87F;
-			float bFront = fluorite ? 0.78F : 0.76F;
+			float rFront = silica ? 0.80F : (fluorite ? 0.45F : 0.90F);
+			float gFront = silica ? 0.87F : (fluorite ? 0.96F : 0.87F);
+			float bFront = silica ? 0.89F : (fluorite ? 0.78F : 0.76F);
 
-			float rBack  = fluorite ? 0.18F : 0.56F;
-			float gBack  = fluorite ? 0.65F : 0.54F;
-			float bBack  = fluorite ? 0.52F : 0.46F;
+			float rBack  = silica ? 0.34F : (fluorite ? 0.18F : 0.56F);
+			float gBack  = silica ? 0.40F : (fluorite ? 0.65F : 0.54F);
+			float bBack  = silica ? 0.45F : (fluorite ? 0.52F : 0.46F);
 
-			double halfW = fluorite ? 0.11D : 0.085D;
-			double tipZ  = fluorite ? 0.46D : 0.52D;
-			double tailZ = fluorite ? -0.34D : -0.40D;
+			double halfW = silica ? 0.13D : (fluorite ? 0.11D : 0.085D);
+			double tipZ  = silica ? 0.58D : (fluorite ? 0.46D : 0.52D);
+			double tailZ = silica ? -0.38D : (fluorite ? -0.34D : -0.40D);
 
 			Tessellator tess = Tessellator.instance;
 			tess.startDrawing(GL11.GL_TRIANGLES);

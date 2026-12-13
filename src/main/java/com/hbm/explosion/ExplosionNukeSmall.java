@@ -31,6 +31,10 @@ import net.minecraft.world.World;
 		// play the sound in any case
 		world.playSoundEffect(posX, posY, posZ, "hbm:weapon.mukeExplosion", 15.0F, 1.0F);
 
+		if(!world.isRemote) {
+			com.makentmgreatagain.herosword.HeroSwordWorldEvents.onNuclearDetonation(world, posX, posY, posZ);
+		}
+
 		if(params.shrapnelCount > 0) ExplosionLarge.spawnShrapnels(world, posX, posY, posZ, params.shrapnelCount);
 		if(params.miniNuke && !params.safe) new ExplosionNT(world, null, posX, posY, posZ, params.blastRadius).addAllAttrib(params.explosionAttribs).overrideResolution(params.resolution).explode();
 		if(params.killRadius > 0) ExplosionNukeGeneric.dealDamage(world, posX, posY, posZ, params.killRadius);

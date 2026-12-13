@@ -14,8 +14,10 @@ import com.hbm.blocks.BlockDummyable;
 import com.hbm.blocks.generic.BlockDoorGeneric;
 import com.hbm.blocks.generic.BlockGrate;
 import com.hbm.blocks.generic.BlockNTMGlassCT;
+import com.hbm.handler.MultiblockHandlerXR;
 import com.hbm.tileentity.TileEntityDoorGeneric;
 import com.makentmgreatagain.blocks.BlockErbiumGlass;
+import com.makentmgreatagain.hook.EuropaPollutionHook;
 
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockDoor;
@@ -42,19 +44,21 @@ import net.minecraftforge.common.util.ForgeDirection;
  *   <li>完整实心方块、玻璃（含铒玻璃/硼玻璃/铅玻璃/原版玻璃）视为气密屏障；</li>
  *   <li>HBM 电动气密门 ({@link BlockDoorGeneric}) 与原版门/活板门仅在<strong>完全关闭</strong>时气密，打开即放行气体；</li>
  *   <li>钢格栅、栅栏、楼梯、床、农作物、灯具、标牌等非完整方块视为室内透气空间；</li>
- *   <li>单台洗涤机最大支持 <b>48×48×48</b>（{@link #MAX_SEALED_VOLUME} 格）密闭空间，超出跨度或触及世界顶底即判为气密泄漏。</li>
+ *   <li>单台洗涤机以自身 2×3×2 碰撞体积为中心，向前后左右上下各扩展 <b>48 格</b>（最大 98×99×98，{@link #MAX_SEALED_VOLUME} 格），超出范围或触及世界顶底即判为气密泄漏。</li>
  * </ul>
  */
 public final class EuropaCleanRoomManager {
 
-	/** 单台正压空气洗涤机可覆盖的最大三维跨度（48×48×48 格）。 */
-	public static final int MAX_SPAN = 48;
+	/** 单台正压空气洗涤机 6 向泛洪的最大搜索边界半径（48 格）。 */
+	public static final int RANGE_RADIUS = 48;
+	/** 单舱室任意单轴允许的最大跨度（48 格，超限即判为空间过大，强制用隔墙与气闸门分舱）。 */
+	public static final int MAX_ROOM_SPAN = 48;
+	private static final int MAX_GRID_XZ = 2 + RANGE_RADIUS * 2; // 98
+	private static final int MAX_GRID_Y  = 3 + RANGE_RADIUS * 2; // 99
 	/** 单台正压空气洗涤机可稳定维持的最大密闭洁净体积（48×48×48 = 110,592 格）。 */
-	public static final int MAX_SEALED_VOLUME = MAX_SPAN * MAX_SPAN * MAX_SPAN;
+	public static final int MAX_SEALED_VOLUME = MAX_ROOM_SPAN * MAX_ROOM_SPAN * MAX_ROOM_SPAN;
 
-	private static final int GRID_HALF = MAX_SPAN - 1;       // 47
-	private static final int GRID_DIM  = MAX_SPAN * 2 - 1;   // 95
-	private static final int GRID_SIZE = GRID_DIM * GRID_DIM * GRID_DIM;
+	private static final int GRID_SIZE = MAX_GRID_XZ * MAX_GRID_Y * MAX_GRID_XZ;
 
 	private static final int[][] DIRS = new int[][] {
 		{ 1, 0, 0 }, { -1, 0, 0 },
@@ -123,10 +127,11 @@ public final class EuropaCleanRoomManager {
 		}
 	}
 
-	/** 复用无装箱 BFS 缓冲区（按线程隔离，仅清理本次触碰的位图槽，避免 48³ 扫描产生 GC 抖动）。 */
+	/** 复用无装箱 BFS 缓冲区（按线程隔离，仅清理本次触碰的位图槽，避免大范围扫描产生 GC 抖动）。 */
 	private static final class BfsScratch {
 		final long[] visitedBits = new long[(GRID_SIZE + 63) >>> 6];
 		final int[] queue = new int[MAX_SEALED_VOLUME + 64];
+		final int[] parent = new int[MAX_SEALED_VOLUME + 64];
 	}
 
 	private static final ThreadLocal<BfsScratch> SCRATCH = new ThreadLocal<BfsScratch>() {
@@ -136,42 +141,55 @@ public final class EuropaCleanRoomManager {
 		}
 	};
 
-	/** 单个洁净室的动态雾霾记录（cells = 室内气密格集合，hazeLevel: 0.0 洁净 ~ 1.0 充满雾霾）。 */
+	/** 单个洁净室的动态气池记录（cells = 室内气密格集合，atmosphere = 房间级 O(1) 混匀人造大气气池）。 */
 	private static final class CleanZone {
+		final long coreKey;
 		final CleanCellVolume cells;
-		float hazeLevel;
+		EuropaRoomAtmosphere atmosphere;
 
-		CleanZone(CleanCellVolume cells, float hazeLevel) {
+		CleanZone(long coreKey, CleanCellVolume cells, EuropaRoomAtmosphere atmosphere) {
+			this.coreKey = coreKey;
 			this.cells = cells;
-			this.hazeLevel = hazeLevel;
+			this.atmosphere = atmosphere;
 		}
 	}
 
-	/** 无洗涤机但仍保持严密气密的残留洁净室（拆掉洗涤机或重进存档后继续保压，仅在漏气时才缓慢渗入 Eeloo大气）。 */
+	/** 无洗涤机但仍保持严密气密的残留洁净室（拆掉洗涤机、关气闸门分舱或重进存档后继续保留气池，仅在破口时按 5%-15%/s 缓慢泄压）。 */
 	private static final class ResidualZone {
 		final long key;
 		final int seedX, seedY, seedZ;
 		CleanCellVolume cells;
-		float hazeLevel;
+		EuropaRoomAtmosphere atmosphere;
 		boolean sealed;
 		boolean needsInitialScan;
+		int tickParity;
 
-		ResidualZone(long key, int seedX, int seedY, int seedZ, CleanCellVolume cells, float hazeLevel, boolean needsInitialScan) {
+		ResidualZone(long key, int seedX, int seedY, int seedZ, CleanCellVolume cells, EuropaRoomAtmosphere atmosphere, boolean needsInitialScan) {
 			this.key = key;
 			this.seedX = seedX;
 			this.seedY = seedY;
 			this.seedZ = seedZ;
 			this.cells = cells != null ? cells : CleanCellVolume.EMPTY;
-			this.hazeLevel = hazeLevel;
+			this.atmosphere = atmosphere != null ? atmosphere : new EuropaRoomAtmosphere(Math.max(1, this.cells.size()), 0.0F);
 			this.sealed = true;
 			this.needsInitialScan = needsInitialScan;
+			this.tickParity = 0;
 		}
 	}
 
-	/** 持久化残留气密洁净室列表，避免退出重进存档后已拆洗涤机的密闭舱室重置为 Eeloo大气。 */
+	/** 持久化残留气密洁净室列表（含房间级气池 NBT），避免退出重进存档后已拆洗涤机的密闭舱室重置。 */
 	public static final class ResidualZonesSavedData extends WorldSavedData {
 		private static final String DATA_NAME = "mnga_europa_sealed_rooms";
-		final List<int[]> entries = new ArrayList<int[]>(); // [x, y, z, hazeMilli]
+		static final class SavedEntry {
+			final int x, y, z, hazeMilli;
+			final NBTTagCompound gasPoolNbt;
+			SavedEntry(int x, int y, int z, int hazeMilli, NBTTagCompound gasPoolNbt) {
+				this.x = x; this.y = y; this.z = z;
+				this.hazeMilli = hazeMilli;
+				this.gasPoolNbt = gasPoolNbt;
+			}
+		}
+		final List<SavedEntry> entries = new ArrayList<SavedEntry>();
 
 		public ResidualZonesSavedData(String name) {
 			super(name);
@@ -183,24 +201,28 @@ public final class EuropaCleanRoomManager {
 			NBTTagList list = nbt.getTagList("rooms", Constants.NBT.TAG_COMPOUND);
 			for(int i = 0; i < list.tagCount(); i++) {
 				NBTTagCompound tag = list.getCompoundTagAt(i);
-				entries.add(new int[] {
+				NBTTagCompound gasNbt = tag.hasKey("gas", Constants.NBT.TAG_COMPOUND) ? tag.getCompoundTag("gas") : null;
+				entries.add(new SavedEntry(
 						tag.getInteger("x"),
 						tag.getInteger("y"),
 						tag.getInteger("z"),
-						tag.getInteger("haze")
-				});
+						tag.getInteger("haze"),
+						gasNbt));
 			}
 		}
 
 		@Override
 		public void writeToNBT(NBTTagCompound nbt) {
 			NBTTagList list = new NBTTagList();
-			for(int[] e : entries) {
+			for(SavedEntry e : entries) {
 				NBTTagCompound tag = new NBTTagCompound();
-				tag.setInteger("x", e[0]);
-				tag.setInteger("y", e[1]);
-				tag.setInteger("z", e[2]);
-				tag.setInteger("haze", e[3]);
+				tag.setInteger("x", e.x);
+				tag.setInteger("y", e.y);
+				tag.setInteger("z", e.z);
+				tag.setInteger("haze", e.hazeMilli);
+				if(e.gasPoolNbt != null) {
+					tag.setTag("gas", e.gasPoolNbt);
+				}
 				list.appendTag(tag);
 			}
 			nbt.setTag("rooms", list);
@@ -215,18 +237,51 @@ public final class EuropaCleanRoomManager {
 	private EuropaCleanRoomManager() {}
 
 	public static final class SealResult {
+		public static final int FAIL_NONE = 0;
+		public static final int FAIL_LEAK = 1;
+		public static final int FAIL_OVERSIZED = 2;
+
 		public final boolean sealed;
+		public final int failReason;
 		public final CleanCellVolume cells;
 		public final int leakX;
 		public final int leakY;
 		public final int leakZ;
+		/** 未密闭时的具体漏气方块坐标集合 [x0, y0, z0, x1, y1, z1, ...]（最多 24 个相连缺口方块）。 */
+		public final int[] leakBlocks;
 
 		public SealResult(boolean sealed, CleanCellVolume cells, int leakX, int leakY, int leakZ) {
+			this(sealed, sealed ? FAIL_NONE : FAIL_LEAK, cells, leakX, leakY, leakZ,
+					sealed ? new int[0] : new int[] { leakX, leakY, leakZ });
+		}
+
+		public SealResult(boolean sealed, CleanCellVolume cells, int leakX, int leakY, int leakZ, int[] leakBlocks) {
+			this(sealed, sealed ? FAIL_NONE : FAIL_LEAK, cells, leakX, leakY, leakZ, leakBlocks);
+		}
+
+		public SealResult(boolean sealed, int failReason, CleanCellVolume cells, int leakX, int leakY, int leakZ, int[] leakBlocks) {
 			this.sealed = sealed;
+			this.failReason = sealed ? FAIL_NONE : failReason;
 			this.cells = cells != null ? cells : CleanCellVolume.EMPTY;
 			this.leakX = leakX;
 			this.leakY = leakY;
 			this.leakZ = leakZ;
+			if(sealed) {
+				this.leakBlocks = new int[0];
+			} else if(leakBlocks != null && leakBlocks.length >= 3) {
+				this.leakBlocks = leakBlocks;
+			} else {
+				this.leakBlocks = new int[] { leakX, leakY, leakZ };
+			}
+		}
+
+		public boolean isOversized() {
+			return !sealed && failReason == FAIL_OVERSIZED;
+		}
+
+		public int getBreachBlockCount() {
+			if(sealed) return 0;
+			return Math.max(1, leakBlocks.length / 3);
 		}
 	}
 
@@ -250,50 +305,79 @@ public final class EuropaCleanRoomManager {
 		return (int) (packed & 0xFFFL);
 	}
 
-	/** 注册或刷新某台正压空气洗涤机所维持的密封空腔及其当前雾霾浓度 (0.0=洁净, 1.0=充满雾霾)。 */
-	public static void registerCleanRoom(World world, int coreX, int coreY, int coreZ, CleanCellVolume cells, float hazeLevel) {
-		if(world == null || world.isRemote || world.provider == null) return;
+	/** 注册或刷新某台正压空气洗涤机所维持的密封空腔及房间气池；同一未超限舱室内的多台洗涤机自动共享同一个权威气池实例。 */
+	public static EuropaRoomAtmosphere registerCleanRoom(World world, int coreX, int coreY, int coreZ,
+			CleanCellVolume cells, EuropaRoomAtmosphere atmosphere) {
+		if(world == null || world.isRemote || world.provider == null) return atmosphere;
 		int dim = world.provider.dimensionId;
 		long key = packPos(coreX, coreY, coreZ);
-		float clamped = hazeLevel < 0.0F ? 0.0F : (hazeLevel > 1.0F ? 1.0F : hazeLevel);
 		synchronized(CLEAN_ZONES) {
 			Map<Long, CleanZone> dimMap = CLEAN_ZONES.get(dim);
-			if(cells == null || cells.isEmpty()) {
+			if(cells == null || cells.isEmpty() || atmosphere == null) {
 				if(dimMap != null) dimMap.remove(key);
-				return;
+				return atmosphere;
 			}
 			if(dimMap == null) {
 				dimMap = new HashMap<Long, CleanZone>();
 				CLEAN_ZONES.put(dim, dimMap);
 			}
-			dimMap.put(key, new CleanZone(cells, clamped));
+			EuropaRoomAtmosphere canonical = atmosphere;
+			// 若同一密封舱室内已有其他洗涤机在运转，共享同一个房间气池，使多台洗涤机产氧速率自然叠加且读数完全一致
+			for(CleanZone existing : dimMap.values()) {
+				if(existing.coreKey != key && existing.cells.overlaps(cells)) {
+					if(existing.atmosphere != null && existing.atmosphere != atmosphere) {
+						existing.atmosphere.absorbFrom(atmosphere);
+						canonical = existing.atmosphere;
+					}
+					break;
+				}
+			}
+			dimMap.put(key, new CleanZone(key, cells, canonical));
+			return canonical;
 		}
 	}
 
-	/** 仅更新已注册房间的雾霾浓度，避免每 tick 重建 CleanZone 对象。 */
-	public static void updateRoomHaze(World world, int coreX, int coreY, int coreZ, CleanCellVolume fallbackCells, float hazeLevel) {
-		if(world == null || world.isRemote || world.provider == null) return;
+	/** 兼容旧版雾霾单值接口。 */
+	public static void registerCleanRoom(World world, int coreX, int coreY, int coreZ, CleanCellVolume cells, float hazeLevel) {
+		if(cells == null || cells.isEmpty()) {
+			unregisterCleanRoom(world, coreX, coreY, coreZ);
+			return;
+		}
+		EuropaRoomAtmosphere atm = new EuropaRoomAtmosphere(cells.size(), hazeLevel);
+		atm.setStatus(EuropaRoomAtmosphere.STATUS_SEALED, 0);
+		registerCleanRoom(world, coreX, coreY, coreZ, cells, atm);
+	}
+
+	/** 刷新已注册洗涤机关联的气池引用（避免每 tick 重建 CleanZone）。 */
+	public static void updateRoomAtmosphere(World world, int coreX, int coreY, int coreZ,
+			CleanCellVolume fallbackCells, EuropaRoomAtmosphere atmosphere) {
+		if(world == null || world.isRemote || world.provider == null || atmosphere == null) return;
 		int dim = world.provider.dimensionId;
 		long key = packPos(coreX, coreY, coreZ);
-		float clamped = hazeLevel < 0.0F ? 0.0F : (hazeLevel > 1.0F ? 1.0F : hazeLevel);
 		synchronized(CLEAN_ZONES) {
 			Map<Long, CleanZone> dimMap = CLEAN_ZONES.get(dim);
 			CleanZone zone = dimMap != null ? dimMap.get(key) : null;
 			if(zone != null) {
-				zone.hazeLevel = clamped;
+				zone.atmosphere = atmosphere;
 			} else if(fallbackCells != null && !fallbackCells.isEmpty()) {
 				if(dimMap == null) {
 					dimMap = new HashMap<Long, CleanZone>();
 					CLEAN_ZONES.put(dim, dimMap);
 				}
-				dimMap.put(key, new CleanZone(fallbackCells, clamped));
+				dimMap.put(key, new CleanZone(key, fallbackCells, atmosphere));
 			}
 		}
 	}
 
-	/** 注销某台洗涤机（拆毁、卸载或室内已被室外雾霾完全充满时调用）。 */
+	/** 注销某台洗涤机（拆毁、卸载或泄压彻底耗尽并充满室外酸雾时调用）。 */
 	public static void unregisterCleanRoom(World world, int coreX, int coreY, int coreZ) {
-		registerCleanRoom(world, coreX, coreY, coreZ, null, 1.0F);
+		if(world == null || world.isRemote || world.provider == null) return;
+		int dim = world.provider.dimensionId;
+		long key = packPos(coreX, coreY, coreZ);
+		synchronized(CLEAN_ZONES) {
+			Map<Long, CleanZone> dimMap = CLEAN_ZONES.get(dim);
+			if(dimMap != null) dimMap.remove(key);
+		}
 	}
 
 	/** 世界卸载时清理缓存，避免跨存档残留。 */
@@ -307,13 +391,16 @@ public final class EuropaCleanRoomManager {
 		EuropaSpaceCompat.clearResidualAtmospheres(dim);
 	}
 
-	/** 将已净化的严密室内空间转交为无洗涤机残留洁净室，拆掉洗涤机后只要房间仍密封就不会变成 Eeloo大气。 */
-	public static void preserveSealedZone(World world, int seedX, int seedY, int seedZ, CleanCellVolume cells, float hazeLevel) {
+	/** 将已净化的严密室内空间（含其精确气池）转交为无洗涤机残留洁净室。 */
+	public static void preserveSealedZone(World world, int seedX, int seedY, int seedZ,
+			CleanCellVolume cells, EuropaRoomAtmosphere atmosphere) {
 		if(world == null || world.isRemote || world.provider == null) return;
-		if(cells == null || cells.isEmpty() || hazeLevel >= 0.95F) return;
+		if(cells == null || cells.isEmpty() || atmosphere == null) return;
+		if(atmosphere.getEffectiveHaze() >= 0.95F && !atmosphere.hasSignificantNonRawGases()) return;
 		int dim = world.provider.dimensionId;
 		long key = packPos(seedX, seedY, seedZ);
-		float clamped = hazeLevel < 0.0F ? 0.0F : (hazeLevel > 1.0F ? 1.0F : hazeLevel);
+		EuropaRoomAtmosphere copy = atmosphere.copyScaledToVolume(cells.size());
+		copy.setStatus(EuropaRoomAtmosphere.STATUS_SEALED, 0);
 
 		synchronized(CLEAN_ZONES) {
 			Map<Long, ResidualZone> dimMap = RESIDUAL_ZONES.get(dim);
@@ -321,26 +408,36 @@ public final class EuropaCleanRoomManager {
 				dimMap = new HashMap<Long, ResidualZone>();
 				RESIDUAL_ZONES.put(dim, dimMap);
 			}
-			dimMap.put(key, new ResidualZone(key, seedX, seedY, seedZ, cells, clamped, false));
+			dimMap.put(key, new ResidualZone(key, seedX, seedY, seedZ, cells, copy, false));
 		}
-		if(clamped < 0.35F) {
+		if(copy.isCompliantCleanRoom()) {
 			EuropaSpaceCompat.registerResidualAtmosphere(world, key, seedX, seedY, seedZ);
 		}
 		saveResidualZones(world);
 	}
 
+	/** 兼容旧版雾霾单值重载（供开局基地生成器等调用）。 */
+	public static void preserveSealedZone(World world, int seedX, int seedY, int seedZ, CleanCellVolume cells, float hazeLevel) {
+		if(cells == null || cells.isEmpty()) return;
+		EuropaRoomAtmosphere atm = new EuropaRoomAtmosphere(cells.size(), hazeLevel);
+		atm.setStatus(EuropaRoomAtmosphere.STATUS_SEALED, 0);
+		preserveSealedZone(world, seedX, seedY, seedZ, cells, atm);
+	}
+
 	/**
 	 * 当玩家关闭室内隔断门/气闸内门导致原本连通的洁净空间被切分缩小（{@code oldCells -> newCells}）时，
-	 * 检查脱离出来的子空间（例如双门均已关闭的气闸过渡舱）是否依然严格密封：
-	 * 若依然密封，则立即将其无缝转交为残留气密室并继承当前洁净度，彻底修复关上气闸内门后密闭气闸凭空刷出室外毒雾的问题。
+	 * 检查脱离出来的子空间是否依然严格密封：若依然密封，则按体积等比继承原气池并转交为独立残留舱室。
 	 */
-	public static void preservePartitionedSubRooms(World world, CleanCellVolume oldCells, CleanCellVolume newCells, float hazeLevel) {
+	public static void preservePartitionedSubRooms(World world, CleanCellVolume oldCells, CleanCellVolume newCells,
+			EuropaRoomAtmosphere sourceAtmosphere) {
 		if(world == null || world.isRemote || world.provider == null) return;
-		if(oldCells == null || oldCells.isEmpty() || newCells == null || hazeLevel >= 0.95F) return;
+		if(oldCells == null || oldCells.isEmpty() || newCells == null || sourceAtmosphere == null) return;
+		if(sourceAtmosphere.getEffectiveHaze() >= 0.95F && !sourceAtmosphere.hasSignificantNonRawGases()) return;
 		if(newCells.size() >= oldCells.size()) return;
 
+		float sourceHaze = sourceAtmosphere.getEffectiveHaze();
 		List<CleanCellVolume> handled = null;
-		int maxSubRooms = 4; // 防止极端情况下反复泛洪拖慢单 tick
+		int maxSubRooms = 4;
 		int preserved = 0;
 
 		for(int dy = 0; dy < oldCells.sizeY && preserved < maxSubRooms; dy++) {
@@ -363,12 +460,11 @@ public final class EuropaCleanRoomManager {
 					}
 					if(!world.blockExists(sx, sy, sz)) continue;
 					if(isAirtightBarrier(world, sx, sy, sz)) continue;
-					// 若已被其他洗涤机或已有残留气密室覆盖，则无需重复登记
-					if(getAtmosphereHaze(world, sx, sy, sz) <= hazeLevel + 0.05F) continue;
+					if(getAtmosphereHaze(world, sx, sy, sz) <= sourceHaze + 0.05F) continue;
 
 					SealResult sub = evaluateSealedVolumeFromPoint(world, sx, sy, sz);
 					if(sub.sealed && sub.cells != null && !sub.cells.isEmpty()) {
-						preserveSealedZone(world, sx, sy, sz, sub.cells, hazeLevel);
+						preserveSealedZone(world, sx, sy, sz, sub.cells, sourceAtmosphere);
 						if(handled == null) handled = new ArrayList<CleanCellVolume>(4);
 						handled.add(sub.cells);
 						preserved++;
@@ -380,13 +476,12 @@ public final class EuropaCleanRoomManager {
 		}
 	}
 
-	/** 当新放置/运行中的洗涤机接管已有残留洁净室时，合并其当前雾霾值并移除重复残留记录。 */
-	public static float absorbResidualZonesInCells(World world, CleanCellVolume scrubberCells) {
-		if(world == null || world.isRemote || world.provider == null || scrubberCells == null || scrubberCells.isEmpty()) {
-			return 1.0F;
+	/** 当新放置/运行中的洗涤机接管已有残留洁净室时，合并其气池（含全部氧气/CO2/杂气）并移除重复残留记录。 */
+	public static void absorbResidualZonesInCells(World world, CleanCellVolume scrubberCells, EuropaRoomAtmosphere target) {
+		if(world == null || world.isRemote || world.provider == null || scrubberCells == null || scrubberCells.isEmpty() || target == null) {
+			return;
 		}
 		int dim = world.provider.dimensionId;
-		float bestHaze = 1.0F;
 		List<Long> removedKeys = null;
 		synchronized(CLEAN_ZONES) {
 			Map<Long, ResidualZone> dimMap = RESIDUAL_ZONES.get(dim);
@@ -398,7 +493,9 @@ public final class EuropaCleanRoomManager {
 					boolean overlap = scrubberCells.contains(rz.seedX, rz.seedY, rz.seedZ)
 							|| scrubberCells.overlaps(rz.cells);
 					if(overlap) {
-						if(rz.hazeLevel < bestHaze) bestHaze = rz.hazeLevel;
+						if(rz.atmosphere != null) {
+							target.absorbFrom(rz.atmosphere);
+						}
 						if(removedKeys == null) removedKeys = new ArrayList<Long>(2);
 						removedKeys.add(entry.getKey());
 						it.remove();
@@ -412,10 +509,9 @@ public final class EuropaCleanRoomManager {
 			}
 			saveResidualZones(world);
 		}
-		return bestHaze;
 	}
 
-	/** 世界加载时恢复已保存的无洗涤机密闭洁净室。 */
+	/** 世界加载时恢复已保存的无洗涤机密闭洁净室及其气池。 */
 	public static void loadResidualZones(World world) {
 		if(world == null || world.isRemote || world.provider == null || world.perWorldStorage == null) return;
 		ResidualZonesSavedData data = (ResidualZonesSavedData) world.perWorldStorage.loadData(
@@ -429,11 +525,16 @@ public final class EuropaCleanRoomManager {
 				dimMap = new HashMap<Long, ResidualZone>();
 				RESIDUAL_ZONES.put(dim, dimMap);
 			}
-			for(int[] e : data.entries) {
-				long key = packPos(e[0], e[1], e[2]);
-				float haze = Math.max(0.0F, Math.min(1.0F, e[3] / 1000.0F));
+			for(ResidualZonesSavedData.SavedEntry e : data.entries) {
+				long key = packPos(e.x, e.y, e.z);
 				if(!dimMap.containsKey(key)) {
-					dimMap.put(key, new ResidualZone(key, e[0], e[1], e[2], CleanCellVolume.EMPTY, haze, true));
+					float haze = Math.max(0.0F, Math.min(1.0F, e.hazeMilli / 1000.0F));
+					EuropaRoomAtmosphere atm = new EuropaRoomAtmosphere(1, haze);
+					if(e.gasPoolNbt != null) {
+						atm.readFromNBT(e.gasPoolNbt);
+					}
+					atm.setStatus(EuropaRoomAtmosphere.STATUS_SEALED, 0);
+					dimMap.put(key, new ResidualZone(key, e.x, e.y, e.z, CleanCellVolume.EMPTY, atm, true));
 				}
 			}
 		}
@@ -453,8 +554,11 @@ public final class EuropaCleanRoomManager {
 			Map<Long, ResidualZone> dimMap = RESIDUAL_ZONES.get(dim);
 			if(dimMap != null) {
 				for(ResidualZone rz : dimMap.values()) {
-					if(rz.hazeLevel < 0.99F) {
-						data.entries.add(new int[] { rz.seedX, rz.seedY, rz.seedZ, Math.round(rz.hazeLevel * 1000.0F) });
+					if(rz.atmosphere != null && (rz.atmosphere.getEffectiveHaze() < 0.99F || rz.atmosphere.hasSignificantNonRawGases())) {
+						data.entries.add(new ResidualZonesSavedData.SavedEntry(
+								rz.seedX, rz.seedY, rz.seedZ,
+								Math.round(rz.atmosphere.getEffectiveHaze() * 1000.0F),
+								rz.atmosphere.writeToNBT()));
 					}
 				}
 			}
@@ -463,10 +567,10 @@ public final class EuropaCleanRoomManager {
 	}
 
 	/**
-	 * 每 10 tick (0.5 秒) 复检无洗涤机的残留洁净室，与洗涤机同频响应气闸开关门：
+	 * 每 10 tick (0.5 秒) 复检无洗涤机的残留洁净室，每 20 tick (1 秒) 执行一次气池/泄压结算：
 	 * <ul>
-	 *   <li>房间仍然严格气密：保持当前洁净度不变（不变成 Eeloo大气），维持航天版可呼吸大气场；</li>
-	 *   <li>门被打开或墙/玻璃破损漏气：撤销航天版可呼吸场，室外 Eeloo大气以 0.04/0.5s (0.08/s) 缓慢渗入直至充满；关门后立刻停止渗入。</li>
+	 *   <li>房间仍然严格气密：保持气池不变、自然衰减水蒸气，维持航天版可呼吸大气场；</li>
+	 *   <li>门被打开或墙体破损：保留气池并转入泄压换气态（按缺口数 5%–15%/s 排空并同步写室外污染，绝不瞬间清空）。</li>
 	 * </ul>
 	 */
 	public static void tickResidualZones(World world) {
@@ -485,29 +589,46 @@ public final class EuropaCleanRoomManager {
 			ResidualZone rz = snapshot.get(i);
 			if(!world.blockExists(rz.seedX, rz.seedY, rz.seedZ)) continue;
 
+			boolean firstScan = rz.needsInitialScan;
 			rz.needsInitialScan = false;
+			rz.tickParity++;
+			boolean settleSecond = (rz.tickParity % 2 == 0);
+
 			CleanCellVolume prevCells = rz.cells;
 			SealResult res = evaluateSealedVolumeFromPoint(world, rz.seedX, rz.seedY, rz.seedZ);
 			rz.sealed = res.sealed;
 			if(res.sealed) {
 				rz.cells = res.cells;
-				if(prevCells != null && res.cells.size() < prevCells.size()) {
-					preservePartitionedSubRooms(world, prevCells, res.cells, rz.hazeLevel);
+				if(firstScan && rz.atmosphere.getVolume() <= 1) {
+					rz.atmosphere = new EuropaRoomAtmosphere(res.cells.size(), rz.atmosphere.getEffectiveHaze());
+				} else {
+					rz.atmosphere.adaptVolume(res.cells.size());
 				}
-			}
-
-			if(rz.sealed) {
-				if(rz.hazeLevel < 0.35F) {
+				rz.atmosphere.setStatus(EuropaRoomAtmosphere.STATUS_SEALED, 0);
+				if(prevCells != null && !prevCells.isEmpty() && res.cells.size() < prevCells.size()) {
+					preservePartitionedSubRooms(world, prevCells, res.cells, rz.atmosphere);
+				}
+				if(settleSecond) {
+					rz.atmosphere.tickPassiveSecond();
+				}
+				if(rz.atmosphere.isCompliantCleanRoom()) {
 					EuropaSpaceCompat.registerResidualAtmosphere(world, rz.key, rz.seedX, rz.seedY, rz.seedZ);
+				} else {
+					EuropaSpaceCompat.unregisterResidualAtmosphere(world, rz.key);
 				}
 			} else {
 				EuropaSpaceCompat.unregisterResidualAtmosphere(world, rz.key);
-				rz.hazeLevel = Math.min(1.0F, rz.hazeLevel + 0.04F);
-				dirty = true;
-				if(rz.hazeLevel >= 0.99F) {
-					synchronized(CLEAN_ZONES) {
-						Map<Long, ResidualZone> dimMap = RESIDUAL_ZONES.get(dim);
-						if(dimMap != null) dimMap.remove(rz.key);
+				int breaches = res.getBreachBlockCount();
+				rz.atmosphere.setStatus(EuropaRoomAtmosphere.STATUS_DEPRESSURIZING, breaches);
+				if(settleSecond) {
+					float[] ventedPoll = rz.atmosphere.tickDepressurizeSecond(breaches);
+					emitVentedPollutionOutdoors(world, res.leakX, res.leakY, res.leakZ, ventedPoll);
+					dirty = true;
+					if(rz.atmosphere.getRawAirRatio() >= 0.99F && !rz.atmosphere.hasSignificantNonRawGases()) {
+						synchronized(CLEAN_ZONES) {
+							Map<Long, ResidualZone> dimMap = RESIDUAL_ZONES.get(dim);
+							if(dimMap != null) dimMap.remove(rz.key);
+						}
 					}
 				}
 			}
@@ -518,7 +639,24 @@ public final class EuropaCleanRoomManager {
 		}
 	}
 
-	/** 从室内单个透气坐标发起 6 向严格气密泛洪（最大 48×48×48），用于无洗涤机密闭室的气密复检。 */
+	/** 将泄压排出的带污染杂气按比例写入欧罗巴维度室外 PollutionHandler（绕过室内分流拦截）。 */
+	public static void emitVentedPollutionOutdoors(World world, int x, int y, int z, float[] sootHeavyPoison) {
+		if(world == null || world.isRemote || sootHeavyPoison == null || sootHeavyPoison.length < 3) return;
+		if(sootHeavyPoison[0] > 0.001F) {
+			EuropaPollutionHook.incrementOutdoorPollutionDirect(world, x, y, z,
+					com.hbm.handler.pollution.PollutionHandler.PollutionType.SOOT, sootHeavyPoison[0]);
+		}
+		if(sootHeavyPoison[1] > 0.001F) {
+			EuropaPollutionHook.incrementOutdoorPollutionDirect(world, x, y, z,
+					com.hbm.handler.pollution.PollutionHandler.PollutionType.HEAVYMETAL, sootHeavyPoison[1]);
+		}
+		if(sootHeavyPoison[2] > 0.001F) {
+			EuropaPollutionHook.incrementOutdoorPollutionDirect(world, x, y, z,
+					com.hbm.handler.pollution.PollutionHandler.PollutionType.POISON, sootHeavyPoison[2]);
+		}
+	}
+
+	/** 从室内单个透气坐标发起 6 向严格气密泛洪（以该点为中心前后左右上下各 48 格），用于无洗涤机密闭室的气密复检。 */
 	public static SealResult evaluateSealedVolumeFromPoint(World world, int seedX, int seedY, int seedZ) {
 		if(world == null || world.isRemote) {
 			return new SealResult(false, CleanCellVolume.EMPTY, seedX, seedY, seedZ);
@@ -538,28 +676,26 @@ public final class EuropaCleanRoomManager {
 				return new SealResult(false, CleanCellVolume.EMPTY, seedX, seedY, seedZ);
 			}
 		}
-		return runFastBfs(world, sx, sy, sz, new int[][] { { sx, sy, sz } }, null, 0);
+		return runFastBfs(world, sx, sy, sz, new int[][] { { sx, sy, sz } },
+				seedX, seedY, seedZ, seedX, seedY, seedZ, false);
 	}
 
-	/**
-	 * O(1) 查询给定坐标当前的大气雾霾浓度：
-	 * <ul>
-	 *   <li>{@code 0.0F}：完全净化后的正压洁净室；</li>
-	 *   <li>{@code 0.0F ~ 1.0F}：正在缓慢被室外雾霾填充，或正被洗涤机缓慢净化中的过渡空间；</li>
-	 *   <li>{@code 1.0F}：室外或未封闭已完全充满雾霾的区域。</li>
-	 * </ul>
-	 */
-	public static float getAtmosphereHaze(World world, int x, int y, int z) {
-		if(world == null || world.provider == null) return 1.0F;
+	/** O(1) 获取给定坐标所属洁净室（含泄压中房间）的混匀气池对象；位于室外或超限未建压空间时返回 {@code null}。 */
+	public static EuropaRoomAtmosphere getRoomAtmosphereAt(World world, int x, int y, int z) {
+		if(world == null || world.provider == null) return null;
 		int dim = world.provider.dimensionId;
-		float minHaze = 1.0F;
+		EuropaRoomAtmosphere best = null;
 		synchronized(CLEAN_ZONES) {
 			Map<Long, CleanZone> dimMap = CLEAN_ZONES.get(dim);
 			if(dimMap != null && !dimMap.isEmpty()) {
 				for(CleanZone zone : dimMap.values()) {
+					if(zone.atmosphere == null) continue;
 					if(zone.cells.contains(x, y, z) || zone.cells.contains(x, y + 1, z)) {
-						if(zone.hazeLevel < minHaze) {
-							minHaze = zone.hazeLevel;
+						if(best == null
+								|| (zone.atmosphere.getStatus() == EuropaRoomAtmosphere.STATUS_SEALED
+										&& best.getStatus() != EuropaRoomAtmosphere.STATUS_SEALED)
+								|| zone.atmosphere.getEffectiveHaze() < best.getEffectiveHaze()) {
+							best = zone.atmosphere;
 						}
 					}
 				}
@@ -567,20 +703,43 @@ public final class EuropaCleanRoomManager {
 			Map<Long, ResidualZone> resMap = RESIDUAL_ZONES.get(dim);
 			if(resMap != null && !resMap.isEmpty()) {
 				for(ResidualZone rz : resMap.values()) {
+					if(rz.atmosphere == null) continue;
 					if(rz.cells.contains(x, y, z) || rz.cells.contains(x, y + 1, z)) {
-						if(rz.hazeLevel < minHaze) {
-							minHaze = rz.hazeLevel;
+						if(best == null
+								|| (rz.atmosphere.getStatus() == EuropaRoomAtmosphere.STATUS_SEALED
+										&& best.getStatus() != EuropaRoomAtmosphere.STATUS_SEALED)
+								|| rz.atmosphere.getEffectiveHaze() < best.getEffectiveHaze()) {
+							best = rz.atmosphere;
 						}
 					}
 				}
 			}
 		}
-		return minHaze;
+		return best;
 	}
 
-	/** O(1) 判定给定坐标当前是否处于安全可呼吸的正压洁净空气中（雾霾浓度低于 35% 即安全）。 */
+	/**
+	 * O(1) 查询给定坐标当前的大气雾霾浓度：
+	 * <ul>
+	 *   <li>{@code 0.0F}：完全净化后的正压洁净室；</li>
+	 *   <li>{@code 0.0F ~ 1.0F}：正在缓慢泄压倒灌，或正被洗涤机净化中的过渡空间；</li>
+	 *   <li>{@code 1.0F}：室外或未封闭已完全充满雾霾的区域。</li>
+	 * </ul>
+	 */
+	public static float getAtmosphereHaze(World world, int x, int y, int z) {
+		EuropaRoomAtmosphere atm = getRoomAtmosphereAt(world, x, y, z);
+		return atm != null ? atm.getEffectiveHaze() : 1.0F;
+	}
+
+	/** O(1) 判定给定坐标当前是否处于达标正压洁净室（气密、未超限且原始酸雾占比 < 35%）。 */
+	public static boolean isInCompliantCleanRoom(World world, int x, int y, int z) {
+		EuropaRoomAtmosphere atm = getRoomAtmosphereAt(world, x, y, z);
+		return atm != null && atm.isCompliantCleanRoom();
+	}
+
+	/** O(1) 判定给定坐标当前是否处于安全正压洁净空气中（严格要求密闭且原始酸雾低于 35%）。 */
 	public static boolean isInCleanRoom(World world, int x, int y, int z) {
-		return getAtmosphereHaze(world, x, y, z) < 0.35F;
+		return isInCompliantCleanRoom(world, x, y, z);
 	}
 
 	/** 判定某格方块是否构成严格气密屏障。 */
@@ -643,49 +802,77 @@ public final class EuropaCleanRoomManager {
 	}
 
 	/**
-	 * 从正压空气洗涤机 2×3×2 机体的出风口周围发起 6 向严格气密泛洪搜索（最大 48×48×48 格）。
+	 * 计算正压空气洗涤机 2×3×2 碰撞体积占据的方块闭区间：
+	 * {@code [bodyMinX, bodyMinY, bodyMinZ, bodyMaxX, bodyMaxY, bodyMaxZ]}。
+	 */
+	public static int[] computeMachineBodyBounds(int coreX, int coreY, int coreZ, ForgeDirection dir) {
+		ForgeDirection safeDir = (dir == ForgeDirection.NORTH || dir == ForgeDirection.SOUTH
+				|| dir == ForgeDirection.EAST || dir == ForgeDirection.WEST) ? dir : ForgeDirection.SOUTH;
+		int[] rot = MultiblockHandlerXR.rotate(BlockPositiveAirScrubber.DIMENSIONS, safeDir);
+		return new int[] {
+			coreX - rot[4], coreY - rot[1], coreZ - rot[2],
+			coreX + rot[5], coreY + rot[0], coreZ + rot[3]
+		};
+	}
+
+	/**
+	 * 计算正压空气洗涤机以自身 2×3×2 碰撞体积为中心、前后左右上下各扩展 48 格的作用范围闭区间：
+	 * {@code [rangeMinX, rangeMinY, rangeMinZ, rangeMaxX, rangeMaxY, rangeMaxZ]}。
+	 */
+	public static int[] computeScrubberRangeBounds(int coreX, int coreY, int coreZ, ForgeDirection dir) {
+		int[] body = computeMachineBodyBounds(coreX, coreY, coreZ, dir);
+		return new int[] {
+			body[0] - RANGE_RADIUS, body[1] - RANGE_RADIUS, body[2] - RANGE_RADIUS,
+			body[3] + RANGE_RADIUS, body[4] + RANGE_RADIUS, body[5] + RANGE_RADIUS
+		};
+	}
+
+	/**
+	 * 从正压空气洗涤机 2×3×2 机体的出风口周围发起 6 向严格气密泛洪搜索（以机体碰撞体积为中心，前后左右上下各 48 格）。
 	 */
 	public static SealResult evaluateSealedVolume(World world, int coreX, int coreY, int coreZ, ForgeDirection dir) {
 		if(world == null || world.isRemote) {
 			return new SealResult(false, CleanCellVolume.EMPTY, coreX, coreY, coreZ);
 		}
 
-		// 计算 2×3×2 机体底部 4 格覆盖范围，在顶面(coreY + 3)及四周寻找出风种子点
-		ForgeDirection rot = dir.getRotation(ForgeDirection.UP);
-		int[][] footprint = new int[][] {
-			{ coreX, coreZ },
-			{ coreX - dir.offsetX, coreZ - dir.offsetZ },
-			{ coreX + rot.offsetX, coreZ + rot.offsetZ },
-			{ coreX - dir.offsetX + rot.offsetX, coreZ - dir.offsetZ + rot.offsetZ }
-		};
+		int[] body = computeMachineBodyBounds(coreX, coreY, coreZ, dir);
+		int bodyMinX = body[0], bodyMinY = body[1], bodyMinZ = body[2];
+		int bodyMaxX = body[3], bodyMaxY = body[4], bodyMaxZ = body[5];
 
 		List<int[]> seeds = new ArrayList<int[]>(8);
-		for(int[] fp : footprint) {
-			int sy = coreY + 3;
-			if(sy > 1 && sy < 253 && !isAirtightBarrier(world, fp[0], sy, fp[1])) {
-				seeds.add(new int[] { fp[0], sy, fp[1] });
+		int topY = bodyMaxY + 1;
+		if(topY > 1 && topY < 253) {
+			for(int fx = bodyMinX; fx <= bodyMaxX; fx++) {
+				for(int fz = bodyMinZ; fz <= bodyMaxZ; fz++) {
+					if(!isAirtightBarrier(world, fx, topY, fz)) {
+						seeds.add(new int[] { fx, topY, fz });
+					}
+				}
 			}
 		}
 		if(seeds.isEmpty()) {
-			for(int[] fp : footprint) {
-				for(int dy = 1; dy <= 2; dy++) {
-					int sy = coreY + dy;
-					if(sy <= 1 || sy >= 253) continue;
-					for(int[] d : DIRS) {
-						if(d[1] != 0) continue;
-						int sx = fp[0] + d[0], sz = fp[1] + d[2];
-						if(!isAirtightBarrier(world, sx, sy, sz)) {
-							seeds.add(new int[] { sx, sy, sz });
+			for(int fx = bodyMinX; fx <= bodyMaxX; fx++) {
+				for(int fz = bodyMinZ; fz <= bodyMaxZ; fz++) {
+					for(int sy = bodyMinY + 1; sy <= bodyMaxY; sy++) {
+						if(sy <= 1 || sy >= 253) continue;
+						for(int[] d : DIRS) {
+							if(d[1] != 0) continue;
+							int sx = fx + d[0], sz = fz + d[2];
+							if(sx >= bodyMinX && sx <= bodyMaxX && sz >= bodyMinZ && sz <= bodyMaxZ) continue;
+							if(!isAirtightBarrier(world, sx, sy, sz)) {
+								seeds.add(new int[] { sx, sy, sz });
+							}
 						}
 					}
 				}
 			}
 		}
 		if(seeds.isEmpty()) {
-			return new SealResult(false, CleanCellVolume.EMPTY, coreX, coreY + 3, coreZ);
+			return new SealResult(false, CleanCellVolume.EMPTY, coreX, bodyMaxY + 1, coreZ);
 		}
 		int[][] seedArr = seeds.toArray(new int[seeds.size()][]);
-		return runFastBfs(world, coreX, coreY, coreZ, seedArr, footprint, coreY);
+		return runFastBfs(world, coreX, coreY, coreZ, seedArr,
+				bodyMinX, bodyMinY, bodyMinZ, bodyMaxX, bodyMaxY, bodyMaxZ, true);
 	}
 
 	/** 区块缓存版气密屏障检测，大幅降低 48×48×48 大房间泛洪时的区块哈希查询开销。 */
@@ -744,20 +931,30 @@ public final class EuropaCleanRoomManager {
 		return b.isOpaqueCube() && b.renderAsNormalBlock();
 	}
 
-	/** 零装箱、位图驱动的高速 6 向泛洪：严格限制房间三维跨度 <= 48×48×48 且总格数 <= 110,592。 */
+	/** 零装箱、位图驱动的高速 6 向泛洪：严格限制房间落于机器碰撞体积前后左右上下各 48 格之内。 */
 	private static SealResult runFastBfs(World world, int anchorX, int anchorY, int anchorZ,
-			int[][] seeds, int[][] scrubberFootprint, int scrubberBaseY) {
+			int[][] seeds,
+			int bodyMinX, int bodyMinY, int bodyMinZ,
+			int bodyMaxX, int bodyMaxY, int bodyMaxZ,
+			boolean includeBody) {
 		BfsScratch sc = SCRATCH.get();
 		long[] vis = sc.visitedBits;
 		int[] queue = sc.queue;
+		int[] parent = sc.parent;
 
-		int originX = seeds[0][0];
-		int originY = seeds[0][1];
-		int originZ = seeds[0][2];
+		int boundMinX = bodyMinX - RANGE_RADIUS;
+		int boundMinY = bodyMinY - RANGE_RADIUS;
+		int boundMinZ = bodyMinZ - RANGE_RADIUS;
+		int boundMaxX = bodyMaxX + RANGE_RADIUS;
+		int boundMaxY = bodyMaxY + RANGE_RADIUS;
+		int boundMaxZ = bodyMaxZ + RANGE_RADIUS;
+		int gridDimX = boundMaxX - boundMinX + 1;
+		int gridDimY = boundMaxY - boundMinY + 1;
+		int gridDimZ = boundMaxZ - boundMinZ + 1;
 
-		int minX = originX, maxX = originX;
-		int minY = originY, maxY = originY;
-		int minZ = originZ, maxZ = originZ;
+		int minX = seeds[0][0], maxX = seeds[0][0];
+		int minY = seeds[0][1], maxY = seeds[0][1];
+		int minZ = seeds[0][2], maxZ = seeds[0][2];
 
 		int head = 0;
 		int tail = 0;
@@ -765,16 +962,41 @@ public final class EuropaCleanRoomManager {
 		int[] chunkPos = new int[] { Integer.MIN_VALUE, Integer.MIN_VALUE };
 
 		try {
+			// 快速 6 向直线射线预检：若从出风口沿任一轴向直通范围外或世界顶底都无气密墙，立即沿该直线反推真实墙/顶缺口
+			int rayOriginX = seeds[0][0], rayOriginY = seeds[0][1], rayOriginZ = seeds[0][2];
+			for(int d = 0; d < 6; d++) {
+				int rx = rayOriginX, ry = rayOriginY, rz = rayOriginZ;
+				int dx = DIRS[d][0], dy = DIRS[d][1], dz = DIRS[d][2];
+				int steps = 0;
+				while(true) {
+					rx += dx; ry += dy; rz += dz;
+					steps++;
+					if(ry <= 1 || ry >= 253) {
+						return buildBreachFromRay(world, rayOriginX, rayOriginY, rayOriginZ, dx, dy, dz, steps, chunkRef, chunkPos, false);
+					}
+					if(isAirtightBarrierCached(world, rx, ry, rz, chunkRef, chunkPos)) {
+						break;
+					}
+					if(rx < boundMinX || rx > boundMaxX
+							|| ry < boundMinY || ry > boundMaxY
+							|| rz < boundMinZ || rz > boundMaxZ
+							|| steps >= MAX_ROOM_SPAN) {
+						return buildBreachFromRay(world, rayOriginX, rayOriginY, rayOriginZ, dx, dy, dz, steps, chunkRef, chunkPos, true);
+					}
+				}
+			}
+
 			for(int i = 0; i < seeds.length; i++) {
 				int sx = seeds[i][0], sy = seeds[i][1], sz = seeds[i][2];
-				int rdx = sx - originX + GRID_HALF;
-				int rdy = sy - originY + GRID_HALF;
-				int rdz = sz - originZ + GRID_HALF;
-				if(rdx < 0 || rdx >= GRID_DIM || rdy < 0 || rdy >= GRID_DIM || rdz < 0 || rdz >= GRID_DIM) continue;
-				int bitIdx = (rdy * GRID_DIM + rdz) * GRID_DIM + rdx;
+				if(sx < boundMinX || sx > boundMaxX || sy < boundMinY || sy > boundMaxY || sz < boundMinZ || sz > boundMaxZ) continue;
+				int rdx = sx - boundMinX;
+				int rdy = sy - boundMinY;
+				int rdz = sz - boundMinZ;
+				int bitIdx = (rdy * gridDimZ + rdz) * gridDimX + rdx;
 				long mask = 1L << (bitIdx & 63);
 				if((vis[bitIdx >>> 6] & mask) != 0L) continue;
 				vis[bitIdx >>> 6] |= mask;
+				parent[tail] = -1;
 				queue[tail++] = (rdx) | (rdy << 7) | (rdz << 14);
 				if(sx < minX) minX = sx;
 				if(sx > maxX) maxX = sx;
@@ -785,55 +1007,66 @@ public final class EuropaCleanRoomManager {
 			}
 
 			while(head < tail) {
+				int curIdx = head;
 				int packed = queue[head++];
 				int cdx = packed & 0x7F;
 				int cdy = (packed >>> 7) & 0x7F;
 				int cdz = (packed >>> 14) & 0x7F;
-				int cx = originX + cdx - GRID_HALF;
-				int cy = originY + cdy - GRID_HALF;
-				int cz = originZ + cdz - GRID_HALF;
+				int cx = boundMinX + cdx;
+				int cy = boundMinY + cdy;
+				int cz = boundMinZ + cdz;
 
 				if(cy <= 1 || cy >= 253) {
-					return new SealResult(false, CleanCellVolume.EMPTY, cx, cy, cz);
+					return buildBreachFromBfs(world, queue, parent, curIdx, cx, cy, cz,
+							boundMinX, boundMinY, boundMinZ, chunkRef, chunkPos, false, false);
 				}
 
 				for(int d = 0; d < 6; d++) {
 					int nx = cx + DIRS[d][0];
 					int ny = cy + DIRS[d][1];
 					int nz = cz + DIRS[d][2];
-					int ndx = cdx + DIRS[d][0];
-					int ndy = cdy + DIRS[d][1];
-					int ndz = cdz + DIRS[d][2];
-
-					// 跨度超出 48×48×48 → 视为未封闭/超限泄漏
-					int nMinX = nx < minX ? nx : minX;
-					int nMaxX = nx > maxX ? nx : maxX;
-					int nMinY = ny < minY ? ny : minY;
-					int nMaxY = ny > maxY ? ny : maxY;
-					int nMinZ = nz < minZ ? nz : minZ;
-					int nMaxZ = nz > maxZ ? nz : maxZ;
-					if((nMaxX - nMinX + 1) > MAX_SPAN
-							|| (nMaxY - nMinY + 1) > MAX_SPAN
-							|| (nMaxZ - nMinZ + 1) > MAX_SPAN
-							|| ndx < 0 || ndx >= GRID_DIM
-							|| ndy < 0 || ndy >= GRID_DIM
-							|| ndz < 0 || ndz >= GRID_DIM) {
-						return new SealResult(false, CleanCellVolume.EMPTY, nx, ny, nz);
+					if(ny <= 1 || ny >= 253) {
+						return buildBreachFromBfs(world, queue, parent, curIdx, nx, ny, nz,
+								boundMinX, boundMinY, boundMinZ, chunkRef, chunkPos, false, false);
 					}
 
-					int bitIdx = (ndy * GRID_DIM + ndz) * GRID_DIM + ndx;
+					// 方案 1：一旦撞到 48 格边界，未见露天则整间屋子直接判定为空间过大（要求隔墙 + 气闸门分舱）
+					if(nx < boundMinX || nx > boundMaxX
+							|| ny < boundMinY || ny > boundMaxY
+							|| nz < boundMinZ || nz > boundMaxZ) {
+						if(isAirtightBarrierCached(world, nx, ny, nz, chunkRef, chunkPos)) continue;
+						return buildBreachFromBfs(world, queue, parent, curIdx, nx, ny, nz,
+								boundMinX, boundMinY, boundMinZ, chunkRef, chunkPos, true, false);
+					}
+
+					int ndx = nx - boundMinX;
+					int ndy = ny - boundMinY;
+					int ndz = nz - boundMinZ;
+					int bitIdx = (ndy * gridDimZ + ndz) * gridDimX + ndx;
 					long mask = 1L << (bitIdx & 63);
 					if((vis[bitIdx >>> 6] & mask) != 0L) continue;
 					if(isAirtightBarrierCached(world, nx, ny, nz, chunkRef, chunkPos)) continue;
 
 					vis[bitIdx >>> 6] |= mask;
 					if(tail >= MAX_SEALED_VOLUME) {
-						return new SealResult(false, CleanCellVolume.EMPTY, nx, ny, nz);
+						return buildBreachFromBfs(world, queue, parent, curIdx, nx, ny, nz,
+								boundMinX, boundMinY, boundMinZ, chunkRef, chunkPos, true, true);
 					}
+					parent[tail] = curIdx;
 					queue[tail++] = (ndx) | (ndy << 7) | (ndz << 14);
-					minX = nMinX; maxX = nMaxX;
-					minY = nMinY; maxY = nMaxY;
-					minZ = nMinZ; maxZ = nMaxZ;
+					if(nx < minX) minX = nx;
+					if(nx > maxX) maxX = nx;
+					if(ny < minY) minY = ny;
+					if(ny > maxY) maxY = ny;
+					if(nz < minZ) minZ = nz;
+					if(nz > maxZ) maxZ = nz;
+					// 任意单轴跨度超过 48 格（48×48×48 上限）：立即中止泛洪并判定是否超限或室外漏气
+					if((maxX - minX + 1) > MAX_ROOM_SPAN
+							|| (maxY - minY + 1) > MAX_ROOM_SPAN
+							|| (maxZ - minZ + 1) > MAX_ROOM_SPAN) {
+						return buildBreachFromBfs(world, queue, parent, tail - 1, nx, ny, nz,
+								boundMinX, boundMinY, boundMinZ, chunkRef, chunkPos, true, false);
+					}
 				}
 			}
 
@@ -841,15 +1074,13 @@ public final class EuropaCleanRoomManager {
 			int boxMinX = minX, boxMaxX = maxX;
 			int boxMinY = minY, boxMaxY = maxY;
 			int boxMinZ = minZ, boxMaxZ = maxZ;
-			if(scrubberFootprint != null) {
-				for(int[] fp : scrubberFootprint) {
-					if(fp[0] < boxMinX) boxMinX = fp[0];
-					if(fp[0] > boxMaxX) boxMaxX = fp[0];
-					if(fp[1] < boxMinZ) boxMinZ = fp[1];
-					if(fp[1] > boxMaxZ) boxMaxZ = fp[1];
-				}
-				if(scrubberBaseY < boxMinY) boxMinY = scrubberBaseY;
-				if(scrubberBaseY + 2 > boxMaxY) boxMaxY = scrubberBaseY + 2;
+			if(includeBody) {
+				if(bodyMinX < boxMinX) boxMinX = bodyMinX;
+				if(bodyMaxX > boxMaxX) boxMaxX = bodyMaxX;
+				if(bodyMinY < boxMinY) boxMinY = bodyMinY;
+				if(bodyMaxY > boxMaxY) boxMaxY = bodyMaxY;
+				if(bodyMinZ < boxMinZ) boxMinZ = bodyMinZ;
+				if(bodyMaxZ > boxMaxZ) boxMaxZ = bodyMaxZ;
 			}
 
 			int sizeX = boxMaxX - boxMinX + 1;
@@ -860,9 +1091,9 @@ public final class EuropaCleanRoomManager {
 
 			for(int i = 0; i < tail; i++) {
 				int p = queue[i];
-				int wx = originX + (p & 0x7F) - GRID_HALF;
-				int wy = originY + ((p >>> 7) & 0x7F) - GRID_HALF;
-				int wz = originZ + ((p >>> 14) & 0x7F) - GRID_HALF;
+				int wx = boundMinX + (p & 0x7F);
+				int wy = boundMinY + ((p >>> 7) & 0x7F);
+				int wz = boundMinZ + ((p >>> 14) & 0x7F);
 				int idx = ((wy - boxMinY) * sizeZ + (wz - boxMinZ)) * sizeX + (wx - boxMinX);
 				long m = 1L << (idx & 63);
 				if((tightBits[idx >>> 6] & m) == 0L) {
@@ -870,15 +1101,16 @@ public final class EuropaCleanRoomManager {
 					totalCount++;
 				}
 			}
-			if(scrubberFootprint != null) {
-				for(int[] fp : scrubberFootprint) {
-					for(int dy = 0; dy <= 2; dy++) {
-						int wx = fp[0], wy = scrubberBaseY + dy, wz = fp[1];
-						int idx = ((wy - boxMinY) * sizeZ + (wz - boxMinZ)) * sizeX + (wx - boxMinX);
-						long m = 1L << (idx & 63);
-						if((tightBits[idx >>> 6] & m) == 0L) {
-							tightBits[idx >>> 6] |= m;
-							totalCount++;
+			if(includeBody) {
+				for(int wx = bodyMinX; wx <= bodyMaxX; wx++) {
+					for(int wy = bodyMinY; wy <= bodyMaxY; wy++) {
+						for(int wz = bodyMinZ; wz <= bodyMaxZ; wz++) {
+							int idx = ((wy - boxMinY) * sizeZ + (wz - boxMinZ)) * sizeX + (wx - boxMinX);
+							long m = 1L << (idx & 63);
+							if((tightBits[idx >>> 6] & m) == 0L) {
+								tightBits[idx >>> 6] |= m;
+								totalCount++;
+							}
 						}
 					}
 				}
@@ -887,15 +1119,217 @@ public final class EuropaCleanRoomManager {
 			CleanCellVolume vol = new CleanCellVolume(boxMinX, boxMinY, boxMinZ, sizeX, sizeY, sizeZ, tightBits, totalCount);
 			return new SealResult(true, vol, anchorX, anchorY, anchorZ);
 		} finally {
-			// 仅清零本次 BFS 触碰的位图槽，耗时与房间格数线性相关（毫秒级以下）
+			// 仅清零本次 BFS 触碰的位图槽，耗时与房间格数线性相关
 			for(int i = 0; i < tail; i++) {
 				int p = queue[i];
 				int rdx = p & 0x7F;
 				int rdy = (p >>> 7) & 0x7F;
 				int rdz = (p >>> 14) & 0x7F;
-				int bitIdx = (rdy * GRID_DIM + rdz) * GRID_DIM + rdx;
+				int bitIdx = (rdy * gridDimZ + rdz) * gridDimX + rdx;
 				vis[bitIdx >>> 6] = 0L;
 			}
 		}
+	}
+
+	/** 从直线射线逃逸路径构造真实缺口或超限结果。 */
+	private static SealResult buildBreachFromRay(World world,
+			int ox, int oy, int oz, int dx, int dy, int dz, int steps,
+			Chunk[] chunkRef, int[] chunkPos, boolean hitBoundary) {
+		int len = steps + 1;
+		int[] px = new int[len];
+		int[] py = new int[len];
+		int[] pz = new int[len];
+		for(int i = 0; i < len; i++) {
+			px[i] = ox + dx * i;
+			py[i] = oy + dy * i;
+			pz[i] = oz + dz * i;
+		}
+		return locateBreachOnPath(world, px, py, pz, len, chunkRef, chunkPos, hitBoundary, false);
+	}
+
+	/** 从 BFS 最短逃逸路径回溯并构造真实缺口或超限结果。 */
+	private static SealResult buildBreachFromBfs(World world,
+			int[] queue, int[] parent, int lastIdx, int escapeX, int escapeY, int escapeZ,
+			int boundMinX, int boundMinY, int boundMinZ,
+			Chunk[] chunkRef, int[] chunkPos, boolean hitBoundary, boolean exceededVolume) {
+		int depth = 1; // 包含最后的 escape 点
+		int walk = lastIdx;
+		while(walk >= 0 && depth < 1024) {
+			depth++;
+			walk = parent[walk];
+		}
+		int[] px = new int[depth];
+		int[] py = new int[depth];
+		int[] pz = new int[depth];
+		px[depth - 1] = escapeX;
+		py[depth - 1] = escapeY;
+		pz[depth - 1] = escapeZ;
+		walk = lastIdx;
+		for(int i = depth - 2; i >= 0 && walk >= 0; i--) {
+			int p = queue[walk];
+			px[i] = boundMinX + (p & 0x7F);
+			py[i] = boundMinY + ((p >>> 7) & 0x7F);
+			pz[i] = boundMinZ + ((p >>> 14) & 0x7F);
+			walk = parent[walk];
+		}
+		return locateBreachOnPath(world, px, py, pz, depth, chunkRef, chunkPos, hitBoundary, exceededVolume);
+	}
+
+	/**
+	 * 沿最短逃逸路径识别真实漏气破口或「超限 48 格/110,592 格需分舱」：
+	 * <ul>
+	 *   <li>若因触及 48 格边界或超过 110,592 格上限而终止，且路径全程未露露天天空，则直接判定 {@link SealResult#FAIL_OVERSIZED}；</li>
+	 *   <li>否则按墙/门/顶破口判定 {@link SealResult#FAIL_LEAK} 并展开相连缺口方块（最多 24 格）供高亮与泄压速率计算。</li>
+	 * </ul>
+	 */
+	private static SealResult locateBreachOnPath(World world,
+			int[] px, int[] py, int[] pz, int len,
+			Chunk[] chunkRef, int[] chunkPos, boolean hitBoundary, boolean exceededVolume) {
+		if(len <= 0) {
+			return new SealResult(false, SealResult.FAIL_LEAK, CleanCellVolume.EMPTY, 0, 64, 0, null);
+		}
+		int lastStrongIdx = -1;
+		int lastWeakIdx = -1;
+		int firstSkyIdx = -1;
+		boolean prevSeesSky = canSeeSkySafe(world, px[0], py[0], pz[0]);
+		boolean anySeesSky = prevSeesSky;
+		int openSkyStreak = 0;
+
+		for(int i = 1; i < len; i++) {
+			int x = px[i], y = py[i], z = pz[i];
+			int sdx = x - px[i - 1];
+			int sdy = y - py[i - 1];
+			int sdz = z - pz[i - 1];
+
+			int frameAdj = 0;
+			int totalAdj = 0;
+			for(int d = 0; d < 6; d++) {
+				int ddx = DIRS[d][0], ddy = DIRS[d][1], ddz = DIRS[d][2];
+				if(isAirtightBarrierCached(world, x + ddx, y + ddy, z + ddz, chunkRef, chunkPos)) {
+					totalAdj++;
+					if(ddx * sdx + ddy * sdy + ddz * sdz == 0) {
+						frameAdj++;
+					}
+				}
+			}
+
+			boolean seesSky = canSeeSkySafe(world, x, y, z);
+			if(seesSky) {
+				anySeesSky = true;
+				if(!prevSeesSky && firstSkyIdx < 0) {
+					firstSkyIdx = i;
+				}
+			}
+			prevSeesSky = seesSky;
+
+			if(frameAdj >= 2) {
+				lastStrongIdx = i;
+			} else if(frameAdj >= 1) {
+				lastWeakIdx = i;
+			}
+
+			if(seesSky && totalAdj == 0) {
+				openSkyStreak++;
+				if(openSkyStreak >= 3) {
+					break;
+				}
+			} else {
+				openSkyStreak = 0;
+			}
+		}
+
+		// 方案 1：撞到 48 格边界或超过 110,592 格上限且未暴露在室外露天 -> 空间过大，提示用隔墙与气闸门分区
+		if((exceededVolume || hitBoundary) && !anySeesSky) {
+			int ex = px[len - 1], ey = py[len - 1], ez = pz[len - 1];
+			return new SealResult(false, SealResult.FAIL_OVERSIZED, CleanCellVolume.EMPTY,
+					ex, ey, ez, new int[] { ex, ey, ez });
+		}
+
+		int breachIdx;
+		boolean expandInPlane = true;
+		if(lastStrongIdx >= 0) {
+			breachIdx = lastStrongIdx;
+		} else if(firstSkyIdx >= 0) {
+			breachIdx = firstSkyIdx;
+		} else if(lastWeakIdx >= 0) {
+			breachIdx = lastWeakIdx;
+		} else if(!canSeeSkySafe(world, px[len - 1], py[len - 1], pz[len - 1])) {
+			int ex = px[len - 1], ey = py[len - 1], ez = pz[len - 1];
+			return new SealResult(false, SealResult.FAIL_OVERSIZED, CleanCellVolume.EMPTY,
+					ex, ey, ez, new int[] { ex, ey, ez });
+		} else {
+			breachIdx = 0;
+			expandInPlane = false;
+		}
+
+		int bx = px[breachIdx];
+		int by = py[breachIdx];
+		int bz = pz[breachIdx];
+		if(!expandInPlane || breachIdx <= 0) {
+			return new SealResult(false, SealResult.FAIL_LEAK, CleanCellVolume.EMPTY, bx, by, bz, new int[] { bx, by, bz });
+		}
+
+		// 在破口所处平面内扩展相连漏气方块（如 1×2 气密门、2×2 电动门、2×3 破窗等），最多高亮 24 格
+		int sdx = bx - px[breachIdx - 1];
+		int sdy = by - py[breachIdx - 1];
+		int sdz = bz - pz[breachIdx - 1];
+		int[][] planeDirs = new int[4][3];
+		int pdCount = 0;
+		for(int d = 0; d < 6; d++) {
+			if(DIRS[d][0] * sdx + DIRS[d][1] * sdy + DIRS[d][2] * sdz == 0) {
+				planeDirs[pdCount++] = DIRS[d];
+			}
+		}
+
+		final int MAX_BREACH_BLOCKS = 24;
+		int[] cxArr = new int[MAX_BREACH_BLOCKS];
+		int[] cyArr = new int[MAX_BREACH_BLOCKS];
+		int[] czArr = new int[MAX_BREACH_BLOCKS];
+		Set<Long> seen = new HashSet<Long>(32);
+		cxArr[0] = bx; cyArr[0] = by; czArr[0] = bz;
+		seen.add(Long.valueOf(packPos(bx, by, bz)));
+		int cHead = 0, cTail = 1;
+
+		while(cHead < cTail && cTail < MAX_BREACH_BLOCKS) {
+			int ux = cxArr[cHead], uy = cyArr[cHead], uz = czArr[cHead];
+			cHead++;
+			for(int p = 0; p < pdCount && cTail < MAX_BREACH_BLOCKS; p++) {
+				int vx = ux + planeDirs[p][0];
+				int vy = uy + planeDirs[p][1];
+				int vz = uz + planeDirs[p][2];
+				if(vy <= 1 || vy >= 253) continue;
+				if(Math.abs(vx - bx) + Math.abs(vy - by) + Math.abs(vz - bz) > 4) continue;
+				long pk = packPos(vx, vy, vz);
+				if(seen.contains(Long.valueOf(pk))) continue;
+				if(isAirtightBarrierCached(world, vx, vy, vz, chunkRef, chunkPos)) continue;
+				// 要求相邻缺口块依然贴合墙体/门框（至少有 1 个气密邻块，或距主缺口 1 格且同侧有气密墙体延展）
+				int pAdj = 0;
+				for(int d = 0; d < 6; d++) {
+					if(isAirtightBarrierCached(world, vx + DIRS[d][0], vy + DIRS[d][1], vz + DIRS[d][2], chunkRef, chunkPos)) {
+						pAdj++;
+					}
+				}
+				if(pAdj < 1) continue;
+				seen.add(Long.valueOf(pk));
+				cxArr[cTail] = vx;
+				cyArr[cTail] = vy;
+				czArr[cTail] = vz;
+				cTail++;
+			}
+		}
+
+		int[] flat = new int[cTail * 3];
+		for(int i = 0; i < cTail; i++) {
+			flat[i * 3]     = cxArr[i];
+			flat[i * 3 + 1] = cyArr[i];
+			flat[i * 3 + 2] = czArr[i];
+		}
+		return new SealResult(false, CleanCellVolume.EMPTY, bx, by, bz, flat);
+	}
+
+	private static boolean canSeeSkySafe(World world, int x, int y, int z) {
+		if(world == null || y <= 1 || y >= 253) return true;
+		if(!world.blockExists(x, y, z)) return false;
+		return world.canBlockSeeTheSky(x, y, z);
 	}
 }

@@ -67,6 +67,10 @@ public class EntityNukeExplosionMK5 extends EntityExplosionChunkloading {
 			radiate(2_500_000F / (this.ticksExisted * 5 + 1), this.length * 2);
 		}
 
+		if(!worldObj.isRemote && this.ticksExisted <= 15) {
+			com.makentmgreatagain.herosword.HeroSwordWorldEvents.onNuclearDetonation(this.worldObj, this.posX, this.posY, this.posZ);
+		}
+
 		ExplosionNukeGeneric.dealDamage(this.worldObj, this.posX, this.posY, this.posZ, this.length * 2);
 
 		if(explosion == null) {

@@ -153,7 +153,8 @@ public class TileEntityIndustrialFermenter extends TileEntityMachineBase
 			this.activeRecipe = recipe;
 		}
 		int appliedEffectTier = (recipe != null && recipe.hasSolid()) ? effectTier : 0;
-		if(recipe != null && canOutput(recipe, appliedEffectTier)) {
+		if(recipe != null && canOutput(recipe, appliedEffectTier)
+				&& com.makentmgreatagain.hook.EuropaMachineEnvHook.canOperatePrecisionOrChem(this)) {
 			// 黑色超速传动：耗时按 2^等级 缩短、耗电按 4^等级 放大（与大型离心机、大型催化化工厂同一套倍率）
 			double speedFactor = (1.0D + SPEED_BONUS[speedTier]) * Math.pow(2.0D, overTier);
 			double powerFactor = (1.0D + SPEED_POWER_PENALTY[speedTier]) * Math.pow(4.0D, overTier);

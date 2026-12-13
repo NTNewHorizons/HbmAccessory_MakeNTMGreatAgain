@@ -34,6 +34,7 @@ import com.hbm.util.Tuple.Pair;
 import com.makentmgreatagain.MakeNTMGreatAgain;
 import com.makentmgreatagain.init.ModFluids;
 
+import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.oredict.OreDictionary;
@@ -61,8 +62,8 @@ public final class EuropaSaveRecipeController {
 	private static final Set<FluidType> ADDED_REFINERY_KEYS = new HashSet<FluidType>();
 	/** 记录挂载的分馏塔配方输入流体，卸载时精准移除。 */
 	private static final Set<FluidType> ADDED_FRACTION_KEYS = new HashSet<FluidType>();
-	/** 记录挂载的搅拌机配方输出流体，卸载时精准移除。 */
-	private static final Set<FluidType> ADDED_MIXER_KEYS = new HashSet<FluidType>();
+	/** 记录挂载的搅拌机配方原始数组（null 表示原本无条目），卸载时精准还原。 */
+	private static final Map<FluidType, MixerRecipes.MixerRecipe[]> MIXER_BACKUP = new HashMap<FluidType, MixerRecipes.MixerRecipe[]>();
 
 	public static final String CHEM_BIORUBBER_VULCANIZE     = "mnga.europa.chem.biorubber_vulcanize";
 	public static final String CHEM_ACID_SILT_WASH          = "mnga.europa.chem.acid_silt_wash";
@@ -80,6 +81,10 @@ public final class EuropaSaveRecipeController {
 	public static final String CHEM_DESH_FLUORO_EXTRACT     = "mnga.europa.chem.desh_fluoro_extract";
 	public static final String CHEM_NAPHTHENE_POLYMER       = "mnga.europa.chem.naphthene_polymer";
 	public static final String CHEM_HEAVY_OIL_EXTRACT       = "mnga.europa.chem.heavy_oil_extract";
+	// 橡胶期批量蒸汽融冰/融雪（基础化工厂 & 搅拌机双机同步，12× 液化机速度）
+	public static final String CHEM_BULK_MELT_ICE           = "mnga.europa.chem.bulk_melt_ice";
+	public static final String CHEM_BULK_MELT_PACKED_ICE    = "mnga.europa.chem.bulk_melt_packed_ice";
+	public static final String CHEM_BULK_MELT_SNOW          = "mnga.europa.chem.bulk_melt_snow";
 
 	private EuropaSaveRecipeController() {}
 
@@ -109,7 +114,7 @@ public final class EuropaSaveRecipeController {
 			ADDED_CHEM_IDS.clear();
 			ADDED_REFINERY_KEYS.clear();
 			ADDED_FRACTION_KEYS.clear();
-			ADDED_MIXER_KEYS.clear();
+			MIXER_BACKUP.clear();
 			return;
 		}
 		if("ShredderRecipes".equals(recipeClassName)) {
@@ -129,7 +134,7 @@ public final class EuropaSaveRecipeController {
 			installFractionRecipes();
 			installed = true;
 		} else if("MixerRecipes".equals(recipeClassName)) {
-			ADDED_MIXER_KEYS.clear();
+			MIXER_BACKUP.clear();
 			installMixerRecipes();
 			installed = true;
 		}
@@ -419,6 +424,28 @@ public final class EuropaSaveRecipeController {
 							new FluidStack(naphthene, 300),
 							new FluidStack(lightHc, 200)));
 		}
+
+		// ---- 3h. 橡胶期批量蒸汽热熔融冰/融雪（40 ticks = 2s，4000 mB/s，较液化机提速 12 倍）----
+		registerChem(inst, CHEM_BULK_MELT_ICE, new GenericRecipe(CHEM_BULK_MELT_ICE)
+				.setupNamed(40, 200)
+				.setIcon(ItemFluidIcon.make(Fluids.WATER, 8_000))
+				.inputItems(new ComparableStack(Blocks.ice, 8))
+				.inputFluids(new FluidStack(Fluids.STEAM, 200))
+				.outputFluids(new FluidStack(Fluids.WATER, 8_000)));
+
+		registerChem(inst, CHEM_BULK_MELT_PACKED_ICE, new GenericRecipe(CHEM_BULK_MELT_PACKED_ICE)
+				.setupNamed(40, 200)
+				.setIcon(ItemFluidIcon.make(Fluids.WATER, 8_000))
+				.inputItems(new ComparableStack(Blocks.packed_ice, 8))
+				.inputFluids(new FluidStack(Fluids.STEAM, 200))
+				.outputFluids(new FluidStack(Fluids.WATER, 8_000)));
+
+		registerChem(inst, CHEM_BULK_MELT_SNOW, new GenericRecipe(CHEM_BULK_MELT_SNOW)
+				.setupNamed(40, 200)
+				.setIcon(ItemFluidIcon.make(Fluids.WATER, 4_000))
+				.inputItems(new ComparableStack(Blocks.snow, 8))
+				.inputFluids(new FluidStack(Fluids.STEAM, 200))
+				.outputFluids(new FluidStack(Fluids.WATER, 4_000)));
 	}
 
 	// =========================================================================
@@ -518,37 +545,69 @@ public final class EuropaSaveRecipeController {
 	}
 
 	private static void installMixerRecipes() {
+		// 6a. 前期低温氟化缩合制氟质原油
 		FluidType fluoroCrude = (ModFluids.FLUORO_CRUDE != null) ? ModFluids.FLUORO_CRUDE.type : null;
 		FluidType acidSea = (ModFluids.ACID_NUCLEAR_SEAWATER != null) ? ModFluids.ACID_NUCLEAR_SEAWATER.type : null;
 		FluidType hso3f = (ModFluids.FLUOROSULFURIC_ACID != null) ? ModFluids.FLUOROSULFURIC_ACID.type : null;
-		if(fluoroCrude == null || com.makentmgreatagain.init.ModBlocks.acid_silt == null) return;
-		if(MixerRecipes.recipes.containsKey(fluoroCrude)) return;
+		if(fluoroCrude != null && com.makentmgreatagain.init.ModBlocks.acid_silt != null) {
+			List<MixerRecipes.MixerRecipe> list = new ArrayList<MixerRecipes.MixerRecipe>();
+			if(acidSea != null) {
+				list.add(new EuropaMixerRecipe(500, 80,
+						new FluidStack(Fluids.WOODOIL, 500),
+						new FluidStack(acidSea, 500),
+						new ComparableStack(com.makentmgreatagain.init.ModBlocks.acid_silt, 1)));
+			}
+			if(hso3f != null) {
+				list.add(new EuropaMixerRecipe(700, 80,
+						new FluidStack(Fluids.WOODOIL, 500),
+						new FluidStack(hso3f, 300),
+						new ComparableStack(com.makentmgreatagain.init.ModBlocks.acid_silt, 1)));
+			}
+			if(!list.isEmpty()) {
+				appendMixerRecipes(fluoroCrude, list);
+			}
+		}
 
-		List<MixerRecipes.MixerRecipe> list = new ArrayList<MixerRecipes.MixerRecipe>();
-		if(acidSea != null) {
-			list.add(new EuropaMixerRecipe(500, 80,
-					new FluidStack(Fluids.WOODOIL, 500),
-					new FluidStack(acidSea, 500),
-					new ComparableStack(com.makentmgreatagain.init.ModBlocks.acid_silt, 1)));
+		// 6b. 橡胶期批量蒸汽热熔融冰/融雪（搅拌机 2 秒出 8 桶 / 4 桶水，无需 Desh）
+		List<MixerRecipes.MixerRecipe> waterList = new ArrayList<MixerRecipes.MixerRecipe>(3);
+		waterList.add(new EuropaMixerRecipe(8_000, 40,
+				new FluidStack(Fluids.STEAM, 200), null,
+				new ComparableStack(Blocks.ice, 8)));
+		waterList.add(new EuropaMixerRecipe(8_000, 40,
+				new FluidStack(Fluids.STEAM, 200), null,
+				new ComparableStack(Blocks.packed_ice, 8)));
+		waterList.add(new EuropaMixerRecipe(4_000, 40,
+				new FluidStack(Fluids.STEAM, 200), null,
+				new ComparableStack(Blocks.snow, 8)));
+		appendMixerRecipes(Fluids.WATER, waterList);
+	}
+
+	private static void appendMixerRecipes(FluidType output, List<MixerRecipes.MixerRecipe> toAdd) {
+		if(output == null || toAdd == null || toAdd.isEmpty()) return;
+		if(MIXER_BACKUP.containsKey(output)) return;
+		MixerRecipes.MixerRecipe[] existing = MixerRecipes.recipes.get(output);
+		MIXER_BACKUP.put(output, existing);
+		int baseLen = (existing != null) ? existing.length : 0;
+		MixerRecipes.MixerRecipe[] merged = new MixerRecipes.MixerRecipe[baseLen + toAdd.size()];
+		if(baseLen > 0) {
+			System.arraycopy(existing, 0, merged, 0, baseLen);
 		}
-		if(hso3f != null) {
-			list.add(new EuropaMixerRecipe(700, 80,
-					new FluidStack(Fluids.WOODOIL, 500),
-					new FluidStack(hso3f, 300),
-					new ComparableStack(com.makentmgreatagain.init.ModBlocks.acid_silt, 1)));
+		for(int i = 0; i < toAdd.size(); i++) {
+			merged[baseLen + i] = toAdd.get(i);
 		}
-		if(!list.isEmpty()) {
-			MixerRecipes.recipes.put(fluoroCrude, list.toArray(new MixerRecipes.MixerRecipe[list.size()]));
-			ADDED_MIXER_KEYS.add(fluoroCrude);
-		}
+		MixerRecipes.recipes.put(output, merged);
 	}
 
 	private static void uninstallMixerRecipes() {
-		if(ADDED_MIXER_KEYS.isEmpty()) return;
-		for(FluidType key : ADDED_MIXER_KEYS) {
-			MixerRecipes.recipes.remove(key);
+		if(MIXER_BACKUP.isEmpty()) return;
+		for(Map.Entry<FluidType, MixerRecipes.MixerRecipe[]> e : MIXER_BACKUP.entrySet()) {
+			if(e.getValue() == null) {
+				MixerRecipes.recipes.remove(e.getKey());
+			} else {
+				MixerRecipes.recipes.put(e.getKey(), e.getValue());
+			}
 		}
-		ADDED_MIXER_KEYS.clear();
+		MIXER_BACKUP.clear();
 	}
 
 	private static void registerChem(ChemicalPlantRecipes inst, String id, GenericRecipe rec) {

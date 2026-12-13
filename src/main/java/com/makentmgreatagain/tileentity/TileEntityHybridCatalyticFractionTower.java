@@ -166,7 +166,8 @@ public class TileEntityHybridCatalyticFractionTower extends TileEntityMachineBas
 
 		refreshOutputSlots();
 
-		if(worldObj.getTotalWorldTime() % 10 == 0) craft();
+		if(worldObj.getTotalWorldTime() % 10 == 0
+				&& com.makentmgreatagain.hook.EuropaMachineEnvHook.canOperatePrecisionOrChem(this)) craft();
 
 		this.catalystType = resolveCatalystType();
 

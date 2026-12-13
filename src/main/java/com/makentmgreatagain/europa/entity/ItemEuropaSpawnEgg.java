@@ -41,7 +41,9 @@ public class ItemEuropaSpawnEgg extends Item {
 	public static final int META_SEABED_CENTIPEDE = 6;
 	public static final int META_BONE_SPIDER      = 7;
 	public static final int META_FLUORITE_GOLEM   = 8;
-	public static final int COUNT = 9;
+	public static final int META_SILICA_WHEEL     = 9;
+	public static final int META_ACID_PITCHER     = 10;
+	public static final int COUNT = 11;
 
 	private static final String[] ENTITY_LANG_KEYS = new String[] {
 		"entity.makentmgreatagain.mnga_fluorofin.name",
@@ -52,7 +54,9 @@ public class ItemEuropaSpawnEgg extends Item {
 		"entity.makentmgreatagain.mnga_corro_shrike.name",
 		"entity.makentmgreatagain.mnga_seabed_centipede.name",
 		"entity.makentmgreatagain.mnga_bone_spider.name",
-		"entity.makentmgreatagain.mnga_fluorite_golem.name"
+		"entity.makentmgreatagain.mnga_fluorite_golem.name",
+		"entity.makentmgreatagain.mnga_silica_wheel.name",
+		"entity.makentmgreatagain.mnga_acid_pitcher.name"
 	};
 
 	private static final int[] BASE_COLORS = new int[] {
@@ -64,7 +68,9 @@ public class ItemEuropaSpawnEgg extends Item {
 		0x25262E, // 蚀甲酸鸦：焦黑掠食鸦羽
 		0x34382E, // 渊底酸蜈：暗橄榄几丁质背甲
 		0x2E342A, // 骨棘酸蛛：暗灰绿几丁质重甲
-		0x9FA69B  // 氟晶石魔：灰白欧罗巴石灰钙岩
+		0x9FA69B, // 氟晶石魔：灰白欧罗巴石灰钙岩
+		0x363C44, // 硅晶吞蚀球：暗石墨多晶硅岩壳
+		0x462648  // 蚀雾捕酸笼：暗锈紫肉质捕虫囊
 	};
 
 	private static final int[] SPOT_COLORS = new int[] {
@@ -76,7 +82,9 @@ public class ItemEuropaSpawnEgg extends Item {
 		0xC83E2B, // 蚀甲酸鸦：赤红警示眼与羽纹
 		0x968C64, // 渊底酸蜈：骨脊背棱与酸腺斑点
 		0xE2DCBE, // 骨棘酸蛛：惨白磷化背棘
-		0x3EE6B5  // 氟晶石魔：青绿荧光萤石晶核
+		0x3EE6B5, // 氟晶石魔：青绿荧光萤石晶核
+		0xA8C6C8, // 硅晶吞蚀球：霜白烟石英晶簇与内核
+		0x9CC23E  // 蚀雾捕酸笼：囊内暗绿强酸液
 	};
 
 	@SideOnly(Side.CLIENT)
@@ -199,6 +207,8 @@ public class ItemEuropaSpawnEgg extends Item {
 			case META_SEABED_CENTIPEDE: mob = new EntitySeabedCentipede(world); break;
 			case META_BONE_SPIDER:      mob = new EntityBoneSpider(world); break;
 			case META_FLUORITE_GOLEM:   mob = new EntityFluoriteGolem(world); break;
+			case META_SILICA_WHEEL:     mob = new EntitySilicaWheel(world); break;
+			case META_ACID_PITCHER:     mob = new EntityAcidPitcher(world); break;
 			default: return null;
 		}
 		float yaw = MathHelper.wrapAngleTo180_float(world.rand.nextFloat() * 360.0F);

@@ -128,7 +128,16 @@ public class EuropaGullRecallData extends WorldSavedData {
 			if(!EntityAcidPetrel.canGullReachOrPerchOwner(world, owner)) continue;
 
 			double[] spawnPos = EntityAcidPetrel.findSafeArrivalSpotNear(world, owner);
-			if(spawnPos == null) continue;
+			if(spawnPos == null) {
+				int ox = MathHelper.floor_double(owner.posX);
+				int oy = MathHelper.floor_double(owner.posY);
+				int oz = MathHelper.floor_double(owner.posZ);
+				if(EntityAcidPetrel.isPassableAirSpace(world, ox, oy + 1, oz)) {
+					spawnPos = new double[] { owner.posX, owner.posY + 1.35D, owner.posZ };
+				} else {
+					continue;
+				}
+			}
 
 			EntityAcidPetrel gull = new EntityAcidPetrel(world);
 			gull.readFromNBT(sg.entityNbt);
@@ -136,6 +145,7 @@ public class EuropaGullRecallData extends WorldSavedData {
 			gull.setLocationAndAngles(spawnPos[0], spawnPos[1], spawnPos[2], owner.rotationYaw, 0.0F);
 			gull.onRecalledNearOwner(owner);
 			world.spawnEntityInWorld(gull);
+			gull.schedulePostTeleportResync();
 
 			it.remove();
 			changed = true;
@@ -159,7 +169,16 @@ public class EuropaGullRecallData extends WorldSavedData {
 			StoredGull sg = it.next();
 			if(!ownerUid.equals(sg.ownerUUID)) continue;
 			double[] spawnPos = EntityAcidPetrel.findSafeArrivalSpotNear(world, owner);
-			if(spawnPos == null) break;
+			if(spawnPos == null) {
+				int ox = MathHelper.floor_double(owner.posX);
+				int oy = MathHelper.floor_double(owner.posY);
+				int oz = MathHelper.floor_double(owner.posZ);
+				if(EntityAcidPetrel.isPassableAirSpace(world, ox, oy + 1, oz)) {
+					spawnPos = new double[] { owner.posX, owner.posY + 1.35D, owner.posZ };
+				} else {
+					break;
+				}
+			}
 
 			EntityAcidPetrel gull = new EntityAcidPetrel(world);
 			gull.readFromNBT(sg.entityNbt);
@@ -167,6 +186,7 @@ public class EuropaGullRecallData extends WorldSavedData {
 			gull.setLocationAndAngles(spawnPos[0], spawnPos[1], spawnPos[2], owner.rotationYaw, 0.0F);
 			gull.onRecalledNearOwner(owner);
 			world.spawnEntityInWorld(gull);
+			gull.schedulePostTeleportResync();
 			if(toShoulder) {
 				gull.callToShoulderByWhistle(owner);
 			}

@@ -215,6 +215,15 @@ public class TileEntityIndustrialCultivationStation extends TileEntityMachineBas
 	public static boolean isValidCrop(ItemStack stack) {
 		if(stack == null || stack.getItem() == null) return false;
 		if(isSapling(stack)) return false;
+		// 欧罗巴原生植物（钙化骨苇 / 硅刺黑蕨 / 捕酸孢芽）严禁放入工业种植站
+		if(stack.getItem() == com.makentmgreatagain.init.ModItems.calcified_bone_reed
+				|| stack.getItem() == com.makentmgreatagain.init.ModItems.pitcher_spore) return false;
+		Block europaBlk = Block.getBlockFromItem(stack.getItem());
+		if(europaBlk != null && (europaBlk == com.makentmgreatagain.init.ModBlocks.calcified_bone_reed
+				|| europaBlk == com.makentmgreatagain.init.ModBlocks.silica_thorn_fern
+				|| europaBlk == com.makentmgreatagain.init.ModBlocks.pitcher_spore_block)) {
+			return false;
+		}
 		// 芥子柳已移出本机的适配件：这里必须显式拒绝，否则它会从下面 IPlantable 的
 		// 通用分支（PlantType.Crop）重新混进来
 		if(isHbmMustardWillow(stack)) return false;

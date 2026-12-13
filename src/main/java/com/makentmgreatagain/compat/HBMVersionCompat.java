@@ -81,6 +81,9 @@ public final class HBMVersionCompat {
 	 *  逐个调实例方法 onFluidRelease（两版签名一致）。 */
 	public static void onFluidRelease(World world, int x, int y, int z, FluidType type, FluidTank tank, FluidReleaseType release, int mB) {
 		if(type == null) return;
+		if(com.makentmgreatagain.hook.EuropaFluidReleaseHook.interceptFluidRelease(world, x, y, z, type, tank, release, mB)) {
+			return;
+		}
 		for(Object traitObj : type.traits.values()) {
 			if(traitObj instanceof FluidTrait) {
 				((FluidTrait) traitObj).onFluidRelease(world, x, y, z, tank, mB, release);

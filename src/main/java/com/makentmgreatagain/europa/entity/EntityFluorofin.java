@@ -105,10 +105,12 @@ public class EntityFluorofin extends EntityEuropaFish {
 	/** 受惊时带动周围 8 格内的同群氟膜灯鳉一起惊散。 */
 	@SuppressWarnings("unchecked")
 	private void triggerSchoolFlee(double dangerX, double dangerY, double dangerZ, int ticks) {
+		boolean alreadyFleeing = this.fleeTimer >= ticks - 10;
 		this.fleeTimer = Math.max(this.fleeTimer, ticks);
 		this.fleeOriginX = dangerX;
 		this.fleeOriginY = dangerY;
 		this.fleeOriginZ = dangerZ;
+		if(alreadyFleeing) return;
 
 		List<EntityFluorofin> school = this.worldObj.getEntitiesWithinAABB(
 				EntityFluorofin.class, this.boundingBox.expand(8.0D, 4.0D, 8.0D));

@@ -331,10 +331,16 @@ public class ModItems {
 	public static Item europa_plss;
 	/** 耐酸防腐覆层插件（胸甲覆甲槽改装件：穿戴全套护甲并安装本插件方可下潜酸海，单枚支持累计浸泡 1 小时） */
 	public static Item acid_proof_coating;
+	/** 耐酸脚蹼插件（靴子槽改装件：抵消酸海 50% 粘稠减速恢复原版水速，水中按 Shift 顺畅下潜） */
+	public static Item acid_flippers;
+	/** 工业矿灯插件（头盔附加槽改装件：纯客户端动态局部光，不与防毒面具冲突、零服务端开销） */
+	public static Item miner_headlamp;
 	/** 耐酸钛铅气垫船（免疫酸腐核海水，可在海面高速跨海巡航并低速登岸滑行） */
 	public static Item acid_hoverboat;
 	/** 气象探测预警仪（HBM 勘探仪风格，右键检测气压与强风酸雾暴预计来袭时间，误差 <= 25%） */
 	public static Item storm_barometer;
+	/** 随身大气检测仪（盖革计数器风格：随身实时显示大气压与当前空气中所有流体组分，右键输出详细报告） */
+	public static Item atmosphere_detector;
 	/** 欧罗巴原生鱼类刷怪蛋（放入原版杂项创造标签栏） */
 	public static Item europa_spawn_egg;
 	/** 欧罗巴原生生物掉落物与生态饲料（14 项） */
@@ -353,6 +359,20 @@ public class ModItems {
 	public static Item centipede_venom_gland;
 	public static Item phosphor_bone_cluster;
 	public static Item fluor_calcium_crust;
+	public static Item silica_carapace_plate;
+	public static Item calcified_bone_reed;
+	public static Item pitcher_acid_gland;
+	public static Item pitcher_spore;
+	// 欧罗巴电叉电鱼整鱼 & 四鱼四机奇特料理成品
+	public static Item europa_whole_fluorofin;
+	public static Item europa_whole_sulfur_ray;
+	public static Item europa_whole_nitrosyl_eel;
+	public static Item europa_whole_vent_chimera;
+	public static Item deacid_fluorofin_fillet;
+	public static Item pressed_sulfur_ray_jerky;
+	public static Item detoxed_eel_cutlet;
+	public static Item seared_abyssal_eel;
+	public static Item arc_seared_ironfish;
 	public static Item gull_premium_feed;
 	public static Item gull_whistle;
 	/** 欧罗巴失联：氧气转轮（基础 HBM 兼容版；航天版已内置 hbm:item.oxy_pinwheel 时自动隐藏不重复）。 */
@@ -1534,15 +1554,25 @@ public class ModItems {
         europa_plss = new com.makentmgreatagain.europa.ItemEuropaPLSS();
         GameRegistry.registerItem(europa_plss, "europa_plss");
 
-        // 欧罗巴失联：耐酸防腐覆层插件（胸甲覆甲槽，累计抗酸浸泡 1 小时）
+        // 欧罗巴失联：耐酸防腐覆层插件（胸甲覆甲槽，累计抗酸浸泡 15 分钟）
         acid_proof_coating = new com.makentmgreatagain.europa.ItemAcidProofMod();
         GameRegistry.registerItem(acid_proof_coating, "acid_proof_coating");
+
+        // 欧罗巴失联：耐酸脚蹼（靴子槽）与工业矿灯（头盔附加槽）
+        acid_flippers = new com.makentmgreatagain.europa.ItemAcidFlippersMod();
+        GameRegistry.registerItem(acid_flippers, "acid_flippers");
+
+        miner_headlamp = new com.makentmgreatagain.europa.ItemMinerHeadlampMod();
+        GameRegistry.registerItem(miner_headlamp, "miner_headlamp");
 
         acid_hoverboat = new com.makentmgreatagain.europa.ItemAcidHoverboat();
         GameRegistry.registerItem(acid_hoverboat, "acid_hoverboat");
 
         storm_barometer = new com.makentmgreatagain.europa.ItemStormBarometer();
         GameRegistry.registerItem(storm_barometer, "storm_barometer");
+
+        atmosphere_detector = new com.makentmgreatagain.europa.ItemAtmosphereDetector();
+        GameRegistry.registerItem(atmosphere_detector, "atmosphere_detector");
 
         europa_spawn_egg = new com.makentmgreatagain.europa.entity.ItemEuropaSpawnEgg();
         GameRegistry.registerItem(europa_spawn_egg, "europa_spawn_egg");
@@ -1574,6 +1604,69 @@ public class ModItems {
         centipede_venom_gland = makeSimpleResource("centipede_venom_gland");
         phosphor_bone_cluster = makeSimpleResource("phosphor_bone_cluster");
         fluor_calcium_crust = makeSimpleResource("fluor_calcium_crust");
+        silica_carapace_plate = makeSimpleResource("silica_carapace_plate");
+        calcified_bone_reed = new com.makentmgreatagain.europa.ItemCalcifiedBoneReed();
+        GameRegistry.registerItem(calcified_bone_reed, "calcified_bone_reed");
+        pitcher_acid_gland = makeSimpleResource("pitcher_acid_gland");
+        pitcher_spore = new com.makentmgreatagain.europa.ItemPitcherSpore();
+        GameRegistry.registerItem(pitcher_spore, "pitcher_spore");
+
+        // 电叉电出的 4 种整条欧罗巴鱼（不可直接安稳生吃，需走四鱼四机 / 清水冒泡 / 木酒桶）
+        europa_whole_fluorofin = new com.makentmgreatagain.europa.ItemEuropaWholeFish(
+                "europa_whole_fluorofin",
+                com.makentmgreatagain.europa.ItemEuropaWholeFish.KIND_FLUOROFIN);
+        GameRegistry.registerItem(europa_whole_fluorofin, "europa_whole_fluorofin");
+
+        europa_whole_sulfur_ray = new com.makentmgreatagain.europa.ItemEuropaWholeFish(
+                "europa_whole_sulfur_ray",
+                com.makentmgreatagain.europa.ItemEuropaWholeFish.KIND_SULFUR_RAY);
+        GameRegistry.registerItem(europa_whole_sulfur_ray, "europa_whole_sulfur_ray");
+
+        europa_whole_nitrosyl_eel = new com.makentmgreatagain.europa.ItemEuropaWholeFish(
+                "europa_whole_nitrosyl_eel",
+                com.makentmgreatagain.europa.ItemEuropaWholeFish.KIND_NITROSYL_EEL);
+        GameRegistry.registerItem(europa_whole_nitrosyl_eel, "europa_whole_nitrosyl_eel");
+
+        europa_whole_vent_chimera = new com.makentmgreatagain.europa.ItemEuropaWholeFish(
+                "europa_whole_vent_chimera",
+                com.makentmgreatagain.europa.ItemEuropaWholeFish.KIND_VENT_CHIMERA);
+        GameRegistry.registerItem(europa_whole_vent_chimera, "europa_whole_vent_chimera");
+
+        // 四鱼四机料理成品 & 半成品
+        deacid_fluorofin_fillet = new com.makentmgreatagain.europa.ItemEuropaFishDish(
+                "deacid_fluorofin_fillet", 7, 0.80F,
+                net.minecraft.potion.Potion.waterBreathing.id, 1800, 0,
+                0, 0, 0,
+                "mnga.europa_dish.fluorofin.desc");
+        GameRegistry.registerItem(deacid_fluorofin_fillet, "deacid_fluorofin_fillet");
+
+        pressed_sulfur_ray_jerky = new com.makentmgreatagain.europa.ItemEuropaFishDish(
+                "pressed_sulfur_ray_jerky", 8, 0.85F,
+                net.minecraft.potion.Potion.resistance.id, 1200, 0,
+                0, 0, 0,
+                "mnga.europa_dish.sulfur_ray.desc");
+        GameRegistry.registerItem(pressed_sulfur_ray_jerky, "pressed_sulfur_ray_jerky");
+
+        detoxed_eel_cutlet = new com.makentmgreatagain.europa.ItemEuropaFishDish(
+                "detoxed_eel_cutlet", 2, 0.25F,
+                0, 0, 0,
+                0, 0, 0,
+                null);
+        GameRegistry.registerItem(detoxed_eel_cutlet, "detoxed_eel_cutlet");
+
+        seared_abyssal_eel = new com.makentmgreatagain.europa.ItemEuropaFishDish(
+                "seared_abyssal_eel", 9, 0.90F,
+                net.minecraft.potion.Potion.nightVision.id, 2400, 0,
+                net.minecraft.potion.Potion.digSpeed.id, 2400, 1,
+                "mnga.europa_dish.eel_seared.desc");
+        GameRegistry.registerItem(seared_abyssal_eel, "seared_abyssal_eel");
+
+        arc_seared_ironfish = new com.makentmgreatagain.europa.ItemEuropaFishDish(
+                "arc_seared_ironfish", 10, 0.95F,
+                net.minecraft.potion.Potion.fireResistance.id, 3600, 0,
+                net.minecraft.potion.Potion.field_76444_x.id, 1200, 1,
+                "mnga.europa_dish.ironfish.desc");
+        GameRegistry.registerItem(arc_seared_ironfish, "arc_seared_ironfish");
 
         gull_premium_feed = new Item()
                 .setUnlocalizedName("gull_premium_feed")
@@ -1587,6 +1680,9 @@ public class ModItems {
                 .setTextureName("makentmgreatagain:gull_whistle")
                 .setCreativeTab(ModCreativeTabs.TAB_GEAR);
         GameRegistry.registerItem(gull_whistle, "gull_whistle");
+
+        // 英雄剑 16 阶成长武器 + 7 款多段锻造半成品剑坯
+        com.makentmgreatagain.herosword.HeroSwordItems.init();
 
         net.minecraftforge.oredict.OreDictionary.registerOre("feather", acid_feather);
         net.minecraftforge.oredict.OreDictionary.registerOre("feather", acid_black_feather);

@@ -294,6 +294,115 @@ public class ModRecipes {
 				GameRegistry.addRecipe(new com.makentmgreatagain.europa.RecipeRepairAcidCoating());
 			}
 		}
+		// 欧罗巴失联：酸海冷光棒（前期 12 根量产，陆地/无氧地下/酸海海底通用防冲毁）
+		if(ModBlocks.acid_glowstick != null) {
+			GameRegistry.addRecipe(new ShapedOreRecipe(
+					new ItemStack(ModBlocks.acid_glowstick, 12),
+					"S",
+					"G",
+					"I",
+					'S', "dustSulfur",
+					'G', "blockGlass",
+					'I', "ingotIron"));
+			GameRegistry.addRecipe(new ShapedOreRecipe(
+					new ItemStack(ModBlocks.acid_glowstick, 12),
+					"S",
+					"G",
+					"I",
+					'S', "dustSulfur",
+					'G', "paneGlass",
+					'I', "ingotIron"));
+			GameRegistry.addRecipe(new ShapedOreRecipe(
+					new ItemStack(ModBlocks.acid_glowstick, 12),
+					"S",
+					"G",
+					"W",
+					'S', "dustSulfur",
+					'G', "blockGlass",
+					'W', "stickWood"));
+			GameRegistry.addRecipe(new ShapedOreRecipe(
+					new ItemStack(ModBlocks.acid_glowstick, 12),
+					"S",
+					"G",
+					"W",
+					'S', "dustSulfur",
+					'G', "paneGlass",
+					'W', "stickWood"));
+		}
+		// 欧罗巴失联：耐酸脚蹼（靴子护甲插件：橡胶或富硫软皮 + 铁板/钢板）
+		if(ModItems.acid_flippers != null) {
+			GameRegistry.addRecipe(new ShapedOreRecipe(
+					new ItemStack(ModItems.acid_flippers, 1),
+					"P P",
+					"R R",
+					"R R",
+					'P', "plateIron",
+					'R', "ingotRubber"));
+			GameRegistry.addRecipe(new ShapedOreRecipe(
+					new ItemStack(ModItems.acid_flippers, 1),
+					"P P",
+					"R R",
+					"R R",
+					'P', "plateSteel",
+					'R', "ingotRubber"));
+			if(ModItems.sulfur_ray_hide != null) {
+				GameRegistry.addRecipe(new ShapedOreRecipe(
+						new ItemStack(ModItems.acid_flippers, 1),
+						"P P",
+						"H H",
+						"H H",
+						'P', "plateIron",
+						'H', ModItems.sulfur_ray_hide));
+				GameRegistry.addRecipe(new ShapedOreRecipe(
+						new ItemStack(ModItems.acid_flippers, 1),
+						"P P",
+						"H H",
+						"H H",
+						'P', "plateSteel",
+						'H', ModItems.sulfur_ray_hide));
+			}
+		}
+		// 欧罗巴失联：工业矿灯（头盔特殊附件槽：铝/钢板 + 玻璃 + 铜线 + 红石或冷光棒）
+		if(ModItems.miner_headlamp != null) {
+			GameRegistry.addRecipe(new ShapedOreRecipe(
+					new ItemStack(ModItems.miner_headlamp, 1),
+					"PPP",
+					"WGW",
+					" R ",
+					'P', "plateAluminum",
+					'W', "wireFineCopper",
+					'G', "paneGlass",
+					'R', "dustRedstone"));
+			GameRegistry.addRecipe(new ShapedOreRecipe(
+					new ItemStack(ModItems.miner_headlamp, 1),
+					"PPP",
+					"WGW",
+					" R ",
+					'P', "plateSteel",
+					'W', "wireFineCopper",
+					'G', "paneGlass",
+					'R', "dustRedstone"));
+			if(ModBlocks.acid_glowstick != null) {
+				GameRegistry.addRecipe(new ShapedOreRecipe(
+						new ItemStack(ModItems.miner_headlamp, 1),
+						"PPP",
+						"WGW",
+						" L ",
+						'P', "plateAluminum",
+						'W', "wireFineCopper",
+						'G', "paneGlass",
+						'L', ModBlocks.acid_glowstick));
+				GameRegistry.addRecipe(new ShapedOreRecipe(
+						new ItemStack(ModItems.miner_headlamp, 1),
+						"PPP",
+						"WGW",
+						" L ",
+						'P', "plateSteel",
+						'W', "wireFineCopper",
+						'G', "paneGlass",
+						'L', ModBlocks.acid_glowstick));
+			}
+		}
 		// 欧罗巴失联：酸海鱼肉烧炼、耐酸羽毛兼容转换、高级海鸥粮食（硫磺 + 硝石 + 碗）
 		if(ModItems.acid_fish_raw != null && ModItems.acid_fish_cooked != null) {
 			GameRegistry.addSmelting(ModItems.acid_fish_raw, new ItemStack(ModItems.acid_fish_cooked, 1), 0.35F);
@@ -309,6 +418,12 @@ public class ModRecipes {
 		}
 		if(ModItems.fluor_calcium_crust != null && com.hbm.items.ModItems.fluorite != null) {
 			GameRegistry.addShapelessRecipe(new ItemStack(com.hbm.items.ModItems.fluorite, 3), ModItems.fluor_calcium_crust);
+		}
+		if(ModItems.silica_carapace_plate != null && com.hbm.items.ModItems.ingot_silicon != null) {
+			GameRegistry.addSmelting(ModItems.silica_carapace_plate, new ItemStack(com.hbm.items.ModItems.ingot_silicon, 2), 0.7F);
+		}
+		if(ModItems.detoxed_eel_cutlet != null && ModItems.seared_abyssal_eel != null) {
+			GameRegistry.addSmelting(ModItems.detoxed_eel_cutlet, new ItemStack(ModItems.seared_abyssal_eel, 1), 0.55F);
 		}
 		if(ModItems.gull_premium_feed != null) {
 			GameRegistry.addRecipe(new ShapelessOreRecipe(
@@ -358,6 +473,19 @@ public class ModRecipes {
 					'W', "wireFineCopper",
 					'S', "plateSteel",
 					'G', "paneGlass",
+					'C', new ItemStack(com.hbm.items.ModItems.circuit, 1, EnumCircuitType.BASIC.ordinal())));
+		}
+		// 欧罗巴失联：随身大气检测仪（盖革计数器风格手持气体/气压检测仪）
+		if(ModItems.atmosphere_detector != null && com.hbm.items.ModItems.circuit != null) {
+			GameRegistry.addRecipe(new ShapedOreRecipe(
+					new ItemStack(ModItems.atmosphere_detector, 1),
+					" W ",
+					"SGS",
+					"RCR",
+					'W', "wireFineCopper",
+					'S', "plateSteel",
+					'G', "paneGlass",
+					'R', "dustRedstone",
 					'C', new ItemStack(com.hbm.items.ModItems.circuit, 1, EnumCircuitType.BASIC.ordinal())));
 		}
 		// 欧罗巴失联：Eeloo 岩石衍生建筑方块全套配方与烧炼
@@ -1428,6 +1556,30 @@ public class ModRecipes {
 			new ArcFurnaceRecipes.ArcFurnaceRecipe().solid(new ItemStack(ModItems.powder_cobalt_tungsten_ingot)));
 
 		MakeNTMGreatAgain.LOG.info("Added arc furnace recipe: tungsten carbide powder -> tungsten carbide ingot");
+	}
+
+	/** 高纯硅晶甲片 → 4× 硅晶锭（电弧炉精炼） */
+	public static void addSilicaCarapaceArcRecipe() {
+		if(ModItems.silica_carapace_plate == null || com.hbm.items.ModItems.ingot_silicon == null) return;
+		ArcFurnaceRecipes.register(
+			new ComparableStack(ModItems.silica_carapace_plate),
+			new ArcFurnaceRecipes.ArcFurnaceRecipe().solid(new ItemStack(com.hbm.items.ModItems.ingot_silicon, 4)));
+	}
+
+	/** 熔鳞铁鱼 → 2× 电弧脆壳铁鱼排（电弧炉超高温剥鳞闪烤） */
+	public static void addEuropaFishArcRecipes() {
+		if(ModItems.europa_whole_vent_chimera == null || ModItems.arc_seared_ironfish == null) return;
+		ArcFurnaceRecipes.register(
+			new ComparableStack(ModItems.europa_whole_vent_chimera),
+			new ArcFurnaceRecipes.ArcFurnaceRecipe().solid(new ItemStack(ModItems.arc_seared_ironfish, 2)));
+	}
+
+	/** 酸雾鳐鱼 → 1× 压榨硫鳐鱼脯（冲压机平模一锤榨囊） */
+	public static void addEuropaFishPressRecipes() {
+		if(ModItems.europa_whole_sulfur_ray == null || ModItems.pressed_sulfur_ray_jerky == null) return;
+		PressRecipes.makeRecipe(com.hbm.items.machine.ItemStamp.StampType.FLAT,
+			new ComparableStack(ModItems.europa_whole_sulfur_ray),
+			new ItemStack(ModItems.pressed_sulfur_ray_jerky, 1));
 	}
 	
 	
@@ -5223,8 +5375,11 @@ public class ModRecipes {
 		step("volcanicSinterChemical",     com.makentmgreatagain.recipes.VolcanicSinterRecipes::addChemicalPlantRecipes);
 		step("volcanicSinterCentrifuge",   com.makentmgreatagain.recipes.VolcanicSinterRecipes::addCentrifugeRecipes);
 		step("volcanicSinterPyro",         com.makentmgreatagain.recipes.VolcanicSinterRecipes::addPyroOvenRecipes);
-		// 欧罗巴原生生物掉落物加工链（粉碎 / 离心 / 化工厂，不涉及石油线）
+		// 欧罗巴原生生物掉落物加工链（粉碎 / 离心 / 化工厂 / 电弧炉 / 冲压机，不涉及石油线）
 		step("europaWildlifeProcessing",   ModRecipes::addEuropaWildlifeProcessingRecipes);
+		step("silicaCarapaceArc",          ModRecipes::addSilicaCarapaceArcRecipe);
+		step("europaFishArc",              ModRecipes::addEuropaFishArcRecipes);
+		step("europaFishPress",            ModRecipes::addEuropaFishPressRecipes);
 
 		MakeNTMGreatAgain.LOG.info("postInit 兜底注入完成（若 config/hbmRecipes 存在玩家版配置，本次注入即为生效来源）");
 	}
@@ -6895,6 +7050,7 @@ public class ModRecipes {
 	public static void addEuropaWildlifeProcessingRecipes() {
 		boolean shredderChanged = false;
 		// 1) 粉碎机
+		if(ShredderRecipes.shredderRecipes != null) {
 		if(ModItems.sulfur_mist_sac != null && com.hbm.items.ModItems.sulfur != null) {
 			ShredderRecipes.setRecipe(ModItems.sulfur_mist_sac, new ItemStack(com.hbm.items.ModItems.sulfur, 1));
 			shredderChanged = true;
@@ -6923,11 +7079,34 @@ public class ModRecipes {
 			ShredderRecipes.setRecipe(ModItems.fluor_calcium_crust, new ItemStack(com.hbm.items.ModItems.powder_calcium, 5));
 			shredderChanged = true;
 		}
+		if(ModItems.silica_carapace_plate != null && com.hbm.items.ModItems.ingot_silicon != null) {
+			ShredderRecipes.setRecipe(ModItems.silica_carapace_plate, new ItemStack(com.hbm.items.ModItems.ingot_silicon, 2));
+			shredderChanged = true;
+		}
+		if(ModItems.europa_whole_vent_chimera != null && com.hbm.items.ModItems.powder_iron != null) {
+			ShredderRecipes.setRecipe(ModItems.europa_whole_vent_chimera, new ItemStack(com.hbm.items.ModItems.powder_iron, 3));
+			shredderChanged = true;
+		}
+		// 欧罗巴原生植物粉碎
+		if(ModItems.calcified_bone_reed != null && com.hbm.items.ModItems.powder_limestone != null) {
+			ShredderRecipes.setRecipe(ModItems.calcified_bone_reed, new ItemStack(com.hbm.items.ModItems.powder_limestone, 1));
+			shredderChanged = true;
+		}
+		if(ModBlocks.silica_thorn_fern != null && com.hbm.items.ModItems.powder_quartz != null) {
+			ShredderRecipes.setRecipe(ModBlocks.silica_thorn_fern, new ItemStack(com.hbm.items.ModItems.powder_quartz, 2));
+			shredderChanged = true;
+		}
+		if(ModItems.pitcher_acid_gland != null) {
+			ShredderRecipes.setRecipe(ModItems.pitcher_acid_gland, new ItemStack(Items.dye, 3, 15));
+			shredderChanged = true;
+		}
 		if(shredderChanged) {
 			ShredderRecipes.neiShredderRecipes = null;
 		}
+		}
 
 		// 2) 离心机（大型离心机自动同步；克制产出，仅作微量副产补充）
+		if(CentrifugeRecipes.recipes != null) {
 		if(ModItems.acid_fish_membrane != null && com.hbm.items.ModItems.fluorite != null) {
 			ComparableStack k = new ComparableStack(ModItems.acid_fish_membrane);
 			if(!CentrifugeRecipes.recipes.containsKey(k)) {
@@ -7013,8 +7192,55 @@ public class ModRecipes {
 				});
 			}
 		}
+		// 四鱼四机：深渊毒鳗 → 离心机高速甩毒脱骨；熔鳞铁鱼 → 离心机粗碎取铁硫
+		if(ModItems.europa_whole_nitrosyl_eel != null && ModItems.detoxed_eel_cutlet != null
+				&& ModItems.abyssal_eel_fang != null && ModItems.nitrosyl_venom_sac != null) {
+			ComparableStack k = new ComparableStack(ModItems.europa_whole_nitrosyl_eel);
+			if(!CentrifugeRecipes.recipes.containsKey(k)) {
+				CentrifugeRecipes.recipes.put(k, new ItemStack[] {
+						new ItemStack(ModItems.detoxed_eel_cutlet, 2),
+						new ItemStack(ModItems.abyssal_eel_fang, 1),
+						new ItemStack(ModItems.nitrosyl_venom_sac, 1)
+				});
+			}
+		}
+		if(ModItems.europa_whole_vent_chimera != null && com.hbm.items.ModItems.powder_iron != null
+				&& com.hbm.items.ModItems.sulfur != null) {
+			ComparableStack k = new ComparableStack(ModItems.europa_whole_vent_chimera);
+			if(!CentrifugeRecipes.recipes.containsKey(k)) {
+				CentrifugeRecipes.recipes.put(k, new ItemStack[] {
+						new ItemStack(com.hbm.items.ModItems.powder_iron, 3),
+						new ItemStack(com.hbm.items.ModItems.sulfur, 2)
+				});
+			}
+		}
+		// 欧罗巴原生植物离心分离：硅刺黑蕨 -> 石英粉 + 硅粒 + 铁粉；捕酸囊腺 -> 硫粉 + 工业化肥 + 黏液球
+		if(ModBlocks.silica_thorn_fern != null && com.hbm.items.ModItems.powder_quartz != null
+				&& com.hbm.items.ModItems.nugget_silicon != null && com.hbm.items.ModItems.powder_iron != null) {
+			ComparableStack k = new ComparableStack(ModBlocks.silica_thorn_fern);
+			if(!CentrifugeRecipes.recipes.containsKey(k)) {
+				CentrifugeRecipes.recipes.put(k, new ItemStack[] {
+						new ItemStack(com.hbm.items.ModItems.powder_quartz, 2),
+						new ItemStack(com.hbm.items.ModItems.nugget_silicon, 2),
+						new ItemStack(com.hbm.items.ModItems.powder_iron, 1)
+				});
+			}
+		}
+		if(ModItems.pitcher_acid_gland != null && com.hbm.items.ModItems.sulfur != null
+				&& com.hbm.items.ModItems.powder_fertilizer != null) {
+			ComparableStack k = new ComparableStack(ModItems.pitcher_acid_gland);
+			if(!CentrifugeRecipes.recipes.containsKey(k)) {
+				CentrifugeRecipes.recipes.put(k, new ItemStack[] {
+						new ItemStack(com.hbm.items.ModItems.sulfur, 2),
+						new ItemStack(com.hbm.items.ModItems.powder_fertilizer, 2),
+						new ItemStack(Items.slime_ball, 1)
+				});
+			}
+		}
 
 		// 3) 化工厂（富硫软皮碱洗制皮革；浓硝毒囊水解制硝酸+氨；酸蜈毒腺水解制硫酸+过氧化氢）
+		}
+		if(ChemicalPlantRecipes.INSTANCE == null) return;
 		if(ModItems.sulfur_ray_hide != null && com.hbm.items.ModItems.sulfur != null
 				&& !hasChemRecipe("makentmgreatagain.chem.sulfur_ray_hide_tan")) {
 			RecipeRegistrar.add(ChemicalPlantRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.chem.sulfur_ray_hide_tan")
@@ -7048,6 +7274,89 @@ public class ModRecipes {
 					.outputFluids(
 							new FluidStack(Fluids.SULFURIC_ACID, 250),
 							new FluidStack(Fluids.PEROXIDE, 150)));
+		}
+		if(ModItems.silica_carapace_plate != null && com.hbm.items.ModItems.ingot_silicon != null
+				&& !hasChemRecipe("makentmgreatagain.chem.silica_plate_refine")) {
+			FluidType hf = addonFluid(ModFluids.HYDROFLUORIC_ACID);
+			FluidStack etchAcid = (hf != Fluids.NONE)
+					? new FluidStack(hf, 250)
+					: new FluidStack(Fluids.SULFURIC_ACID, 500);
+			RecipeRegistrar.add(ChemicalPlantRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.chem.silica_plate_refine")
+					.setupNamed(60, 200L)
+					.setIcon(com.hbm.items.ModItems.ingot_silicon)
+					.inputItems(new ComparableStack(ModItems.silica_carapace_plate, 1))
+					.inputFluids(etchAcid)
+					.outputItems(new ItemStack(com.hbm.items.ModItems.ingot_silicon, 4)));
+		}
+		// 四鱼四机：酸海灯鱼碱液洗鱼脱酸；酸雾鳐鱼碱液鞣制榨鱼油
+		if(ModItems.europa_whole_fluorofin != null && ModItems.deacid_fluorofin_fillet != null
+				&& ModItems.acid_fish_membrane != null && com.hbm.items.ModItems.fluorite != null
+				&& !hasChemRecipe("makentmgreatagain.chem.fluorofin_lye_wash")) {
+			RecipeRegistrar.add(ChemicalPlantRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.chem.fluorofin_lye_wash")
+					.setupNamed(50, 120L)
+					.setIcon(ModItems.deacid_fluorofin_fillet)
+					.inputItems(new ComparableStack(ModItems.europa_whole_fluorofin, 1))
+					.inputFluids(new FluidStack(Fluids.LYE, 150))
+					.outputItems(
+							new ItemStack(ModItems.deacid_fluorofin_fillet, 2),
+							new ItemStack(ModItems.acid_fish_membrane, 2),
+							new ItemStack(com.hbm.items.ModItems.fluorite, 1)));
+		}
+		if(ModItems.europa_whole_sulfur_ray != null && ModItems.sulfur_ray_hide != null
+				&& com.hbm.items.ModItems.sulfur != null && Fluids.FISHOIL != null
+				&& !hasChemRecipe("makentmgreatagain.chem.sulfur_ray_oil_press")) {
+			RecipeRegistrar.add(ChemicalPlantRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.chem.sulfur_ray_oil_press")
+					.setupNamed(80, 180L)
+					.setIcon(com.hbm.items.ModItems.fluid_icon, Fluids.FISHOIL.getID())
+					.inputItems(new ComparableStack(ModItems.europa_whole_sulfur_ray, 2))
+					.inputFluids(new FluidStack(Fluids.LYE, 250))
+					.outputItems(
+							new ItemStack(ModItems.sulfur_ray_hide, 2),
+							new ItemStack(com.hbm.items.ModItems.sulfur, 2))
+					.outputFluids(new FluidStack(Fluids.FISHOIL, 250)));
+		}
+		// 钙化骨苇接通木浆化工线：8 骨苇 + 水 + 碱液 -> 1000 mB 木质浆料 + 2 石灰石粉
+		FluidType woodMash = addonFluid(ModFluids.WOOD_MASH);
+		if(ModItems.calcified_bone_reed != null && woodMash != Fluids.NONE
+				&& com.hbm.items.ModItems.powder_limestone != null
+				&& !hasChemRecipe("makentmgreatagain.chem.reed_wood_mash")) {
+			RecipeRegistrar.add(ChemicalPlantRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.chem.reed_wood_mash")
+					.setupNamed(160, 1_200L)
+					.setIcon(com.hbm.items.ModItems.fluid_icon, woodMash.getID())
+					.inputItems(new ComparableStack(ModItems.calcified_bone_reed, 8))
+					.inputFluids(
+							new FluidStack(Fluids.WATER, 1_000),
+							new FluidStack(Fluids.LYE, 150))
+					.outputItems(new ItemStack(com.hbm.items.ModItems.powder_limestone, 2))
+					.outputFluids(new FluidStack(woodMash, 1_000)));
+		}
+		// 钙化骨苇编制木框架：8 骨苇 + 4 钢脚手架 + 2000 mB 水 -> 1 木框架 + 4 钢脚手架（归还）
+		if(ModItems.calcified_bone_reed != null && ModItems.wood_frame != null
+				&& com.hbm.blocks.ModBlocks.steel_scaffold != null
+				&& !hasChemRecipe("makentmgreatagain.chem.reed_wood_frame")) {
+			RecipeRegistrar.add(ChemicalPlantRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.chem.reed_wood_frame")
+					.setupNamed(160, 1_500L)
+					.setIcon(ModItems.wood_frame)
+					.inputItems(
+							new ComparableStack(ModItems.calcified_bone_reed, 8),
+							new ComparableStack(com.hbm.blocks.ModBlocks.steel_scaffold, 4))
+					.inputFluids(new FluidStack(Fluids.WATER, 2_000))
+					.outputItems(
+							new ItemStack(ModItems.wood_frame, 1),
+							new ItemStack(com.hbm.blocks.ModBlocks.steel_scaffold, 4)));
+		}
+		// 捕酸囊腺湿法提酸：2 捕酸囊腺 + 500 mB 水 -> 500 mB 硫酸 + 250 mB 过氧化氢 + 2 工业化肥
+		if(ModItems.pitcher_acid_gland != null && com.hbm.items.ModItems.powder_fertilizer != null
+				&& !hasChemRecipe("makentmgreatagain.chem.pitcher_gland_acid")) {
+			RecipeRegistrar.add(ChemicalPlantRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.chem.pitcher_gland_acid")
+					.setupNamed(100, 250L)
+					.setIcon(com.hbm.items.ModItems.fluid_icon, Fluids.SULFURIC_ACID.getID())
+					.inputItems(new ComparableStack(ModItems.pitcher_acid_gland, 2))
+					.inputFluids(new FluidStack(Fluids.WATER, 500))
+					.outputItems(new ItemStack(com.hbm.items.ModItems.powder_fertilizer, 2))
+					.outputFluids(
+							new FluidStack(Fluids.SULFURIC_ACID, 500),
+							new FluidStack(Fluids.PEROXIDE, 250)));
 		}
 	}
 }

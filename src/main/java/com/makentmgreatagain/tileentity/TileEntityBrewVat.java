@@ -68,7 +68,8 @@ public class TileEntityBrewVat extends TileEntity {
 	public static final int MAX_SOLID_ITEMS = 12;
 	/** 1 游戏日 = 24,000 内置 ticks（完全独立于世界时间，免疫 /time set 与睡觉） */
 	public static final int TICKS_PER_GAME_DAY = 24000;
-	public static final int MAX_VAT_AGE_DAYS = 50;
+	/** 酒桶满陈化上限：6 天（常规 2~6 天即可完成节点质变、隐藏地窖特质觉醒与随机异变） */
+	public static final int MAX_VAT_AGE_DAYS = 6;
 
 	public static final int STATE_EMPTY      = 0;
 	public static final int STATE_FLUID      = 1; // 存放 HBM 流体（未投料，可取回或投料转发酵）
@@ -1328,77 +1329,80 @@ public class TileEntityBrewVat extends TileEntity {
 		d.cellarDays++;
 		d.agingYears++;
 
-		// 1. 桶材质基础陈化增长（温和长线）
+		// 1. 桶材质基础陈化增长（适配 2~6 天紧凑陈化周期，6 天即可养出顶级陈酿）
 		float scoreGain = 0.0F;
 		switch(mat) {
 		case WOOD:
-			scoreGain = d.score < 92.0F ? 0.40F : 0.15F;
-			d.sweet = clamp100(d.sweet + 1);
+			scoreGain = d.score < 92.0F ? 1.80F : 0.80F;
+			d.sweet = clamp100(d.sweet + 3);
 			break;
 		case BRICK:
-			scoreGain = d.score < 96.0F ? 0.50F : 0.20F;
+			scoreGain = d.score < 96.0F ? 2.20F : 1.00F;
 			break;
 		case LEAD:
-			scoreGain = d.score < 92.0F ? 0.35F : 0.15F;
+			scoreGain = d.score < 92.0F ? 1.60F : 0.70F;
 			if(d.residualRad > 0.0F) {
-				d.residualRad = Math.max(0.0F, d.residualRad - 2.5F);
-				d.cleanseRad = Math.min(250.0F, d.cleanseRad + 1.0F);
+				d.residualRad = Math.max(0.0F, d.residualRad - 8.0F);
+				d.cleanseRad = Math.min(250.0F, d.cleanseRad + 4.0F);
 			}
 			if(d.hazRadiation > 0.0F) {
-				d.hazRadiation = Math.max(0.0F, d.hazRadiation * 0.90F);
+				d.hazRadiation = Math.max(0.0F, d.hazRadiation * 0.72F);
 			}
 			break;
 		case ICE:
-			scoreGain = d.score < 94.0F ? 0.40F : 0.15F;
-			d.abv = Math.min(72.0F, Math.round((d.abv + 0.4F) * 10.0F) / 10.0F);
+			scoreGain = d.score < 94.0F ? 1.80F : 0.80F;
+			d.abv = Math.min(72.0F, Math.round((d.abv + 1.4F) * 10.0F) / 10.0F);
 			d.antiDizzy = true;
-			if(d.cellarDays >= 5) d.cellarFlags |= BrewData.CELLAR_BIT_SPARKLING;
+			if(d.cellarDays >= 2) d.cellarFlags |= BrewData.CELLAR_BIT_SPARKLING;
 			break;
 		case NETHERRACK:
-			scoreGain = d.score < 90.0F ? 0.35F : 0.12F;
-			d.abv = Math.min(96.0F, Math.round((d.abv + 0.6F) * 10.0F) / 10.0F);
-			d.spicy = clamp100(d.spicy + 2);
+			scoreGain = d.score < 90.0F ? 1.50F : 0.60F;
+			d.abv = Math.min(96.0F, Math.round((d.abv + 2.0F) * 10.0F) / 10.0F);
+			d.spicy = clamp100(d.spicy + 5);
 			break;
 		}
 
-		// 2. 分阶段释放泡入原料的正面加成池（每日释放一部分，避免秒涨）
+		// 2. 分阶段释放泡入原料的正面加成池（约 2~3 天完全释放）
 		if(pendingScore > 0.05F) {
-			float release = Math.min(pendingScore, Math.max(0.6F, pendingScore * 0.30F));
+			float release = Math.min(pendingScore, Math.max(2.0F, pendingScore * 0.55F));
 			scoreGain += release;
 			pendingScore = Math.max(0.0F, pendingScore - release);
 		}
 		if(pendingAbv > 0.05F) {
-			float abvRel = Math.min(pendingAbv, Math.max(0.5F, pendingAbv * 0.30F));
+			float abvRel = Math.min(pendingAbv, Math.max(1.5F, pendingAbv * 0.55F));
 			d.abv = Math.min(98.0F, Math.round((d.abv + abvRel) * 10.0F) / 10.0F);
 			pendingAbv = Math.max(0.0F, pendingAbv - abvRel);
 		}
 		if(pendingCleanse > 0.1F) {
-			float cRel = Math.min(pendingCleanse, Math.max(2.0F, pendingCleanse * 0.30F));
+			float cRel = Math.min(pendingCleanse, Math.max(10.0F, pendingCleanse * 0.55F));
 			d.cleanseRad = Math.min(300.0F, d.cleanseRad + cRel);
 			pendingCleanse = Math.max(0.0F, pendingCleanse - cRel);
 		}
 		if(pendingXp > 0) {
-			int xRel = Math.min(pendingXp, Math.max(2, pendingXp / 3));
+			int xRel = Math.min(pendingXp, Math.max(6, (pendingXp + 1) / 2));
 			d.xpBonus = Math.min(500, d.xpBonus + xRel);
 			pendingXp -= xRel;
 		}
-		if(!pendingEffects.isEmpty()) {
+		for(int unlockCount = 0; unlockCount < 2 && !pendingEffects.isEmpty(); unlockCount++) {
 			BrewEffect unlocked = pendingEffects.remove(0);
 			mergeEffectList(d.effects, unlocked.potionId, unlocked.durationTicks, unlocked.amplifier);
 			addTagUnique(d, "桶泡风味");
 		}
 
 		d.score = Math.min(100.0F, Math.round((d.score + scoreGain) * 10.0F) / 10.0F);
-		if(d.cellarDays == 7) {
+		// 节点质变压缩至 2 / 4 / 6 天
+		if(d.cellarDays == 2) {
 			d.cellarFlags |= BrewData.CELLAR_BIT_MILESTONE_7;
-			extendPositiveEffects(d, 1.12F);
-		} else if(d.cellarDays == 15) {
+			extendPositiveEffects(d, 1.15F);
+		} else if(d.cellarDays == 4) {
 			d.cellarFlags |= BrewData.CELLAR_BIT_MILESTONE_15;
 			d.cureDebuffs = true;
-		} else if(d.cellarDays == 30) {
+			extendPositiveEffects(d, 1.10F);
+		} else if(d.cellarDays == 6) {
 			d.cellarFlags |= BrewData.CELLAR_BIT_MILESTONE_30;
+			d.xpBonus = Math.min(500, d.xpBonus + 40);
 		}
-		// 同步酒桶周边环境陈化（12 种隐藏地窖特质、天然起泡、陈年老醋、随机异变）
+		// 同步酒桶周边环境陈化（2~6 天内解锁 12 种隐藏地窖特质、天然起泡与随机陈年异变）
 		BrewCellar.applyVatEnvironmentDay(d, worldObj, xCoord, yCoord, zCoord,
 				mat == VatMaterial.ICE, mat == VatMaterial.BRICK, worldObj.rand);
 		this.liquidColor = d.color;

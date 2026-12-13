@@ -126,6 +126,9 @@ public class EntityNukeExplosionMK3 extends EntityExplosionChunkloading {
 		if(!worldObj.isRemote) loadChunk((int) Math.floor(posX / 16D), (int) Math.floor(posZ / 16D));
 
 		if(!this.did) {
+			if(!worldObj.isRemote) {
+				com.makentmgreatagain.herosword.HeroSwordWorldEvents.onNuclearDetonation(this.worldObj, this.posX, this.posY, this.posZ);
+			}
 			for(Object player : this.worldObj.playerEntities)
 				((EntityPlayer) player).triggerAchievement(MainRegistry.achManhattan);
 

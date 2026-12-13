@@ -11,6 +11,7 @@ import com.hbm.inventory.fluid.Fluids;
 import com.hbm.items.machine.IItemFluidIdentifier;
 import com.hbm.tileentity.TileEntityProxyCombo;
 import com.hbm.util.BobMathUtil;
+import com.makentmgreatagain.MakeNTMGreatAgain;
 import com.makentmgreatagain.ModCreativeTabs;
 import com.makentmgreatagain.init.ModItems;
 
@@ -67,9 +68,11 @@ public class BlockPositiveAirScrubber extends BlockDummyable implements ILookOve
 		return null;
 	}
 
+	public static final int[] DIMENSIONS = new int[] { 2, 0, 1, 0, 1, 0 };
+
 	@Override
 	public int[] getDimensions() {
-		return new int[] { 2, 0, 1, 0, 1, 0 };
+		return DIMENSIONS;
 	}
 
 	@Override
@@ -96,8 +99,30 @@ public class BlockPositiveAirScrubber extends BlockDummyable implements ILookOve
 		BlockDummyable.safeRem = false;
 	}
 
+	/** 触发洗涤机范围 10 秒标红预览（客户端）与气密立即复检（服务端）。 */
+	public void triggerRangePreviewAndRecheck(World world, int x, int y, int z) {
+		int[] pos = findCore(world, x, y, z);
+		if(pos == null) return;
+		if(world.isRemote) {
+			if(world.provider == null) return;
+			int meta = world.getBlockMetadata(pos[0], pos[1], pos[2]);
+			int dirOrd = Math.max(2, meta - BlockDummyable.offset);
+			MakeNTMGreatAgain.proxy.highlightAirScrubberRange(
+					world.provider.dimensionId, pos[0], pos[1], pos[2], dirOrd, 10000L);
+		} else {
+			TileEntity te = world.getTileEntity(pos[0], pos[1], pos[2]);
+			if(te instanceof TileEntityPositiveAirScrubber) {
+				((TileEntityPositiveAirScrubber) te).recheckSeal();
+			}
+		}
+	}
+
 	@Override
 	public boolean onBlockActivated(World world, int x, int y, int z, EntityPlayer player, int side, float hitX, float hitY, float hitZ) {
+		if(player != null && player.isSneaking()) {
+			triggerRangePreviewAndRecheck(world, x, y, z);
+			return true;
+		}
 		if(world.isRemote) return true;
 		int[] pos = findCore(world, x, y, z);
 		if(pos == null) return false;
@@ -149,8 +174,22 @@ public class BlockPositiveAirScrubber extends BlockDummyable implements ILookOve
 			}
 		}
 
-		// 3) 潜行右键或空手右键立即重检气密状态
-		scrubber.recheckSeal();
+		// 3) 普通右键立即重检气密状态；超限弹分舱提示，漏气则标红高亮缺口方块 7 秒并提示坐标
+		if(scrubber.triggerLeakHighlightOnClick()) {
+			if(scrubber.sealFailReason == EuropaCleanRoomManager.SealResult.FAIL_OVERSIZED) {
+				ChatComponentTranslation msg = new ChatComponentTranslation("mnga.europa.scrubber.chat.oversized");
+				msg.getChatStyle().setColor(EnumChatFormatting.RED);
+				player.addChatComponentMessage(msg);
+			} else {
+				ChatComponentTranslation msg = new ChatComponentTranslation(
+						"mnga.europa.scrubber.hud.leak",
+						Integer.valueOf(scrubber.leakX),
+						Integer.valueOf(scrubber.leakY),
+						Integer.valueOf(scrubber.leakZ));
+				msg.getChatStyle().setColor(EnumChatFormatting.RED);
+				player.addChatComponentMessage(msg);
+			}
+		}
 		return true;
 	}
 
@@ -169,8 +208,15 @@ public class BlockPositiveAirScrubber extends BlockDummyable implements ILookOve
 				+ StatCollector.translateToLocalFormatted("mnga.europa.scrubber.hud.power",
 						BobMathUtil.getShortNumber(s.power), BobMathUtil.getShortNumber(s.getMaxPower())));
 
-		int purity = Math.max(0, Math.min(100, Math.round((1.0F - s.hazeLevel) * 100.0F)));
-		if(s.isRunning) {
+		int purity = Math.max(0, Math.min(100, Math.round((1.0F - s.syncedRawRatio) * 100.0F)));
+		if(s.roomStatus == EuropaRoomAtmosphere.STATUS_OVERSIZED
+				|| (!s.isSealed && s.sealFailReason == EuropaCleanRoomManager.SealResult.FAIL_OVERSIZED)) {
+			text.add(EnumChatFormatting.RED + StatCollector.translateToLocal("mnga.europa.scrubber.hud.oversized"));
+			text.add(EnumChatFormatting.GOLD + StatCollector.translateToLocal("mnga.europa.scrubber.hud.oversized_hint"));
+		} else if(s.roomStatus == EuropaRoomAtmosphere.STATUS_DEPRESSURIZING) {
+			text.add(EnumChatFormatting.GOLD + StatCollector.translateToLocalFormatted(
+					"mnga.europa.scrubber.hud.depressurizing", s.leakX, s.leakY, s.leakZ));
+		} else if(s.isRunning) {
 			if(purity < 100) {
 				text.add(EnumChatFormatting.AQUA + StatCollector.translateToLocalFormatted(
 						"mnga.europa.scrubber.hud.purging", purity, s.sealedVolume));
@@ -181,15 +227,52 @@ public class BlockPositiveAirScrubber extends BlockDummyable implements ILookOve
 		} else if(!s.isSealed) {
 			text.add(EnumChatFormatting.RED + StatCollector.translateToLocalFormatted(
 					"mnga.europa.scrubber.hud.leak", s.leakX, s.leakY, s.leakZ));
-			if(purity > 0) {
-				text.add(EnumChatFormatting.YELLOW + StatCollector.translateToLocalFormatted(
-						"mnga.europa.scrubber.hud.purity", purity));
-			}
 		} else {
 			text.add(EnumChatFormatting.YELLOW + StatCollector.translateToLocal("mnga.europa.scrubber.hud.no_power"));
-			if(purity > 0) {
-				text.add(EnumChatFormatting.YELLOW + StatCollector.translateToLocalFormatted(
-						"mnga.europa.scrubber.hud.purity", purity));
+		}
+
+		// 实时展示房间气池气压与组分：kPa/atm、O2%、CO2%、烟雾% 及滞留杂气%（与随身大气检测仪一致）
+		if(s.isSealed || s.roomStatus == EuropaRoomAtmosphere.STATUS_DEPRESSURIZING) {
+			String kpaStr = String.format(java.util.Locale.US, "%.1f", Float.valueOf(s.syncedPressureKpa));
+			String atmStr = String.format(java.util.Locale.US, "%.2f", Float.valueOf(s.syncedPressureKpa / 101.325F));
+			EnumChatFormatting pColor = (s.syncedPressureKpa > 125.0F) ? EnumChatFormatting.GOLD
+					: (s.syncedPressureKpa < 95.0F ? EnumChatFormatting.YELLOW : EnumChatFormatting.AQUA);
+			text.add(pColor + StatCollector.translateToLocalFormatted(
+					"mnga.europa.scrubber.hud.pressure", kpaStr, atmStr));
+
+			int o2Pct = Math.round(s.syncedO2Ratio * 100.0F);
+			int co2Pct = Math.round(s.syncedCO2Ratio * 100.0F);
+			EnumChatFormatting o2Color = (s.syncedO2Ratio < 0.05F) ? EnumChatFormatting.DARK_RED
+					: (s.syncedO2Ratio < 0.10F ? EnumChatFormatting.RED
+					: (s.syncedO2Ratio < 0.15F ? EnumChatFormatting.YELLOW : EnumChatFormatting.AQUA));
+			text.add(o2Color + StatCollector.translateToLocalFormatted(
+					"mnga.europa.scrubber.hud.gas_main", o2Pct, co2Pct));
+
+			if(s.syncedSmokeRatio > 0.005F) {
+				text.add(EnumChatFormatting.GRAY + StatCollector.translateToLocalFormatted(
+						"mnga.europa.scrubber.hud.gas_smoke", Math.round(s.syncedSmokeRatio * 100.0F)));
+			}
+			if(s.syncedOtherRatio > 0.005F) {
+				int otherPct = Math.max(1, Math.round(s.syncedOtherRatio * 100.0F));
+				StringBuilder detail = new StringBuilder();
+				if(s.topOtherGasName1 != null && !s.topOtherGasName1.isEmpty()) {
+					FluidType ft1 = Fluids.fromName(s.topOtherGasName1);
+					detail.append(ft1 != null && ft1 != Fluids.NONE ? ft1.getLocalizedName() : s.topOtherGasName1)
+							.append(" ").append(Math.max(1, Math.round(s.topOtherGasRatio1 * 100.0F))).append("%");
+				}
+				if(s.topOtherGasName2 != null && !s.topOtherGasName2.isEmpty()) {
+					FluidType ft2 = Fluids.fromName(s.topOtherGasName2);
+					if(detail.length() > 0) detail.append(", ");
+					detail.append(ft2 != null && ft2 != Fluids.NONE ? ft2.getLocalizedName() : s.topOtherGasName2)
+							.append(" ").append(Math.max(1, Math.round(s.topOtherGasRatio2 * 100.0F))).append("%");
+				}
+				EnumChatFormatting otherColor = (s.syncedToxicRatio >= 0.02F || s.syncedCorrosiveRatio >= 0.02F)
+						? EnumChatFormatting.LIGHT_PURPLE : EnumChatFormatting.GOLD;
+				text.add(otherColor + StatCollector.translateToLocalFormatted(
+						"mnga.europa.scrubber.hud.gas_other", otherPct, detail.toString()));
+				if(s.syncedToxicRatio >= 0.02F || s.syncedCorrosiveRatio >= 0.02F) {
+					text.add(EnumChatFormatting.RED + StatCollector.translateToLocal("mnga.europa.scrubber.hud.gas_hazard"));
+				}
 			}
 		}
 

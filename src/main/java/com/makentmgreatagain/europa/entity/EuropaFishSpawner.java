@@ -48,18 +48,20 @@ public class EuropaFishSpawner {
 	private static final int MAX_VENT_CHIMERA = 3;
 	private static final int MAX_CENTIPEDE = 3;
 	private static final int MAX_ACID_PETREL = 3;
-	private static final int MAX_POLLUTION_SHRIKES = 8;
-	private static final int MAX_BONE_SPIDER = 3;
+	private static final int MAX_POLLUTION_SHRIKES = 30;
+	private static final int MAX_BONE_SPIDER = 2;
 	private static final int MAX_FLUORITE_GOLEM = 3;
+	private static final int MAX_SILICA_WHEEL = 4;
+	private static final int MAX_ACID_PITCHER = 3;
 
 	/** 暴风后蚀墙酸鸦远距袭扰持续时间：3 分钟 = 3,600 ticks */
 	private static final int POST_STORM_RAID_DURATION_TICKS = 3600;
 	/** 暴风后袭扰前奏铺垫：先响起远方鸣叫 6 秒（120 ticks）后再由天际线陆续现身 */
 	private static final int POST_STORM_RAID_LEADIN_TICKS = 120;
-	/** 线性持续刷新速率下限 / 上限（只/分钟）：从 1.5 只/min 线性递增至最多 3.5~5.0 只/min（单波 3 分钟总计约 7~10 只） */
-	private static final double POST_STORM_RAID_MIN_PER_MIN = 1.5D;
-	private static final double POST_STORM_RAID_MAX_PER_MIN = 5.0D;
-	private static final int MAX_POST_STORM_RAID_SHRIKES = 10;
+	/** 线性持续刷新速率下限 / 上限（只/分钟）：从 6 只/min 线性递增至最多 11~14 只/min（单波 3 分钟总计最高约 30 只） */
+	private static final double POST_STORM_RAID_MIN_PER_MIN = 6.0D;
+	private static final double POST_STORM_RAID_MAX_PER_MIN = 14.0D;
+	private static final int MAX_POST_STORM_RAID_SHRIKES = 30;
 
 	private static final class PostStormShrikeRaidState {
 		int elapsedTicks;
@@ -167,8 +169,8 @@ public class EuropaFishSpawner {
 
 			// 沿刚结束的暴风尾流天际线锁定统一来袭方位，让玩家清晰感知鸦群是从极远方循风飘来
 			double approachAngle = stormWindAngle + Math.PI + (rand.nextDouble() - 0.5D) * 0.85D;
-			// 峰值在 3.5~5.0 只/分钟内波动（起步 1.5 只/分钟，3 分钟单波总计约 7~10 只）
-			double peakPerMin = 3.5D + rand.nextDouble() * (POST_STORM_RAID_MAX_PER_MIN - 3.5D);
+			// 峰值在 11.0~14.0 只/分钟内波动（起步 6.0 只/分钟，3 分钟单波总计最高约 30 只）
+			double peakPerMin = 11.0D + rand.nextDouble() * (POST_STORM_RAID_MAX_PER_MIN - 11.0D);
 			POST_STORM_SHRIKE_RAIDS.put(uid, new PostStormShrikeRaidState(approachAngle, peakPerMin));
 			triggeredAny = true;
 
@@ -385,7 +387,7 @@ public class EuropaFishSpawner {
 		// 18% 触发概率（温和收敛，避免多人同基地频繁堆怪）
 		if(rand.nextFloat() >= 0.18F) return;
 
-		// 防止极端情况下酸鸦无限叠加卡服（128 格内上限 8 只）
+		// 防止极端情况下酸鸦无限叠加卡服（128 格内上限 30 只）
 		AxisAlignedBB raidBox = AxisAlignedBB.getBoundingBox(
 				player.posX - 128.0D, 1.0D, player.posZ - 128.0D,
 				player.posX + 128.0D, 180.0D, player.posZ + 128.0D);
@@ -393,8 +395,8 @@ public class EuropaFishSpawner {
 		int curAlive = existing != null ? existing.size() : 0;
 		if(curAlive >= MAX_POLLUTION_SHRIKES) return;
 
-		// 在玩家 5 个区块外（80 ~ 92 格）寻找已加载的高空刷怪点，刷新 2 ~ 4 只蚀墙酸鸦（受存活上限约束）
-		int count = Math.min(2 + rand.nextInt(3), MAX_POLLUTION_SHRIKES - curAlive); // 2..4
+		// 在玩家 5 个区块外（80 ~ 92 格）寻找已加载的高空刷怪点，刷新 14 ~ 30 只蚀墙酸鸦（受 30 只存活上限约束）
+		int count = Math.min(14 + rand.nextInt(17), MAX_POLLUTION_SHRIKES - curAlive); // 14..30
 		for(int attempt = 0; attempt < 8; attempt++) {
 			double angle = rand.nextDouble() * Math.PI * 2.0D;
 			double dist = 80.0D + rand.nextDouble() * 12.0D; // 5+ chunks out
@@ -544,6 +546,54 @@ public class EuropaFishSpawner {
 				}
 			}
 		}
+
+		// 深海大型硅基巨兽「硅晶吞蚀球」：非和平模式、128 格内至多 4 只、
+		// 严格刷新在玩家 5×5 区块（切比雪夫距离 <= 2 区块）之外的 3~6 区块深层开阔酸腐核海水中
+		if(world.difficultySetting != net.minecraft.world.EnumDifficulty.PEACEFUL && rand.nextInt(5) == 0) {
+			AxisAlignedBB wheelBox = AxisAlignedBB.getBoundingBox(
+					player.posX - 128.0D, 1.0D, player.posZ - 128.0D,
+					player.posX + 128.0D, 128.0D, player.posZ + 128.0D);
+			List<EntitySilicaWheel> wheels = world.getEntitiesWithinAABB(EntitySilicaWheel.class, wheelBox);
+			int wheelCount = wheels != null ? wheels.size() : 0;
+			if(wheelCount < MAX_SILICA_WHEEL) {
+				int pcx = MathHelper.floor_double(player.posX) >> 4;
+				int pcz = MathHelper.floor_double(player.posZ) >> 4;
+				for(int attempt = 0; attempt < 3; attempt++) {
+					// 在切比雪夫区块距离 [3, 6] 的环带内均匀随机选块（必然位于 5×5 区块之外且 <128 格防刷没）
+					int ring = 3 + rand.nextInt(4);
+					int offset = rand.nextInt(ring * 2 + 1) - ring;
+					int dcx, dcz;
+					switch(rand.nextInt(4)) {
+						case 0:  dcx = ring;  dcz = offset; break;
+						case 1:  dcx = -ring; dcz = offset; break;
+						case 2:  dcx = offset; dcz = ring;  break;
+						default: dcx = offset; dcz = -ring; break;
+					}
+					int scx = pcx + dcx;
+					int scz = pcz + dcz;
+					int sx = (scx << 4) + rand.nextInt(16);
+					int sz = (scz << 4) + rand.nextInt(16);
+					if(!world.blockExists(sx, 32, sz)) continue;
+
+					// 距触发玩家须 < 116 格（避免一生成就被原版 128 格规则清空），且不得落入任何在线玩家的 5×5 区块内
+					double dxP = (sx + 0.5D) - player.posX;
+					double dzP = (sz + 0.5D) - player.posZ;
+					if(dxP * dxP + dzP * dzP > 116.0D * 116.0D) continue;
+					if(isInsideAnyPlayer5x5Chunks(world, scx, scz)) continue;
+
+					int maxY = Math.max(18, EuropaLostMode.SEA_LEVEL - 9);
+					int sy = 14 + rand.nextInt(Math.max(1, maxY - 14));
+					if(hasOpenSeawater(world, sx, sy, sz, 2, 2)) {
+						EntitySilicaWheel wheel = new EntitySilicaWheel(world);
+						wheel.setLocationAndAngles(sx + 0.5D, sy + 0.25D, sz + 0.5D, rand.nextFloat() * 360.0F, 0.0F);
+						if(world.checkNoEntityCollision(wheel.boundingBox)) {
+							world.spawnEntityInWorld(wheel);
+							break;
+						}
+					}
+				}
+			}
+		}
 	}
 
 	/**
@@ -558,32 +608,35 @@ public class EuropaFishSpawner {
 		if(world.difficultySetting == net.minecraft.world.EnumDifficulty.PEACEFUL) return;
 		if(rand.nextInt(3) != 0) return;
 
-		AxisAlignedBB landBox = AxisAlignedBB.getBoundingBox(
-				player.posX - SCAN_RADIUS, 1.0D, player.posZ - SCAN_RADIUS,
-				player.posX + SCAN_RADIUS, 160.0D, player.posZ + SCAN_RADIUS);
-		List<EntityBoneSpider> spiders = world.getEntitiesWithinAABB(EntityBoneSpider.class, landBox);
-		int cSpider = spiders != null ? spiders.size() : 0;
+		// 骨棘酸蛛刷新率下调 >65%：外层 1/3 再叠加 1/3 节流（平均 18 秒尝试一次）、范围扩至 88 格且上限降至 2 只
+		if(rand.nextInt(3) == 0) {
+			AxisAlignedBB spiderBox = AxisAlignedBB.getBoundingBox(
+					player.posX - 88.0D, 1.0D, player.posZ - 88.0D,
+					player.posX + 88.0D, 160.0D, player.posZ + 88.0D);
+			List<EntityBoneSpider> spiders = world.getEntitiesWithinAABB(EntityBoneSpider.class, spiderBox);
+			int cSpider = spiders != null ? spiders.size() : 0;
 
-		if(cSpider < MAX_BONE_SPIDER) {
-			for(int attempt = 0; attempt < 3; attempt++) {
-				double angle = rand.nextDouble() * Math.PI * 2.0D;
-				double dist = 26.0D + rand.nextDouble() * 32.0D;
-				int sx = MathHelper.floor_double(player.posX + Math.cos(angle) * dist);
-				int sz = MathHelper.floor_double(player.posZ + Math.sin(angle) * dist);
-				if(!world.blockExists(sx, 64, sz)) continue;
+			if(cSpider < MAX_BONE_SPIDER) {
+				for(int attempt = 0; attempt < 2; attempt++) {
+					double angle = rand.nextDouble() * Math.PI * 2.0D;
+					double dist = 28.0D + rand.nextDouble() * 34.0D;
+					int sx = MathHelper.floor_double(player.posX + Math.cos(angle) * dist);
+					int sz = MathHelper.floor_double(player.posZ + Math.sin(angle) * dist);
+					if(!world.blockExists(sx, 64, sz)) continue;
 
-				int sy = findDryLandSurfaceY(world, sx, sz);
-				if(sy < EuropaLostMode.SEA_LEVEL) continue;
-				if(com.makentmgreatagain.europa.EuropaCleanRoomManager.getAtmosphereHaze(world, sx, sy + 1, sz) < 0.35F) {
-					continue;
-				}
-				if(!hasClearHeadroom(world, sx, sy, sz, 1, 3)) continue;
+					int sy = findDryLandSurfaceY(world, sx, sz);
+					if(sy < EuropaLostMode.SEA_LEVEL) continue;
+					if(com.makentmgreatagain.europa.EuropaCleanRoomManager.getAtmosphereHaze(world, sx, sy + 1, sz) < 0.35F) {
+						continue;
+					}
+					if(!hasClearHeadroom(world, sx, sy, sz, 1, 3)) continue;
 
-				EntityBoneSpider sp = new EntityBoneSpider(world);
-				sp.setLocationAndAngles(sx + 0.5D, sy + 0.05D, sz + 0.5D, rand.nextFloat() * 360.0F, 0.0F);
-				if(world.checkNoEntityCollision(sp.boundingBox)) {
-					world.spawnEntityInWorld(sp);
-					break;
+					EntityBoneSpider sp = new EntityBoneSpider(world);
+					sp.setLocationAndAngles(sx + 0.5D, sy + 0.05D, sz + 0.5D, rand.nextFloat() * 360.0F, 0.0F);
+					if(world.checkNoEntityCollision(sp.boundingBox)) {
+						world.spawnEntityInWorld(sp);
+						break;
+					}
 				}
 			}
 		}
@@ -593,6 +646,96 @@ public class EuropaFishSpawner {
 				&& rand.nextInt(8) == 0) {
 			tryRegrowLimestoneStalagmite(world, player, rand);
 		}
+
+		// 老存档同样可自然长出欧罗巴原生植物（钙化骨苇 / 硅刺黑蕨 / 蚀雾捕酸笼）
+		if(rand.nextInt(5) == 0) {
+			tryRegrowEuropaNativePlants(world, player, rand);
+		}
+	}
+
+	@SuppressWarnings("unchecked")
+	private static void tryRegrowEuropaNativePlants(World world, EntityPlayer player, Random rand) {
+		double angle = rand.nextDouble() * Math.PI * 2.0D;
+		double dist = 26.0D + rand.nextDouble() * 36.0D;
+		int sx = MathHelper.floor_double(player.posX + Math.cos(angle) * dist);
+		int sz = MathHelper.floor_double(player.posZ + Math.sin(angle) * dist);
+		if(!world.blockExists(sx, 64, sz)) return;
+
+		int sy = findDryLandSurfaceY(world, sx, sz);
+		if(sy < EuropaLostMode.SEA_LEVEL) return;
+		if(com.makentmgreatagain.europa.EuropaCleanRoomManager.getAtmosphereHaze(world, sx, sy, sz) < 0.35F) return;
+
+		Block ground = world.getBlock(sx, sy - 1, sz);
+		if(ground == null || !world.isAirBlock(sx, sy, sz)) return;
+
+		// 1) 钙化骨苇：即使在已加载过的旧区块上，只要连续裸露石灰石面积 >= 5×5，即可低频凭空生长（黑蕨不会凭空再生）
+		if(ModBlocks.calcified_bone_reed != null && com.hbm.blocks.ModBlocks.stone_resource != null
+				&& isLargeLimestonePatch5x5(world, sx, sy - 1, sz)
+				&& ModBlocks.calcified_bone_reed.canPlaceBlockAt(world, sx, sy, sz)) {
+			for(int dx = -4; dx <= 4; dx += 2) {
+				for(int dz = -4; dz <= 4; dz += 2) {
+					if(world.getBlock(sx + dx, sy, sz + dz) == ModBlocks.calcified_bone_reed) return;
+				}
+			}
+			int h = 1 + rand.nextInt(3);
+			for(int k = 0; k < h; k++) {
+				if(!world.isAirBlock(sx, sy + k, sz)) break;
+				world.setBlock(sx, sy + k, sz, ModBlocks.calcified_bone_reed, 0, 2);
+			}
+			return;
+		}
+
+		// 2) 荒岩与高污染区 -> 蚀雾捕酸笼（110 HP 扎根捕食植物，96 格内至多 3 株，高污染区刷新概率翻倍）
+		boolean highPoll = EuropaPollutionHelper.isHighPollution(world, sx, sy, sz);
+		if(rand.nextInt(highPoll ? 4 : 9) == 0 && hasClearHeadroom(world, sx, sy, sz, 1, 3)) {
+			AxisAlignedBB box = AxisAlignedBB.getBoundingBox(
+					player.posX - 96.0D, 1.0D, player.posZ - 96.0D,
+					player.posX + 96.0D, 160.0D, player.posZ + 96.0D);
+			List<EntityAcidPitcher> pitchers = world.getEntitiesWithinAABB(EntityAcidPitcher.class, box);
+			int wildCount = 0;
+			if(pitchers != null) {
+				for(int i = 0; i < pitchers.size(); i++) {
+					if(!pitchers.get(i).isTamed()) wildCount++;
+				}
+			}
+			if(wildCount < MAX_ACID_PITCHER) {
+				EntityAcidPitcher pitcher = new EntityAcidPitcher(world);
+				pitcher.setLocationAndAngles(sx + 0.5D, sy + 0.02D, sz + 0.5D, rand.nextFloat() * 360.0F, 0.0F);
+				if(world.checkNoEntityCollision(pitcher.boundingBox)) {
+					world.spawnEntityInWorld(pitcher);
+				}
+			}
+		}
+	}
+
+	/** 校验以 (cx, groundY, cz) 为中心的 5×5 区域是否全为裸露 HBM 石灰石地表（允许 ±1 格缓坡）。 */
+	private static boolean isLargeLimestonePatch5x5(World world, int cx, int groundY, int cz) {
+		Block stoneRes = com.hbm.blocks.ModBlocks.stone_resource;
+		if(stoneRes == null) return false;
+		int limeMeta = com.hbm.blocks.BlockEnums.EnumStoneType.LIMESTONE.ordinal();
+		// 中心格快速前置短路，非石灰石零循环开销
+		if(world.getBlock(cx, groundY, cz) != stoneRes || world.getBlockMetadata(cx, groundY, cz) != limeMeta) {
+			return false;
+		}
+		for(int dx = -2; dx <= 2; dx++) {
+			for(int dz = -2; dz <= 2; dz++) {
+				int x = cx + dx;
+				int z = cz + dz;
+				boolean found = false;
+				for(int dy = -1; dy <= 1; dy++) {
+					int y = groundY + dy;
+					if(y < 2 || y > 250) continue;
+					if(world.getBlock(x, y, z) == stoneRes
+							&& world.getBlockMetadata(x, y, z) == limeMeta
+							&& world.isAirBlock(x, y + 1, z)) {
+						found = true;
+						break;
+					}
+				}
+				if(!found) return false;
+			}
+		}
+		return true;
 	}
 
 	private static void tryRegrowLimestoneStalagmite(World world, EntityPlayer player, Random rand) {
@@ -703,7 +846,22 @@ public class EuropaFishSpawner {
 		return true;
 	}
 
-	private static boolean isNearVolcanicHabitat(World world, int cx, int cy, int cz) {
+	private static boolean isInsideAnyPlayer5x5Chunks(World world, int chunkX, int chunkZ) {
+		if(world == null || world.playerEntities == null) return false;
+		for(int i = 0; i < world.playerEntities.size(); i++) {
+			Object o = world.playerEntities.get(i);
+			if(!(o instanceof EntityPlayer)) continue;
+			EntityPlayer p = (EntityPlayer) o;
+			int pcx = MathHelper.floor_double(p.posX) >> 4;
+			int pcz = MathHelper.floor_double(p.posZ) >> 4;
+			if(Math.abs(chunkX - pcx) <= 2 && Math.abs(chunkZ - pcz) <= 2) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	public static boolean isNearVolcanicHabitat(World world, int cx, int cy, int cz) {
 		for(int dx = -8; dx <= 8; dx += 4) {
 			for(int dy = -6; dy <= 4; dy += 3) {
 				int ty = cy + dy;

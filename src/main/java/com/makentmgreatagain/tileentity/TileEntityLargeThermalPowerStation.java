@@ -179,7 +179,7 @@ public class TileEntityLargeThermalPowerStation extends com.hbm.tileentity.TileE
         lastProduction = 0;
         lastConsumption = 0;
         int burn = heatPerTick();
-        if(enabled && heat >= burn) {
+        if(enabled && heat >= burn && com.makentmgreatagain.hook.EuropaMachineEnvHook.consumeCombustionOxygen(this, true)) {
             heat -= burn;
             lastConsumption = burn;
             long prod = POWER_BASE;

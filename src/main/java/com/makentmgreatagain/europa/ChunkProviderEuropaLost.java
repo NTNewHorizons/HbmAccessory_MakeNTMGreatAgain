@@ -1057,9 +1057,27 @@ public class ChunkProviderEuropaLost implements IChunkProvider {
 			}
 
 			// 1b++) 火山中心岩浆喉口与初始凝固矿壳：当本区块落入某座复式火山正中心时安装火山核心 TileEntity，
-			//       并激活本区块内所有热液喷口的 TileEntityHydrothermalVent（provideChunk 直接写方块数组不会自动建 TE）
-			installVolcanoCenterHeart(chunkX, chunkZ, baseX, baseZ);
-			activateChunkHydrothermalVents(chunkX, chunkZ, baseX, baseZ);
+			//       仅当邻域存在火山地貌时才扫描热液喷口，避免在纯海域区块白扫 14,848 格
+			FeatureNode[] nearbyFeatures = collectNearbyFeatures(centerX, centerZ);
+			boolean nearVolcano = (centerTerrain == TERRAIN_VOLCANO);
+			if(!nearVolcano) {
+				for(int i = 0; i < nearbyFeatures.length; i++) {
+					FeatureNode fn = nearbyFeatures[i];
+					if(fn != null && fn.terrain == TERRAIN_VOLCANO) {
+						double dx = centerX - fn.cx;
+						double dz = centerZ - fn.cz;
+						double lim = fn.radius + 24.0D;
+						if(dx * dx + dz * dz <= lim * lim) {
+							nearVolcano = true;
+							break;
+						}
+					}
+				}
+			}
+			if(nearVolcano) {
+				installVolcanoCenterHeart(chunkX, chunkZ, baseX, baseZ, nearbyFeatures);
+				activateChunkHydrothermalVents(chunkX, chunkZ, baseX, baseZ);
+			}
 
 			// 石灰石：欧罗巴地下彻底不生成，仅在海平面以上突出的硫蚀礁岛地表地形生成
 			if(centerTerrain == TERRAIN_ATOLL) {
@@ -1067,8 +1085,14 @@ public class ChunkProviderEuropaLost implements IChunkProvider {
 				genHbmOre(com.hbm.blocks.ModBlocks.stone_resource, EnumStoneType.LIMESTONE.ordinal(),
 						surfaceLimeVeins, 14, EuropaLostMode.SEA_LEVEL + 1, 104, eelooRock, baseX, baseZ, eelooOreMeta);
 			}
-			// 大面积石灰石地表：生成正立石灰石笋（~65% 真矿物石笋 / ~35% 伪装氟晶石魔石笋，挖掘前毫无区别）
-			populateLimestoneStalagmites(baseX, baseZ);
+			// 大面积石灰石地表：仅在可能含石灰石的礁岛/拱门地貌尝试生成石灰石笋，彻底消除海域白跑与跨区块级联生成
+			if(centerTerrain == TERRAIN_ATOLL || centerTerrain == TERRAIN_ARCH) {
+				populateLimestoneStalagmites(baseX, baseZ);
+			}
+			// 欧罗巴特有原生植物（钙化骨苇 / 硅刺黑蕨 / 蚀雾捕酸笼）
+			if(centerTerrain == TERRAIN_ATOLL || centerTerrain == TERRAIN_ARCH || centerTerrain == TERRAIN_VOLCANO || nearVolcano) {
+				populateEuropaNativePlants(baseX, baseZ, centerTerrain, nearVolcano);
+			}
 
 			Block alexOre = ModBlocks.eeloo_ore_alexandrite != null ? ModBlocks.eeloo_ore_alexandrite : com.hbm.blocks.ModBlocks.ore_alexandrite;
 			if(alexOre != null && WorldConfig.alexandriteSpawn > 0
@@ -1076,8 +1100,8 @@ public class ChunkProviderEuropaLost implements IChunkProvider {
 				genHbmOre(alexOre, 0, 1, scaleVeinSize(3), 5, 18, eelooRock, baseX, baseZ, 0);
 			}
 
-			// 1c) HBM 片麻岩深沟与火山脊伴生矿（生成概率 +15%，矿脉面积 +50%；已移除 ore_gneiss_gas / ore_gneiss_asbestos）
-			if(stoneGneiss != null) {
+			// 1c) HBM 片麻岩深沟与火山脊伴生矿（仅在含片麻岩的火山/蓝洞/深沟海底区块生成，跳过浅海 64 次空扫）
+			if(stoneGneiss != null && (nearVolcano || centerTerrain == TERRAIN_SINKHOLE || getSeabedHeight(centerX, centerZ) <= 25)) {
 				int maxGneissY = (centerTerrain == TERRAIN_VOLCANO) ? 104 : 26;
 				genHbmOre(com.hbm.blocks.ModBlocks.ore_gneiss_iron,     0, scaleVeins(18, 1.15D), scaleVeinSize(6), 12, maxGneissY, stoneGneiss, baseX, baseZ, 0);
 				genHbmOre(com.hbm.blocks.ModBlocks.ore_gneiss_gold,     0, scaleVeins(8,  1.15D), scaleVeinSize(6), 12, maxGneissY, stoneGneiss, baseX, baseZ, 0);
@@ -1145,8 +1169,9 @@ public class ChunkProviderEuropaLost implements IChunkProvider {
 		int placed = 0;
 
 		for(int attempt = 0; attempt < 26 && placed < maxInChunk; attempt++) {
-			int wx = baseX + 1 + this.rand.nextInt(14);
-			int wz = baseZ + 1 + this.rand.nextInt(14);
+			// 严格留出 3 格内边距，确保 ±2 邻格检查与放置完全落在本区块 [baseX+1..baseX+14] 内，杜绝级联区块生成
+			int wx = baseX + 3 + this.rand.nextInt(10);
+			int wz = baseZ + 3 + this.rand.nextInt(10);
 			int topY = Math.min(140, this.worldObj.getHeightValue(wx, wz));
 			int groundY = -1;
 			for(int y = topY; y >= EuropaLostMode.SEA_LEVEL + 1; y--) {
@@ -1195,6 +1220,99 @@ public class ChunkProviderEuropaLost implements IChunkProvider {
 		}
 	}
 
+	/**
+	 * 在欧罗巴新生成区块布置 3 种特有原生植物（严格内缩 3 格防级联生成）：
+	 * <ul>
+	 *   <li><b>钙化骨苇</b>：酸海沿岸与礁岛低滩（SEA_LEVEL .. SEA_LEVEL + 9），1~3 格高成簇生长；</li>
+	 *   <li><b>硅刺黑蕨</b>：火山玄武岩地表与热区岩坡；</li>
+	 *   <li><b>蚀雾捕酸笼</b>：荒岩洼地稀疏分布（远离初始出生基地 64 格以上）。</li>
+	 * </ul>
+	 */
+	private void populateEuropaNativePlants(int baseX, int baseZ, int centerTerrain, boolean nearVolcano) {
+		// 1) 钙化骨苇（酸海沿岸 / 石灰岩滩）
+		if(ModBlocks.calcified_bone_reed != null && (centerTerrain == TERRAIN_ATOLL || centerTerrain == TERRAIN_ARCH)) {
+			int reedPlaced = 0;
+			int reedCap = 2 + this.rand.nextInt(4);
+			for(int attempt = 0; attempt < 18 && reedPlaced < reedCap; attempt++) {
+				int wx = baseX + 3 + this.rand.nextInt(10);
+				int wz = baseZ + 3 + this.rand.nextInt(10);
+				int topY = Math.min(EuropaLostMode.SEA_LEVEL + 10, this.worldObj.getHeightValue(wx, wz));
+				int groundY = -1;
+				for(int y = topY; y >= EuropaLostMode.SEA_LEVEL; y--) {
+					Block b = this.worldObj.getBlock(wx, y, wz);
+					if(b == null || b.isAir(this.worldObj, wx, y, wz)) continue;
+					if(com.makentmgreatagain.europa.BlockCalcifiedBoneReed.isValidSubstrate(b)) {
+						groundY = y;
+					}
+					break;
+				}
+				if(groundY < EuropaLostMode.SEA_LEVEL || groundY > EuropaLostMode.SEA_LEVEL + 8) continue;
+				if(!this.worldObj.isAirBlock(wx, groundY + 1, wz)) continue;
+				if(!ModBlocks.calcified_bone_reed.canPlaceBlockAt(this.worldObj, wx, groundY + 1, wz)) continue;
+
+				int h = 1 + this.rand.nextInt(3);
+				for(int k = 0; k < h; k++) {
+					if(!this.worldObj.isAirBlock(wx, groundY + 1 + k, wz)) break;
+					this.worldObj.setBlock(wx, groundY + 1 + k, wz, ModBlocks.calcified_bone_reed, 0, 2);
+				}
+				reedPlaced++;
+			}
+		}
+
+		// 2) 硅刺黑蕨（火山玄武岩带）
+		if(ModBlocks.silica_thorn_fern != null && (centerTerrain == TERRAIN_VOLCANO || nearVolcano)) {
+			int fernPlaced = 0;
+			int fernCap = 2 + this.rand.nextInt(4);
+			for(int attempt = 0; attempt < 20 && fernPlaced < fernCap; attempt++) {
+				int wx = baseX + 3 + this.rand.nextInt(10);
+				int wz = baseZ + 3 + this.rand.nextInt(10);
+				int topY = Math.min(138, this.worldObj.getHeightValue(wx, wz));
+				int groundY = -1;
+				for(int y = topY; y >= EuropaLostMode.SEA_LEVEL + 1; y--) {
+					Block b = this.worldObj.getBlock(wx, y, wz);
+					if(b == null || b.isAir(this.worldObj, wx, y, wz)) continue;
+					if(com.hbm.blocks.ModBlocks.basalt != null && b == com.hbm.blocks.ModBlocks.basalt) {
+						groundY = y;
+					}
+					break;
+				}
+				if(groundY < EuropaLostMode.SEA_LEVEL + 1) continue;
+				if(!this.worldObj.isAirBlock(wx, groundY + 1, wz)) continue;
+				this.worldObj.setBlock(wx, groundY + 1, wz, ModBlocks.silica_thorn_fern, 0, 2);
+				fernPlaced++;
+			}
+		}
+
+		// 3) 蚀雾捕酸笼（110 HP 扎根肉食植物：稀疏分布于荒岩陆地，远离初始基地 64 格外，和平模式不刷）
+		if(this.worldObj.difficultySetting != net.minecraft.world.EnumDifficulty.PEACEFUL
+				&& (centerTerrain == TERRAIN_ATOLL || centerTerrain == TERRAIN_ARCH) && this.rand.nextInt(9) == 0) {
+			int wx = baseX + 4 + this.rand.nextInt(8);
+			int wz = baseZ + 4 + this.rand.nextInt(8);
+			if((long) wx * (long) wx + (long) wz * (long) wz > 64L * 64L) {
+				int topY = Math.min(132, this.worldObj.getHeightValue(wx, wz));
+				int groundY = -1;
+				for(int y = topY; y >= EuropaLostMode.SEA_LEVEL + 1; y--) {
+					Block b = this.worldObj.getBlock(wx, y, wz);
+					if(b == null || b.isAir(this.worldObj, wx, y, wz)) continue;
+					if(b.getMaterial().isSolid() && b.isOpaqueCube()) {
+						groundY = y;
+					}
+					break;
+				}
+				if(groundY >= EuropaLostMode.SEA_LEVEL + 1
+						&& this.worldObj.isAirBlock(wx, groundY + 1, wz)
+						&& this.worldObj.isAirBlock(wx, groundY + 2, wz)
+						&& this.worldObj.isAirBlock(wx, groundY + 3, wz)) {
+					com.makentmgreatagain.europa.entity.EntityAcidPitcher pitcher =
+							new com.makentmgreatagain.europa.entity.EntityAcidPitcher(this.worldObj);
+					pitcher.setLocationAndAngles(wx + 0.5D, groundY + 1.0D, wz + 0.5D,
+							this.rand.nextFloat() * 360.0F, 0.0F);
+					this.worldObj.spawnEntityInWorld(pitcher);
+				}
+			}
+		}
+	}
+
 	private void genHbmOre(Block ore, int metaMode, int veins, int size, int minY, int maxY,
 			Block target, int baseX, int baseZ, int eelooOreMeta) {
 		if(ore == null || target == null || veins <= 0 || size <= 0) return;
@@ -1215,9 +1333,8 @@ public class ChunkProviderEuropaLost implements IChunkProvider {
 	}
 
 	/** 若当前区块包含某座复式火山的正中心，在火山口湖底放置不可破坏的岩浆喉口核心并预凝一圈火山凝晶矿。 */
-	private void installVolcanoCenterHeart(int chunkX, int chunkZ, int baseX, int baseZ) {
-		if(ModBlocks.volcano_magma_vent == null) return;
-		FeatureNode[] nearby = collectNearbyFeatures(baseX + 8, baseZ + 8);
+	private void installVolcanoCenterHeart(int chunkX, int chunkZ, int baseX, int baseZ, FeatureNode[] nearby) {
+		if(ModBlocks.volcano_magma_vent == null || nearby == null) return;
 		for(int i = 0; i < nearby.length; i++) {
 			FeatureNode n = nearby[i];
 			if(n == null || n.terrain != TERRAIN_VOLCANO) continue;

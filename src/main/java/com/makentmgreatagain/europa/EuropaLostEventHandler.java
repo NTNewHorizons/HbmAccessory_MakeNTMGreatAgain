@@ -91,11 +91,62 @@ public class EuropaLostEventHandler {
 
 	private static final Set<World> GUARDED_WORLDS = Collections.newSetFromMap(new WeakHashMap<World, Boolean>());
 	private static final Map<UUID, Integer> ATMOS_EXPOSURE = new HashMap<UUID, Integer>();
-	private static final Map<UUID, Float> LAST_SENT_HAZE = new HashMap<UUID, Float>();
+	private static final Map<UUID, AtmosSyncSnapshot> LAST_SYNC = new HashMap<UUID, AtmosSyncSnapshot>();
+	private static final Map<UUID, Long> HYPOXIA_HINT_COOLDOWN = new HashMap<UUID, Long>();
+
+	private static final class AtmosSyncSnapshot {
+		final boolean inEuropa;
+		final int dim;
+		final int hazeMilli;
+		final byte roomStatus;
+		final int o2Permille;
+		final int co2Permille;
+		final int otherPermille;
+		final int pressureTenths;
+		final byte hazardFlags;
+		final boolean hasDetector;
+		final int volume;
+		final int otherTypes;
+
+		AtmosSyncSnapshot(boolean inEuropa, int dim, int hazeMilli, byte roomStatus,
+				int o2Permille, int co2Permille, int otherPermille, int pressureTenths,
+				byte hazardFlags, boolean hasDetector, int volume, int otherTypes) {
+			this.inEuropa = inEuropa;
+			this.dim = dim;
+			this.hazeMilli = hazeMilli;
+			this.roomStatus = roomStatus;
+			this.o2Permille = o2Permille;
+			this.co2Permille = co2Permille;
+			this.otherPermille = otherPermille;
+			this.pressureTenths = pressureTenths;
+			this.hazardFlags = hazardFlags;
+			this.hasDetector = hasDetector;
+			this.volume = volume;
+			this.otherTypes = otherTypes;
+		}
+
+		boolean matches(AtmosSyncSnapshot o) {
+			return o != null
+					&& inEuropa == o.inEuropa
+					&& dim == o.dim
+					&& Math.abs(hazeMilli - o.hazeMilli) < 10
+					&& roomStatus == o.roomStatus
+					&& o2Permille == o.o2Permille
+					&& co2Permille == o.co2Permille
+					&& otherPermille == o.otherPermille
+					&& pressureTenths == o.pressureTenths
+					&& hazardFlags == o.hazardFlags
+					&& hasDetector == o.hasDetector
+					&& volume == o.volume
+					&& otherTypes == o.otherTypes;
+		}
+	}
 	private static final List<PendingEnvAction> PENDING_ENV = new ArrayList<PendingEnvAction>();
 	private static final String TAG_INITIAL_SPAWNED = "mnga_europa_initial_spawned";
 	public static final DamageSource DMG_ACID_MIST = new DamageSource("mnga.acid_mist").setDamageBypassesArmor();
 	public static final DamageSource DMG_ACID_RAIN = new DamageSource("mnga.acid_rain").setDamageBypassesArmor();
+	public static final DamageSource DMG_HYPOXIA = new DamageSource("mnga.hypoxia").setDamageBypassesArmor();
+	public static final DamageSource DMG_TOXIC_GAS = new DamageSource("mnga.toxic_gas").setDamageBypassesArmor();
 
 	private static final class PendingEnvAction {
 		final int dimId;
@@ -193,7 +244,18 @@ public class EuropaLostEventHandler {
 		if(!living.isInWater()) return;
 		if(living instanceof com.makentmgreatagain.europa.entity.EntityEuropaFish
 				|| living instanceof com.makentmgreatagain.europa.entity.EntitySeabedCentipede) return;
-		if(living instanceof EntityPlayer && ((EntityPlayer) living).capabilities.isFlying) return;
+		if(living instanceof EntityPlayer) {
+			EntityPlayer player = (EntityPlayer) living;
+			if(player.capabilities.isFlying) return;
+			if(ItemAcidFlippersMod.hasEquipped(player)) {
+				// 佩戴靴子「耐酸脚蹼」：完全抵消酸腐核海水 50% 粘稠减速（恢复至与原版水中一致的速度），
+				// 并在水中/酸海中支持按住 Shift 顺畅下潜（与 Space 上浮速度相当）
+				if(player.isSneaking() && !player.onGround) {
+					player.motionY = Math.max(-0.22D, player.motionY - 0.045D);
+				}
+				return;
+			}
+		}
 
 		int bx = MathHelper.floor_double(living.posX);
 		int bz = MathHelper.floor_double(living.posZ);
@@ -243,7 +305,7 @@ public class EuropaLostEventHandler {
 
 		if(!player.isEntityAlive() || !EuropaLostMode.isEuropaWorld(player.worldObj)) {
 			ATMOS_EXPOSURE.remove(uid);
-			if(LAST_SENT_HAZE.remove(uid) != null && player instanceof EntityPlayerMP && ModNetwork.NETWORK != null) {
+			if(LAST_SYNC.remove(uid) != null && player instanceof EntityPlayerMP && ModNetwork.NETWORK != null) {
 				int dim = player.worldObj.provider != null ? player.worldObj.provider.dimensionId : player.dimension;
 				ModNetwork.NETWORK.sendTo(new EuropaAtmosphereSyncPacket(0.0F, false, dim), (EntityPlayerMP) player);
 			}
@@ -261,20 +323,21 @@ public class EuropaLostEventHandler {
 		Block eyeBlock = player.worldObj.getBlock(px, pyEye, pz);
 		boolean submerged = (eyeBlock == ModBlocks.acid_nuclear_seawater || eyeBlock == Blocks.water || eyeBlock == Blocks.flowing_water);
 
-		// 同步当前坐标雾霾浓度至客户端（含创造模式，便于实时查看未封闭慢渗与洗涤机缓慢清除效果）
-		// 航天版中若玩家身处航天版原生空气泵/密封舱维持的可呼吸室内（按坐标检查房间大气，不受宇航服影响），同样视为无雾霾洁净室内
-		float roomHaze = EuropaCleanRoomManager.getAtmosphereHaze(player.worldObj, px, pyEye, pz);
+		// 同步当前坐标雾霾浓度与所在舱室气池状态至客户端（含创造模式，便于实时查看 O2/CO2/杂气与泄压状态）
+		EuropaRoomAtmosphere roomAtm = EuropaCleanRoomManager.getRoomAtmosphereAt(player.worldObj, px, pyEye, pz);
+		float roomHaze = roomAtm != null ? roomAtm.getEffectiveHaze() : 1.0F;
 		if(roomHaze > 0.0F && (EuropaSpaceCompat.isBreathableBySpaceModAt(player.worldObj, px, pyEye, pz)
 				|| EuropaSpaceCompat.isBreathableBySpaceModAt(player.worldObj, px, MathHelper.floor_double(player.posY + 0.5D), pz))) {
 			roomHaze = 0.0F;
 		}
-		syncHazeToClient(player, roomHaze);
+		syncAtmosphereToClient(player, roomHaze, roomAtm);
 
 		if(player.capabilities.isCreativeMode) {
 			ATMOS_EXPOSURE.remove(uid);
 			return;
 		}
 		boolean deductTick = (player.ticksExisted % 10) == 0;
+		boolean secondTick = (player.ticksExisted % 20) == 0;
 
 		// ---- 情况 A：潜入海底（强制要求有氧 PLSS，消耗氧气） ----
 		if(submerged) {
@@ -295,7 +358,66 @@ public class EuropaLostEventHandler {
 			return;
 		}
 
-		// ---- 情况 B：身处正压空气洗涤机维持的严密洁净室内（雾霾 < 35% 即安全），或航天版空气泵可呼吸室内 ----
+		// ---- 情况 B：身处正压空气洗涤机维持的洁净室（或正在缓慢泄压的舱室）----
+		if(roomAtm != null && roomAtm.getRawAirRatio() < 0.35F) {
+			decayExposure(uid, 4);
+			boolean wearingFueledPlss = isWearingFueledPlss(player);
+			float o2Ratio = roomAtm.getO2Ratio();
+			float[] hz = roomAtm.computeHazardGasRatios();
+			float toxicRatio = hz[0];
+			float corrosiveRatio = hz[1];
+
+			if(wearingFueledPlss) {
+				// 穿戴有氧 PLSS 时不消耗房间氧气且免疫缺氧/毒气；若室内低氧或毒气超标则由 PLSS 自身按室外速率供氧
+				if(o2Ratio < 0.15F || toxicRatio >= 0.02F) {
+					hasActivePlssAndConsume(player, 1, deductTick);
+				}
+			} else if(secondTick) {
+				// 未戴有氧 PLSS：单人呼吸消耗 80 mB/s O2，产出 80 mB/s CO2（3–6 人同时在舱内即可超过单台洗涤机产氧速率）
+				roomAtm.consumeOxygenProduceCO2(80.0F, false);
+				o2Ratio = roomAtm.getO2Ratio();
+
+				if(o2Ratio < 0.05F) {
+					// < 5%：严重窒息
+					player.addPotionEffect(new PotionEffect(Potion.moveSlowdown.id, 45, 1));
+					player.addPotionEffect(new PotionEffect(Potion.digSlowdown.id, 45, 1));
+					player.attackEntityFrom(DMG_HYPOXIA, 4.0F);
+					sendRateLimitedHint(player, "mnga.europa.hypoxia.suffocating", EnumChatFormatting.DARK_RED);
+				} else if(o2Ratio < 0.10F) {
+					// < 10%：持续掉血
+					player.addPotionEffect(new PotionEffect(Potion.moveSlowdown.id, 45, 0));
+					player.addPotionEffect(new PotionEffect(Potion.digSlowdown.id, 45, 0));
+					player.attackEntityFrom(DMG_HYPOXIA, 1.5F);
+					sendRateLimitedHint(player, "mnga.europa.hypoxia.severe", EnumChatFormatting.RED);
+				} else if(o2Ratio < 0.15F) {
+					// < 15%：呼吸困难
+					player.addPotionEffect(new PotionEffect(Potion.moveSlowdown.id, 45, 0));
+					player.addPotionEffect(new PotionEffect(Potion.digSlowdown.id, 45, 0));
+					sendRateLimitedHint(player, "mnga.europa.hypoxia.mild", EnumChatFormatting.YELLOW);
+				}
+			}
+
+			// 室内顽固杂气毒/腐蚀效应（>= 2% 起生效，>= 5% 加重）
+			if(secondTick) {
+				if(toxicRatio >= 0.02F && !wearingFueledPlss && !hasAcidMistProtection(player)) {
+					if(toxicRatio >= 0.05F) {
+						player.addPotionEffect(new PotionEffect(Potion.poison.id, 60, 1));
+						player.addPotionEffect(new PotionEffect(Potion.confusion.id, 80, 0));
+						player.attackEntityFrom(DMG_TOXIC_GAS, 1.0F);
+					} else {
+						player.addPotionEffect(new PotionEffect(Potion.poison.id, 60, 0));
+					}
+					sendRateLimitedHint(player, "mnga.europa.gas.toxic_warn", EnumChatFormatting.LIGHT_PURPLE);
+				}
+				if(corrosiveRatio >= 0.02F && !ItemAcidProofMod.hasFullArmorSet(player)) {
+					float dmg = corrosiveRatio >= 0.05F ? 2.0F : 1.0F;
+					player.attackEntityFrom(DMG_ACID_MIST, dmg);
+					player.worldObj.playSoundAtEntity(player, "random.fizz", 0.45F, 1.2F);
+					sendRateLimitedHint(player, "mnga.europa.gas.corrosive_warn", EnumChatFormatting.GREEN);
+				}
+			}
+			return;
+		}
 		if(roomHaze < 0.35F || EuropaSpaceCompat.isBreathableBySpaceMod(player)) {
 			decayExposure(uid, 4);
 			return;
@@ -398,15 +520,102 @@ public class EuropaLostEventHandler {
 		}
 	}
 
-	private static void syncHazeToClient(EntityPlayer player, float haze) {
+	private static boolean isWearingFueledPlss(EntityPlayer player) {
+		ItemStack plss = ItemEuropaPLSS.getInstalledPLSS(player);
+		return plss != null && ItemEuropaPLSS.getOxygen(plss) > 0;
+	}
+
+	private static void sendRateLimitedHint(EntityPlayer player, String langKey, EnumChatFormatting color) {
+		if(player == null || player.worldObj == null || player.worldObj.isRemote) return;
+		long now = player.worldObj.getTotalWorldTime();
+		UUID uid = player.getUniqueID();
+		Long prev = HYPOXIA_HINT_COOLDOWN.get(uid);
+		if(prev != null && (now - prev.longValue()) < 120L) return;
+		HYPOXIA_HINT_COOLDOWN.put(uid, Long.valueOf(now));
+		ChatComponentTranslation msg = new ChatComponentTranslation(langKey);
+		msg.getChatStyle().setColor(color);
+		player.addChatComponentMessage(msg);
+	}
+
+	private static void syncAtmosphereToClient(EntityPlayer player, float haze, EuropaRoomAtmosphere roomAtm) {
 		if(!(player instanceof EntityPlayerMP) || ModNetwork.NETWORK == null) return;
 		UUID uid = player.getUniqueID();
-		Float prev = LAST_SENT_HAZE.get(uid);
-		if(prev == null || Math.abs(prev.floatValue() - haze) >= 0.02F || (player.ticksExisted % 40) == 0) {
-			LAST_SENT_HAZE.put(uid, Float.valueOf(haze));
-			int dim = (player.worldObj != null && player.worldObj.provider != null)
-					? player.worldObj.provider.dimensionId : player.dimension;
-			ModNetwork.NETWORK.sendTo(new EuropaAtmosphereSyncPacket(haze, true, dim), (EntityPlayerMP) player);
+		boolean hasDetector = ItemAtmosphereDetector.hasDetectorInInventory(player);
+		int dim = (player.worldObj != null && player.worldObj.provider != null)
+				? player.worldObj.provider.dimensionId : player.dimension;
+
+		byte st = -1;
+		float o2 = 0.0F, co2 = 0.0F, other = 0.0F;
+		byte hzFlags = 0;
+		int vol = 0;
+		int otherTypes = 0;
+		List<Map.Entry<String, Float>> topAll = null;
+
+		if(roomAtm != null) {
+			st = (byte) roomAtm.getStatus();
+			o2 = roomAtm.getO2Ratio();
+			co2 = roomAtm.getCO2Ratio();
+			other = roomAtm.getOtherGasRatio();
+			vol = roomAtm.getVolume();
+			float[] hz = roomAtm.computeHazardGasRatios();
+			if(hz[0] >= 0.02F) hzFlags |= 1;
+			if(hz[1] >= 0.02F) hzFlags |= 2;
+			if(hasDetector) {
+				topAll = roomAtm.getTopOtherGases(32);
+				otherTypes = topAll.size();
+			}
+		}
+		float pressureKpa = hasDetector
+				? ItemAtmosphereDetector.computeCurrentPressureKpa(player.worldObj, roomAtm)
+				: 101.3F;
+
+		AtmosSyncSnapshot cur = new AtmosSyncSnapshot(
+				true, dim, Math.round(haze * 1000.0F), st,
+				Math.round(o2 * 1000.0F), Math.round(co2 * 1000.0F), Math.round(other * 1000.0F),
+				Math.round(pressureKpa * 10.0F), hzFlags, hasDetector, vol, otherTypes);
+
+		AtmosSyncSnapshot prev = LAST_SYNC.get(uid);
+		boolean heartbeat = (hasDetector || roomAtm != null) ? (player.ticksExisted % 20 == 0) : (player.ticksExisted % 40 == 0);
+		if(prev == null || !cur.matches(prev) || heartbeat) {
+			LAST_SYNC.put(uid, cur);
+			EuropaAtmosphereSyncPacket pkt = new EuropaAtmosphereSyncPacket(
+					haze, true, dim, st, o2, co2, other, hzFlags);
+			if(hasDetector) {
+				pkt.hasDetectorDetail = true;
+				pkt.pressureKpa = pressureKpa;
+				if(roomAtm != null) {
+					pkt.roomVolume = vol;
+					pkt.roomRawRatio = roomAtm.getRawAirRatio();
+					pkt.roomSmokeRatio = roomAtm.getSmokeRatio();
+					pkt.roomSteamRatio = roomAtm.getSteamRatio();
+					pkt.totalOtherGasTypes = otherTypes;
+					int sendCount = topAll != null ? Math.min(6, topAll.size()) : 0;
+					pkt.otherGasNames = new String[sendCount];
+					pkt.otherGasRatios = new float[sendCount];
+					pkt.otherGasFlags = new byte[sendCount];
+					float totalMb = roomAtm.getTotalGasMb();
+					for(int i = 0; i < sendCount; i++) {
+						Map.Entry<String, Float> e = topAll.get(i);
+						pkt.otherGasNames[i] = e.getKey();
+						pkt.otherGasRatios[i] = totalMb > 0.0F ? (e.getValue().floatValue() / totalMb) : 0.0F;
+						byte gf = 0;
+						com.hbm.inventory.fluid.FluidType ft = com.hbm.inventory.fluid.Fluids.fromName(e.getKey());
+						if(ft != null) {
+							if(EuropaRoomAtmosphere.isToxicGas(ft)) gf |= 1;
+							if(EuropaRoomAtmosphere.isCorrosiveGas(ft)) gf |= 2;
+							if(EuropaRoomAtmosphere.isFlammableGas(ft)) gf |= 4;
+						}
+						pkt.otherGasFlags[i] = gf;
+					}
+				} else {
+					pkt.roomVolume = 0;
+					pkt.roomRawRatio = 1.0F;
+					pkt.roomSmokeRatio = 0.0F;
+					pkt.roomSteamRatio = 0.0F;
+					pkt.totalOtherGasTypes = 0;
+				}
+			}
+			ModNetwork.NETWORK.sendTo(pkt, (EntityPlayerMP) player);
 		}
 	}
 
@@ -621,7 +830,9 @@ public class EuropaLostEventHandler {
 				|| event.entityLiving instanceof com.makentmgreatagain.europa.entity.EntityEuropaFlier
 				|| event.entityLiving instanceof com.makentmgreatagain.europa.entity.EntitySeabedCentipede
 				|| event.entityLiving instanceof com.makentmgreatagain.europa.entity.EntityBoneSpider
-				|| event.entityLiving instanceof com.makentmgreatagain.europa.entity.EntityFluoriteGolem) return;
+				|| event.entityLiving instanceof com.makentmgreatagain.europa.entity.EntityFluoriteGolem
+				|| event.entityLiving instanceof com.makentmgreatagain.europa.entity.EntitySilicaWheel
+				|| event.entityLiving instanceof com.makentmgreatagain.europa.entity.EntityAcidPitcher) return;
 		event.setResult(Event.Result.DENY);
 	}
 
@@ -639,7 +850,9 @@ public class EuropaLostEventHandler {
 				|| living instanceof com.makentmgreatagain.europa.entity.EntityEuropaFlier
 				|| living instanceof com.makentmgreatagain.europa.entity.EntitySeabedCentipede
 				|| living instanceof com.makentmgreatagain.europa.entity.EntityBoneSpider
-				|| living instanceof com.makentmgreatagain.europa.entity.EntityFluoriteGolem) return;
+				|| living instanceof com.makentmgreatagain.europa.entity.EntityFluoriteGolem
+				|| living instanceof com.makentmgreatagain.europa.entity.EntitySilicaWheel
+				|| living instanceof com.makentmgreatagain.europa.entity.EntityAcidPitcher) return;
 		if(!EuropaLostMode.isEuropaWorld(living.worldObj)) return;
 
 		int px = MathHelper.floor_double(living.posX);
@@ -892,7 +1105,7 @@ public class EuropaLostEventHandler {
 		}
 		if(!isEuropa) {
 			if(EuropaLostMode.isEuropaWorld(player.worldObj)) {
-				LAST_SENT_HAZE.remove(player.getUniqueID());
+				LAST_SYNC.remove(player.getUniqueID());
 				EuropaStormManager.syncToPlayer(player);
 			}
 			return;
@@ -911,7 +1124,7 @@ public class EuropaLostEventHandler {
 				placeInCrewQuarters(player);
 			}
 		}
-		LAST_SENT_HAZE.remove(player.getUniqueID());
+		LAST_SYNC.remove(player.getUniqueID());
 		EuropaStormManager.syncToPlayer(player);
 	}
 
@@ -922,7 +1135,7 @@ public class EuropaLostEventHandler {
 		EntityPlayer player = event.player;
 		if(!EuropaLostMode.isEuropaSave(player.worldObj)) {
 			if(EuropaLostMode.isEuropaWorld(player.worldObj)) {
-				LAST_SENT_HAZE.remove(player.getUniqueID());
+				LAST_SYNC.remove(player.getUniqueID());
 				EuropaStormManager.syncToPlayer(player);
 			}
 			return;
@@ -939,7 +1152,8 @@ public class EuropaLostEventHandler {
 			}
 		}
 		ATMOS_EXPOSURE.remove(player.getUniqueID());
-		LAST_SENT_HAZE.remove(player.getUniqueID());
+		LAST_SYNC.remove(player.getUniqueID());
+		HYPOXIA_HINT_COOLDOWN.remove(player.getUniqueID());
 		EuropaStormManager.syncToPlayer(player);
 	}
 
@@ -948,7 +1162,8 @@ public class EuropaLostEventHandler {
 		if(event != null && event.player != null) {
 			UUID uid = event.player.getUniqueID();
 			ATMOS_EXPOSURE.remove(uid);
-			LAST_SENT_HAZE.remove(uid);
+			LAST_SYNC.remove(uid);
+			HYPOXIA_HINT_COOLDOWN.remove(uid);
 		}
 	}
 
@@ -1089,7 +1304,8 @@ public class EuropaLostEventHandler {
 		if(event != null && event.world != null && !event.world.isRemote) {
 			EuropaCleanRoomManager.clearDimension(event.world);
 			ATMOS_EXPOSURE.clear();
-			LAST_SENT_HAZE.clear();
+			LAST_SYNC.clear();
+			HYPOXIA_HINT_COOLDOWN.clear();
 			PENDING_ENV.clear();
 		}
 	}
@@ -1135,6 +1351,40 @@ public class EuropaLostEventHandler {
 		if(GUARDED_WORLDS.add(event.world)) {
 			event.world.addWorldAccess(new PortalBlockerWorldAccess(event.world));
 		}
+	}
+
+	/**
+	 * 潜行右键点击正压空气洗涤机（手持非方块物品如工具/武器/口哨等时原版会跳过 onBlockActivated）：
+	 * 仍触发 5 秒范围标红预览与服务端气密复检；手持方块类物品时放行，保留潜行贴机放置管道/方块的手感。
+	 */
+	@SubscribeEvent(priority = EventPriority.HIGH)
+	public void onAirScrubberSneakInteract(PlayerInteractEvent event) {
+		if(event == null || event.world == null || event.entityPlayer == null) return;
+		if(event.action != PlayerInteractEvent.Action.RIGHT_CLICK_BLOCK) return;
+		if(!event.entityPlayer.isSneaking()) return;
+		ItemStack held = event.entityPlayer.getCurrentEquippedItem();
+		if(held == null || held.getItem() == null) return; // 空手交由 Block.onBlockActivated 自然处理
+		if(held.getItem() instanceof net.minecraft.item.ItemBlock) return; // 保留潜行贴机放置管道/方块
+		Block target = event.world.getBlock(event.x, event.y, event.z);
+		if(!(target instanceof BlockPositiveAirScrubber)) return;
+
+		((BlockPositiveAirScrubber) target).triggerRangePreviewAndRecheck(event.world, event.x, event.y, event.z);
+		event.useItem = Event.Result.DENY;
+		event.useBlock = Event.Result.DENY;
+		event.setCanceled(true);
+	}
+
+	/**
+	 * 玩家在欧罗巴维度右键点击受环境限制的机器（冷却塔 / 室外或未达标洁净室内的精密化工与燃烧设备）时，
+	 * 立即给出清晰原因提示（不阻止打开界面取出物品，也不破坏机器本体）。
+	 */
+	@SubscribeEvent(priority = EventPriority.NORMAL)
+	public void onRestrictedMachineInteract(PlayerInteractEvent event) {
+		if(event == null || event.world == null || event.world.isRemote || event.entityPlayer == null) return;
+		if(event.action != PlayerInteractEvent.Action.RIGHT_CLICK_BLOCK) return;
+		if(!EuropaLostMode.isEuropaWorld(event.world)) return;
+		com.makentmgreatagain.hook.EuropaMachineEnvHook.notifyPlayerOnBlockInteract(
+				event.world, event.x, event.y, event.z, event.entityPlayer);
 	}
 
 	/**
@@ -1203,7 +1453,7 @@ public class EuropaLostEventHandler {
 	public void onPlayerChangedDimension(PlayerChangedDimensionEvent event) {
 		if(event == null || !(event.player instanceof EntityPlayerMP)) return;
 		EntityPlayerMP mp = (EntityPlayerMP) event.player;
-		LAST_SENT_HAZE.remove(mp.getUniqueID());
+		LAST_SYNC.remove(mp.getUniqueID());
 		if(mp.worldObj != null && EuropaLostMode.isEuropaWorld(mp.worldObj)) {
 			EuropaStormManager.syncToPlayer(mp);
 		}

@@ -142,7 +142,8 @@ public class TileEntityLargeCentrifuge extends TileEntityLoadedBase implements I
 		// 消耗固定按滑块档位算且为原来的 2 倍：只要开着这个档位，就一直按该档位扣，与原料够不够无关
 		int coolantBase = getCoolantUse();
 		int parallel = getParallel();
-		boolean hasCoolant = this.coolantCold.getFill() >= coolantBase * parallel * 2;
+		boolean hasCoolant = this.coolantCold.getFill() >= coolantBase * parallel * 2
+				&& com.makentmgreatagain.hook.EuropaMachineEnvHook.canOperatePrecisionOrChem(this);
 
 		if(!hasCoolant) {
 			cancelProcessing();

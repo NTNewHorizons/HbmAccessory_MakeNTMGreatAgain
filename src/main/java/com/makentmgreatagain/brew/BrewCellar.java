@@ -585,7 +585,8 @@ public final class BrewCellar {
 	}
 
 	/**
-	 * 供酒桶每日陈化结算调用：按桶周边方块环境解锁 12 种隐藏地窖特质、天然起泡、陈年老醋与随机陈年异变
+	 * 供酒桶每日陈化结算调用（适配 2~6 天紧凑桶陈周期）：
+	 * 按桶周边方块环境在 2~6 天内解锁 12 种隐藏地窖特质、天然起泡、陈年老醋与随机陈年异变
 	 * （不重复增加 cellarDays，也不受天空光照限制）。
 	 */
 	public static void applyVatEnvironmentDay(BrewData d, World world, int x, int y, int z,
@@ -594,24 +595,24 @@ public final class BrewCellar {
 		CellarEnv env = analyze(world, x, y, z, null, true);
 		boolean isBadSlop = d.score < 35.0F;
 
-		// 1) 桶内二次发酵：天然起泡
+		// 1) 桶内二次发酵：天然起泡（第 2 天起即可触发）
 		if(!d.hasCellarFlag(BrewData.CELLAR_BIT_SPARKLING) && !d.hasCellarFlag(BrewData.CELLAR_BIT_VINEGAR)
-				&& !isBadSlop && d.cellarDays >= 5
+				&& !isBadSlop && d.cellarDays >= 2
 				&& (d.routeId == BrewData.ROUTE_CRAFT || d.sweet >= 35) && d.abv < 45.0F) {
-			if(rand != null && rand.nextFloat() < 0.25F) {
+			if(rand != null && rand.nextFloat() < 0.42F) {
 				d.cellarFlags |= BrewData.CELLAR_BIT_SPARKLING;
 				addOrReplaceTag(d, "天然起泡", "静置醇熟");
 			}
 		}
 
-		// 2) 低度酒过熟醋化（ABV < 12% 且超过 30 天、非冰桶/低温/末地/深海护存；砖缸不易变酸）
-		if(!d.hasCellarFlag(BrewData.CELLAR_BIT_VINEGAR) && d.cellarDays > 30
+		// 2) 低度酒过熟醋化（ABV < 12% 且陈满 6 天、非冰桶/低温/末地/深海护存；砖缸不易变酸）
+		if(!d.hasCellarFlag(BrewData.CELLAR_BIT_VINEGAR) && d.cellarDays >= 6
 				&& d.abv < 12.0F && !isBadSlop && !isIceVat
 				&& env.terroir != TERROIR_CRYO
 				&& !env.hasSecret(BrewData.SECRET_BIT_END_VOID)
 				&& !env.hasSecret(BrewData.SECRET_BIT_DEEP_SEA)
 				&& !env.hasSecret(BrewData.SECRET_BIT_CRYO_RAD)) {
-			float vinegarChance = isBrickVat ? 0.05F : 0.16F;
+			float vinegarChance = isBrickVat ? 0.05F : 0.15F;
 			if(rand != null && rand.nextFloat() < vinegarChance) {
 				d.cellarFlags |= BrewData.CELLAR_BIT_VINEGAR;
 				d.abv = 2.0F;
@@ -624,19 +625,19 @@ public final class BrewCellar {
 			}
 		}
 
-		if(d.cellarDays >= 3 && !d.flavorTags.contains("地窖老熟") && !d.hasCellarFlag(BrewData.CELLAR_BIT_VINEGAR)) {
+		if(d.cellarDays >= 2 && !d.flavorTags.contains("地窖老熟") && !d.hasCellarFlag(BrewData.CELLAR_BIT_VINEGAR)) {
 			addOrReplaceTag(d, "地窖老熟", "静置醇熟");
 		}
 
-		// 3) 12 种隐藏地窖特质觉醒
+		// 3) 12 种隐藏地窖特质觉醒（酒桶紧凑模式：2~5 天内即可觉醒 1~3 种）
 		if(env.hasAnySecret()) {
-			applyHiddenSecretsEvolution(d, env, rand);
+			applyHiddenSecretsEvolution(d, env, rand, true);
 		}
 
-		// 4) 随机陈年异变（满 10 天 / 20 天）
-		if(!isBadSlop && rand != null && d.cellarDays >= 10 && d.getCellarMutCount() < BrewData.MAX_CELLAR_MUTS) {
-			int capNow = d.cellarDays >= 20 ? 2 : 1;
-			if(d.getCellarMutCount() < capNow && rand.nextFloat() < 0.22F) {
+		// 4) 随机陈年异变（第 3 天起可开第 1 条，第 5 天起可开第 2 条）
+		if(!isBadSlop && rand != null && d.cellarDays >= 3 && d.getCellarMutCount() < BrewData.MAX_CELLAR_MUTS) {
+			int capNow = d.cellarDays >= 5 ? 2 : 1;
+			if(d.getCellarMutCount() < capNow && rand.nextFloat() < 0.35F) {
 				int pick = rand.nextInt(BrewData.MUT_COUNT);
 				for(int attempt = 0; attempt < BrewData.MUT_COUNT; attempt++) {
 					int idx = (pick + attempt) % BrewData.MUT_COUNT;
@@ -700,9 +701,14 @@ public final class BrewCellar {
 
 	/** 扫描当前位置满足的全部隐藏地窖，按所需天数依次觉醒（单瓶最多累计 3 种不同隐藏地窖特质）。 */
 	private static void applyHiddenSecretsEvolution(BrewData d, CellarEnv env, Random rand) {
-		// 菌丝地窖独有翻盘：哪怕是 <35 分的翻车废液，放满 10 天也有概率救活成正经酒
-		if(env.hasSecret(BrewData.SECRET_BIT_MYCELIUM) && d.score < 35.0F && d.cellarDays >= 10
-				&& rand != null && rand.nextFloat() < 0.35F) {
+		applyHiddenSecretsEvolution(d, env, rand, false);
+	}
+
+	private static void applyHiddenSecretsEvolution(BrewData d, CellarEnv env, Random rand, boolean fastVatMode) {
+		// 菌丝地窖独有翻盘：哪怕是 <35 分的翻车废液，酒桶满 3 天 / 瓶藏满 10 天也有概率救活成正经酒
+		int myceliumNeed = fastVatMode ? 3 : 10;
+		if(env.hasSecret(BrewData.SECRET_BIT_MYCELIUM) && d.score < 35.0F && d.cellarDays >= myceliumNeed
+				&& rand != null && rand.nextFloat() < (fastVatMode ? 0.50F : 0.35F)) {
 			d.score = 84.0F + rand.nextFloat() * 10.0F;
 			d.flavorTags.remove("工业垃圾");
 			d.flavorTags.remove("发酵翻车");
@@ -716,7 +722,9 @@ public final class BrewCellar {
 		int candCount = 0;
 		for(int bit = 0; bit < BrewData.SECRET_COUNT; bit++) {
 			if(!env.hasSecret(bit) || d.hasCellarSecret(bit)) continue;
-			int need = getSecretUnlockDays(bit) + d.getCellarSecretCount() * 3;
+			int need = fastVatMode
+					? (getVatSecretUnlockDays(bit) + d.getCellarSecretCount())
+					: (getSecretUnlockDays(bit) + d.getCellarSecretCount() * 3);
 			if(d.cellarDays >= need) {
 				candidates[candCount++] = bit;
 			}
@@ -780,6 +788,21 @@ public final class BrewCellar {
 			break;
 		default:
 			break;
+		}
+	}
+
+	private static int getVatSecretUnlockDays(int bitIndex) {
+		switch(bitIndex) {
+		case BrewData.SECRET_BIT_DEEP_SEA:
+		case BrewData.SECRET_BIT_END_VOID:
+		case BrewData.SECRET_BIT_CRYO_RAD:
+		case BrewData.SECRET_BIT_FURNACE:
+		case BrewData.SECRET_BIT_SKY_LOFT:
+			return 2;
+		case BrewData.SECRET_BIT_GILDED:
+			return 4;
+		default:
+			return 3;
 		}
 	}
 

@@ -5,6 +5,7 @@ import com.hbm.inventory.fluid.Fluids;
 import com.hbm.tileentity.machine.TileEntityMachineIntake;
 import com.makentmgreatagain.europa.EuropaCleanRoomManager;
 import com.makentmgreatagain.europa.EuropaLostMode;
+import com.makentmgreatagain.europa.EuropaRoomAtmosphere;
 import com.makentmgreatagain.init.ModFluids;
 
 import net.minecraft.world.World;
@@ -36,6 +37,23 @@ public final class EuropaIntakeHook {
 			intake.compair.setTankType(target);
 			intake.compair.setFill(0);
 			intake.markDirty();
+			return;
+		}
+
+		// 室内通电抽二氧化碳：按管道/排液管实际抽走的气量，同步从所在房间气池扣除过量 CO2
+		if(target == Fluids.CARBONDIOXIDE && intake.power >= intake.getMaxPower() / 20L) {
+			int extracted = intake.compair.getMaxFill() - intake.compair.getFill();
+			if(extracted > 0) {
+				EuropaRoomAtmosphere room = EuropaCleanRoomManager.getRoomAtmosphereAt(
+						world, intake.xCoord, intake.yCoord, intake.zCoord);
+				if(room == null) {
+					room = EuropaCleanRoomManager.getRoomAtmosphereAt(
+							world, intake.xCoord, intake.yCoord + 1, intake.zCoord);
+				}
+				if(room != null) {
+					room.exhaustExcessCO2((float) extracted);
+				}
+			}
 		}
 	}
 

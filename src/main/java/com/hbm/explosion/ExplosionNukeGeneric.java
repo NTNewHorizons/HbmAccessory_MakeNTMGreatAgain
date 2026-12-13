@@ -116,7 +116,8 @@ public class ExplosionNukeGeneric {
 				e instanceof EntityB92Beam ||
 				e instanceof EntityBulletBaseNT ||
 				e instanceof EntityBulletBaseMK4 ||
-				e instanceof EntityGrenadeUniversal) {
+				e instanceof EntityGrenadeUniversal ||
+				e instanceof com.makentmgreatagain.herosword.EntityItemHeroSword) {
 			return true;
 		}
 		

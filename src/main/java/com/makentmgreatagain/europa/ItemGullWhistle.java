@@ -214,12 +214,18 @@ public class ItemGullWhistle extends Item {
 		world.playSoundAtEntity(player, "note.flute", 0.88F, 1.65F);
 
 		int count = 0;
+		int lowHpSkipped = 0;
 		List<EntityAcidPetrel> gulls = world.getEntitiesWithinAABB(
 				EntityAcidPetrel.class,
 				player.boundingBox.expand(64.0D, 48.0D, 64.0D));
 		if(gulls != null) {
 			for(int i = 0; i < gulls.size(); i++) {
 				EntityAcidPetrel g = gulls.get(i);
+				if(!g.isOwner(player) || g.isBabyGull()) continue;
+				if(g.isLowHpResting()) {
+					lowHpSkipped++;
+					continue;
+				}
 				if(g.commandPatrolByWhistle(player)) {
 					count++;
 				}
@@ -229,7 +235,10 @@ public class ItemGullWhistle extends Item {
 
 		if(count > 0) {
 			sendMsg(player, EnumChatFormatting.GREEN, "mnga.gull.whistle.patrol", Integer.valueOf(count));
-		} else {
+		}
+		if(lowHpSkipped > 0) {
+			sendMsg(player, EnumChatFormatting.YELLOW, "mnga.gull.whistle.low_hp_resting", Integer.valueOf(lowHpSkipped));
+		} else if(count == 0) {
 			sendMsg(player, EnumChatFormatting.GRAY, "mnga.gull.whistle.none");
 		}
 	}
@@ -245,12 +254,18 @@ public class ItemGullWhistle extends Item {
 		}
 
 		int sent = 0;
+		int lowHpSkipped = 0;
 		List<EntityAcidPetrel> gulls = world.getEntitiesWithinAABB(
 				EntityAcidPetrel.class,
 				player.boundingBox.expand(64.0D, 48.0D, 64.0D));
 		if(gulls != null) {
 			for(int i = 0; i < gulls.size(); i++) {
 				EntityAcidPetrel g = gulls.get(i);
+				if(!g.isOwner(player) || g.isBabyGull() || !g.hasCombatBeakTalons()) continue;
+				if(g.isLowHpResting()) {
+					lowHpSkipped++;
+					continue;
+				}
 				if(g.commandAttackByWhistle(player, target)) {
 					sent++;
 				}
@@ -259,7 +274,10 @@ public class ItemGullWhistle extends Item {
 		if(sent > 0) {
 			sendMsg(player, EnumChatFormatting.RED, "mnga.gull.whistle.attack",
 					Integer.valueOf(sent), target.getCommandSenderName());
-		} else {
+		}
+		if(lowHpSkipped > 0) {
+			sendMsg(player, EnumChatFormatting.YELLOW, "mnga.gull.whistle.low_hp_resting", Integer.valueOf(lowHpSkipped));
+		} else if(sent == 0) {
 			sendMsg(player, EnumChatFormatting.GRAY, "mnga.gull.whistle.no_combat_gull");
 		}
 	}
@@ -269,12 +287,18 @@ public class ItemGullWhistle extends Item {
 		world.playSoundAtEntity(player, "note.flute", 0.88F, 1.80F);
 
 		int count = 0;
+		int lowHpSkipped = 0;
 		List<EntityAcidPetrel> gulls = world.getEntitiesWithinAABB(
 				EntityAcidPetrel.class,
 				player.boundingBox.expand(64.0D, 48.0D, 64.0D));
 		if(gulls != null) {
 			for(int i = 0; i < gulls.size(); i++) {
 				EntityAcidPetrel g = gulls.get(i);
+				if(!g.isOwner(player) || g.isBabyGull()) continue;
+				if(g.isLowHpResting()) {
+					lowHpSkipped++;
+					continue;
+				}
 				if(g.commandLootSweepByWhistle(player)) {
 					count++;
 				}
@@ -282,7 +306,10 @@ public class ItemGullWhistle extends Item {
 		}
 		if(count > 0) {
 			sendMsg(player, EnumChatFormatting.GOLD, "mnga.gull.whistle.loot", Integer.valueOf(count));
-		} else {
+		}
+		if(lowHpSkipped > 0) {
+			sendMsg(player, EnumChatFormatting.YELLOW, "mnga.gull.whistle.low_hp_resting", Integer.valueOf(lowHpSkipped));
+		} else if(count == 0) {
 			sendMsg(player, EnumChatFormatting.GRAY, "mnga.gull.whistle.none");
 		}
 	}

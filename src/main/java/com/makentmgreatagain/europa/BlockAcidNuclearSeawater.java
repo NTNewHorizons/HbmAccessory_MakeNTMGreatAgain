@@ -183,6 +183,8 @@ public class BlockAcidNuclearSeawater extends BlockFluidClassic {
 				|| entity instanceof com.makentmgreatagain.europa.entity.EntityCentipedePart
 				|| entity instanceof com.makentmgreatagain.europa.entity.EntityBoneSpider
 				|| entity instanceof com.makentmgreatagain.europa.entity.EntityFluoriteGolem
+				|| entity instanceof com.makentmgreatagain.europa.entity.EntitySilicaWheel
+				|| entity instanceof com.makentmgreatagain.europa.entity.EntityAcidPitcher
 				|| entity instanceof com.makentmgreatagain.europa.entity.EntityEuropaSpike) {
 			return;
 		}
@@ -191,6 +193,7 @@ public class BlockAcidNuclearSeawater extends BlockFluidClassic {
 		//    按实体 ID 错峰每 20 tick 仅检测一次，大幅节省多掉落物落海时的碰撞判定开销；
 		//    欧罗巴原生生物的抗酸组织掉落物免疫酸海溶解。
 		if(entity instanceof EntityItem) {
+			if(entity instanceof com.makentmgreatagain.herosword.EntityItemHeroSword) return;
 			long now = world.getTotalWorldTime();
 			if(((now + (entity.getEntityId() & 0x7FFFFFFF)) % 20L) != 0L) return;
 
@@ -355,7 +358,23 @@ public class BlockAcidNuclearSeawater extends BlockFluidClassic {
 				|| it == com.makentmgreatagain.init.ModItems.centipede_chitin_plate
 				|| it == com.makentmgreatagain.init.ModItems.centipede_venom_gland
 				|| it == com.makentmgreatagain.init.ModItems.phosphor_bone_cluster
-				|| it == com.makentmgreatagain.init.ModItems.fluor_calcium_crust;
+				|| it == com.makentmgreatagain.init.ModItems.fluor_calcium_crust
+				|| it == com.makentmgreatagain.init.ModItems.silica_carapace_plate
+				|| it == com.makentmgreatagain.init.ModItems.europa_whole_fluorofin
+				|| it == com.makentmgreatagain.init.ModItems.europa_whole_sulfur_ray
+				|| it == com.makentmgreatagain.init.ModItems.europa_whole_nitrosyl_eel
+				|| it == com.makentmgreatagain.init.ModItems.europa_whole_vent_chimera
+				|| it == com.makentmgreatagain.init.ModItems.deacid_fluorofin_fillet
+				|| it == com.makentmgreatagain.init.ModItems.pressed_sulfur_ray_jerky
+				|| it == com.makentmgreatagain.init.ModItems.detoxed_eel_cutlet
+				|| it == com.makentmgreatagain.init.ModItems.seared_abyssal_eel
+				|| it == com.makentmgreatagain.init.ModItems.arc_seared_ironfish
+				|| it == com.makentmgreatagain.init.ModItems.calcified_bone_reed
+				|| it == com.makentmgreatagain.init.ModItems.pitcher_acid_gland
+				|| it == com.makentmgreatagain.init.ModItems.pitcher_spore
+				|| it == net.minecraft.item.Item.getItemFromBlock(com.makentmgreatagain.init.ModBlocks.silica_thorn_fern)
+				|| it == com.hbm.items.ModItems.ingot_silicon
+				|| it == net.minecraft.init.Items.quartz;
 	}
 
 	@Override

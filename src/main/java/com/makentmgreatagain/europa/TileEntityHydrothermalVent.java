@@ -115,7 +115,9 @@ public class TileEntityHydrothermalVent extends TileEntity {
 			if(living instanceof com.makentmgreatagain.europa.entity.EntityEuropaFish
 					|| living instanceof com.makentmgreatagain.europa.entity.EntitySeabedCentipede
 					|| living instanceof com.makentmgreatagain.europa.entity.EntityBoneSpider
-					|| living instanceof com.makentmgreatagain.europa.entity.EntityFluoriteGolem) continue;
+					|| living instanceof com.makentmgreatagain.europa.entity.EntityFluoriteGolem
+					|| living instanceof com.makentmgreatagain.europa.entity.EntitySilicaWheel
+					|| living instanceof com.makentmgreatagain.europa.entity.EntityAcidPitcher) continue;
 			if(living instanceof EntityPlayer && ((EntityPlayer) living).capabilities.isCreativeMode) continue;
 
 			NBTTagCompound ed = living.getEntityData();

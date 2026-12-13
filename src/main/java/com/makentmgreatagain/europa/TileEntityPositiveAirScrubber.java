@@ -1,6 +1,7 @@
 package com.makentmgreatagain.europa;
 
-import java.util.Set;
+import java.util.List;
+import java.util.Map;
 
 import com.hbm.inventory.fluid.FluidType;
 import com.hbm.inventory.fluid.Fluids;
@@ -16,6 +17,7 @@ import com.hbm.util.fauxpointtwelve.DirPos;
 
 import api.hbm.energymk2.IEnergyReceiverMK2;
 import api.hbm.fluidmk2.IFluidStandardReceiverMK2;
+import cpw.mods.fml.common.network.ByteBufUtils;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import io.netty.buffer.ByteBuf;
@@ -23,6 +25,7 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.AxisAlignedBB;
 import net.minecraftforge.common.util.ForgeDirection;
+import net.minecraftforge.common.util.Constants;
 
 /**
  * 「正压空气洗涤机」TileEntity（参考航天版大气排放器 2×3×2 架构，专职欧罗巴严密气密洁净室正压维持）：
@@ -45,20 +48,45 @@ public class TileEntityPositiveAirScrubber extends TileEntityLoadedBase
 
 	public boolean isSealed = false;
 	public boolean isRunning = false;
+	public int sealFailReason = EuropaCleanRoomManager.SealResult.FAIL_NONE;
+	public int roomStatus = EuropaRoomAtmosphere.STATUS_UNSEALED;
 	public int sealedVolume = 0;
 	public int leakX = 0;
 	public int leakY = 0;
 	public int leakZ = 0;
+	/** 未密闭时的具体漏气缺口方块坐标列表 [x0,y0,z0,...]（最多 24 格）。 */
+	public int[] leakBlocks = new int[0];
+	/** 右键触发漏气缺口高亮的自增序号（服务端递增并打包同步，客户端检测变化后高亮 7 秒）。 */
+	public int leakHighlightNonce = 0;
+	private int clientLastLeakNonce = -1;
 	/** 室内雾霾浓度：0.0 = 完全净化洁净室，1.0 = 充满室外酸绿雾霾。 */
 	public float hazeLevel = 1.0F;
+
+	/** 客户端/服务端同步的气池比例快照，用于 HUD 与状态栏展示。 */
+	public float syncedO2Ratio = 0.0F;
+	public float syncedCO2Ratio = 0.0F;
+	public float syncedRawRatio = 1.0F;
+	public float syncedSmokeRatio = 0.0F;
+	public float syncedOtherRatio = 0.0F;
+	public float syncedToxicRatio = 0.0F;
+	public float syncedCorrosiveRatio = 0.0F;
+	public float syncedPressureKpa = 101.3F;
+	public String topOtherGasName1 = "";
+	public float topOtherGasRatio1 = 0.0F;
+	public String topOtherGasName2 = "";
+	public float topOtherGasRatio2 = 0.0F;
 
 	public float fan = 0.0F;
 	public float prevFan = 0.0F;
 
 	private int sealCheckTimer = 0;
+	private int gasTickCounter = 0;
 	private int fluidTickCounter = 0;
 	private int pipeAdaptTimer = 0;
+	private int lastBreachCount = 1;
 	private EuropaCleanRoomManager.CleanCellVolume lastRoomCells = null;
+	private EuropaRoomAtmosphere roomAtmosphere = null;
+	private NBTTagCompound pendingAtmosphereNbt = null;
 	private AudioWrapper audio;
 
 	protected ModulePortManFluidAdaptive moduleFluidPorts;
@@ -94,16 +122,32 @@ public class TileEntityPositiveAirScrubber extends TileEntityLoadedBase
 			this.moduleFluidPorts.update(ports);
 			this.modulePowerPorts.update(ports);
 
-			// 定期重测气密状态（中小舱室每 10 tick 响应气闸开关门；超大型 48×48×48 厂房自动放缓至 20~40 tick 保性能）
+			// 定期重测气密状态（中小舱室每 10 tick 响应气闸开关门；大型厂房或室外未密封时放缓以节省服务器开销）
 			if(sealCheckTimer <= 0) {
 				recheckSeal();
-				sealCheckTimer = (sealedVolume > 16384) ? 40 : (sealedVolume > 4096 ? 20 : 10);
+				if(!isSealed) {
+					sealCheckTimer = 40;
+				} else if(sealedVolume > 65536) {
+					sealCheckTimer = 60;
+				} else if(sealedVolume > 16384) {
+					sealCheckTimer = 40;
+				} else if(sealedVolume > 4096) {
+					sealCheckTimer = 20;
+				} else {
+					sealCheckTimer = 10;
+				}
 			} else {
 				sealCheckTimer--;
 			}
 
 			boolean wetBoost = isAcceptedWashFluid(tank.getTankType()) && tank.getFill() > 0;
 			long needPower = wetBoost ? POWER_WET_PER_TICK : POWER_DRY_PER_TICK;
+
+			gasTickCounter++;
+			boolean settleGas = (gasTickCounter >= 20);
+			if(settleGas) {
+				gasTickCounter = 0;
+			}
 
 			if(isSealed && power >= needPower) {
 				power -= needPower;
@@ -115,43 +159,85 @@ public class TileEntityPositiveAirScrubber extends TileEntityLoadedBase
 						tank.setFill(Math.max(0, tank.getFill() - 1));
 					}
 				}
-				// 洗涤机工作中：缓慢消除室内雾霾（纯电约 11 秒清空，通水/通氧增效约 7.5 秒清空）
-				float purgeStep = wetBoost ? 0.0065F : 0.0045F;
-				if(hazeLevel > 0.0F) {
-					hazeLevel = Math.max(0.0F, hazeLevel - purgeStep);
-				}
-				EuropaCleanRoomManager.updateRoomHaze(worldObj, xCoord, yCoord, zCoord, lastRoomCells, hazeLevel);
-				if(hazeLevel < 0.35F) {
-					EuropaSpaceCompat.registerScrubberAtmosphere(this);
-				} else {
-					EuropaSpaceCompat.unregisterScrubberAtmosphere(this);
+				if(roomAtmosphere != null) {
+					roomAtmosphere.setStatus(EuropaRoomAtmosphere.STATUS_SEALED, 0);
+					if(settleGas) {
+						roomAtmosphere.tickScrubberSecond(wetBoost);
+					}
+					syncFieldsFromAtmosphere();
+					EuropaCleanRoomManager.updateRoomAtmosphere(worldObj, xCoord, yCoord, zCoord, lastRoomCells, roomAtmosphere);
+					if(roomAtmosphere.isCompliantCleanRoom()) {
+						EuropaSpaceCompat.registerScrubberAtmosphere(this);
+					} else {
+						EuropaSpaceCompat.unregisterScrubberAtmosphere(this);
+					}
 				}
 			} else if(isSealed) {
-				// 室内依然严格密封，只是洗涤机断电停机：锁住当前洁净度，绝不变成室外 Eeloo大气
+				// 室内依然严格密封，只是洗涤机断电停机：锁住当前气池，不漏气也不再产氧
 				isRunning = false;
-				if(lastRoomCells != null && hazeLevel < 0.99F) {
-					EuropaCleanRoomManager.updateRoomHaze(worldObj, xCoord, yCoord, zCoord, lastRoomCells, hazeLevel);
-				}
-				if(hazeLevel < 0.35F) {
-					EuropaSpaceCompat.registerScrubberAtmosphere(this);
-				} else {
-					EuropaSpaceCompat.unregisterScrubberAtmosphere(this);
+				if(roomAtmosphere != null) {
+					roomAtmosphere.setStatus(EuropaRoomAtmosphere.STATUS_SEALED, 0);
+					if(settleGas) {
+						roomAtmosphere.tickPassiveSecond();
+					}
+					syncFieldsFromAtmosphere();
+					EuropaCleanRoomManager.updateRoomAtmosphere(worldObj, xCoord, yCoord, zCoord, lastRoomCells, roomAtmosphere);
+					if(roomAtmosphere.isCompliantCleanRoom()) {
+						EuropaSpaceCompat.registerScrubberAtmosphere(this);
+					} else {
+						EuropaSpaceCompat.unregisterScrubberAtmosphere(this);
+					}
 				}
 			} else {
 				isRunning = false;
 				EuropaSpaceCompat.unregisterScrubberAtmosphere(this);
-				// 门/墙破损未封闭：室外 Eeloo大气缓慢倒灌充满室内（约 12.5 秒从 0% 涨至 100%）
-				if(hazeLevel < 1.0F) {
-					hazeLevel = Math.min(1.0F, hazeLevel + 0.004F);
-				}
-				if(lastRoomCells != null && hazeLevel < 0.99F) {
-					EuropaCleanRoomManager.updateRoomHaze(worldObj, xCoord, yCoord, zCoord, lastRoomCells, hazeLevel);
+				if(roomAtmosphere != null && lastRoomCells != null && roomAtmosphere.hasSignificantNonRawGases()) {
+					// 气密破损或超限：绝不瞬间清空杂气，保留原气池转入缓慢泄压换气态（按缺口数 5%-15%/s 排空）
+					roomAtmosphere.setStatus(EuropaRoomAtmosphere.STATUS_DEPRESSURIZING, lastBreachCount);
+					if(settleGas) {
+						float[] ventedPoll = roomAtmosphere.tickDepressurizeSecond(lastBreachCount);
+						EuropaCleanRoomManager.emitVentedPollutionOutdoors(worldObj, leakX, leakY, leakZ, ventedPoll);
+					}
+					syncFieldsFromAtmosphere();
+					if(roomAtmosphere.getRawAirRatio() >= 0.99F && !roomAtmosphere.hasSignificantNonRawGases()) {
+						roomAtmosphere.setStatus(
+								sealFailReason == EuropaCleanRoomManager.SealResult.FAIL_OVERSIZED
+										? EuropaRoomAtmosphere.STATUS_OVERSIZED
+										: EuropaRoomAtmosphere.STATUS_UNSEALED,
+								lastBreachCount);
+						syncFieldsFromAtmosphere();
+						EuropaCleanRoomManager.unregisterCleanRoom(worldObj, xCoord, yCoord, zCoord);
+					} else {
+						EuropaCleanRoomManager.updateRoomAtmosphere(worldObj, xCoord, yCoord, zCoord, lastRoomCells, roomAtmosphere);
+					}
 				} else {
+					// 全新未建压或已彻底泄压完毕
+					this.hazeLevel = 1.0F;
+					this.syncedO2Ratio = 0.0F;
+					this.syncedCO2Ratio = 0.0F;
+					this.syncedRawRatio = 1.0F;
+					this.syncedSmokeRatio = 0.0F;
+					this.syncedOtherRatio = 0.0F;
+					this.syncedToxicRatio = 0.0F;
+					this.syncedCorrosiveRatio = 0.0F;
+					this.syncedPressureKpa = ItemAtmosphereDetector.getOutdoorPressureKpa(worldObj);
+					this.topOtherGasName1 = "";
+					this.topOtherGasRatio1 = 0.0F;
+					this.topOtherGasName2 = "";
+					this.topOtherGasRatio2 = 0.0F;
+					this.roomStatus = (sealFailReason == EuropaCleanRoomManager.SealResult.FAIL_OVERSIZED)
+							? EuropaRoomAtmosphere.STATUS_OVERSIZED
+							: EuropaRoomAtmosphere.STATUS_UNSEALED;
 					EuropaCleanRoomManager.unregisterCleanRoom(worldObj, xCoord, yCoord, zCoord);
 				}
 			}
 
-			networkPackNT(64);
+			if(settleGas || (worldObj.getTotalWorldTime() % 10L) == 0L) {
+				if(roomAtmosphere != null) {
+					syncFieldsFromAtmosphere();
+				}
+				networkPackNT(100);
+			}
 		} else {
 			prevFan = fan;
 			if(isRunning) {
@@ -207,42 +293,120 @@ public class TileEntityPositiveAirScrubber extends TileEntityLoadedBase
 		}
 	}
 
-	/** 立即执行一次严格气密检查并同步洁净空间注册表。 */
+	private void syncFieldsFromAtmosphere() {
+		if(roomAtmosphere == null) return;
+		this.roomStatus = roomAtmosphere.getStatus();
+		this.hazeLevel = roomAtmosphere.getEffectiveHaze();
+		this.syncedO2Ratio = roomAtmosphere.getO2Ratio();
+		this.syncedCO2Ratio = roomAtmosphere.getCO2Ratio();
+		this.syncedRawRatio = roomAtmosphere.getRawAirRatio();
+		this.syncedSmokeRatio = roomAtmosphere.getSmokeRatio();
+		this.syncedOtherRatio = roomAtmosphere.getOtherGasRatio();
+		float[] hz = roomAtmosphere.computeHazardGasRatios();
+		this.syncedToxicRatio = hz[0];
+		this.syncedCorrosiveRatio = hz[1];
+		this.syncedPressureKpa = ItemAtmosphereDetector.computeCurrentPressureKpa(worldObj, roomAtmosphere);
+
+		List<Map.Entry<String, Float>> top = roomAtmosphere.getTopOtherGases(2);
+		float total = roomAtmosphere.getTotalGasMb();
+		if(top.size() >= 1) {
+			this.topOtherGasName1 = top.get(0).getKey();
+			this.topOtherGasRatio1 = total > 0.0F ? (top.get(0).getValue().floatValue() / total) : 0.0F;
+		} else {
+			this.topOtherGasName1 = "";
+			this.topOtherGasRatio1 = 0.0F;
+		}
+		if(top.size() >= 2) {
+			this.topOtherGasName2 = top.get(1).getKey();
+			this.topOtherGasRatio2 = total > 0.0F ? (top.get(1).getValue().floatValue() / total) : 0.0F;
+		} else {
+			this.topOtherGasName2 = "";
+			this.topOtherGasRatio2 = 0.0F;
+		}
+	}
+
+	/** 立即执行一次严格气密检查并同步洁净空间注册表与房间气池。 */
 	public void recheckSeal() {
 		if(worldObj == null || worldObj.isRemote) return;
 		ForgeDirection dir = ForgeDirection.getOrientation(Math.max(2, getBlockMetadata() - 10));
 		EuropaCleanRoomManager.SealResult res = EuropaCleanRoomManager.evaluateSealedVolume(
 				worldObj, xCoord, yCoord, zCoord, dir);
 		this.isSealed = res.sealed;
+		this.sealFailReason = res.failReason;
 		this.sealedVolume = res.sealed ? res.cells.size() : 0;
 		this.leakX = res.leakX;
 		this.leakY = res.leakY;
 		this.leakZ = res.leakZ;
+		this.leakBlocks = res.sealed ? new int[0] : res.leakBlocks;
+		this.lastBreachCount = res.getBreachBlockCount();
 
 		if(res.sealed) {
 			EuropaCleanRoomManager.CleanCellVolume prevCells = this.lastRoomCells;
 			this.lastRoomCells = res.cells;
-			// 若该密封房间原本已由无洗涤机残留洁净室保压，则直接继承其洁净度并接管，避免重放/挪动洗涤机时空气被重置
-			float inheritedHaze = EuropaCleanRoomManager.absorbResidualZonesInCells(worldObj, res.cells);
-			if(inheritedHaze < this.hazeLevel) {
-				this.hazeLevel = inheritedHaze;
+			if(this.roomAtmosphere == null) {
+				if(this.pendingAtmosphereNbt != null) {
+					this.roomAtmosphere = new EuropaRoomAtmosphere(res.cells.size(), this.hazeLevel);
+					this.roomAtmosphere.readFromNBT(this.pendingAtmosphereNbt);
+					this.roomAtmosphere.adaptVolume(res.cells.size());
+					this.pendingAtmosphereNbt = null;
+				} else {
+					// 新建封顶房间默认 100% rawEelooAirMb；若开局基地或旧存档 hazeLevel < 1.0 则平滑继承
+					this.roomAtmosphere = new EuropaRoomAtmosphere(res.cells.size(), this.hazeLevel);
+				}
+			} else {
+				this.roomAtmosphere.adaptVolume(res.cells.size());
 			}
-			EuropaCleanRoomManager.registerCleanRoom(worldObj, xCoord, yCoord, zCoord, res.cells, this.hazeLevel);
-			// 若玩家刚关闭气闸内门/隔断门，把被门隔开但依然严格密封的子舱室无缝转交保压，防止密闭气闸凭空刷毒雾
-			if(prevCells != null && res.cells.size() < prevCells.size() && this.hazeLevel < 0.95F) {
-				EuropaCleanRoomManager.preservePartitionedSubRooms(worldObj, prevCells, res.cells, this.hazeLevel);
+			this.roomAtmosphere.setStatus(EuropaRoomAtmosphere.STATUS_SEALED, 0);
+			// 若该密封房间原本已由无洗涤机残留洁净室保压，合并其精确气池（含杂气与氧气）
+			EuropaCleanRoomManager.absorbResidualZonesInCells(worldObj, res.cells, this.roomAtmosphere);
+			// 若同一密封舱室内还有其他洗涤机，共享同一个权威房间气池
+			this.roomAtmosphere = EuropaCleanRoomManager.registerCleanRoom(
+					worldObj, xCoord, yCoord, zCoord, res.cells, this.roomAtmosphere);
+			// 若玩家刚关闭气闸内门/隔断门，把脱离出来的密闭子舱室按容积等比继承气池并转交保压
+			if(prevCells != null && res.cells.size() < prevCells.size()) {
+				EuropaCleanRoomManager.preservePartitionedSubRooms(worldObj, prevCells, res.cells, this.roomAtmosphere);
 			}
-		} else if(this.lastRoomCells == null || this.hazeLevel >= 0.99F) {
-			EuropaCleanRoomManager.unregisterCleanRoom(worldObj, xCoord, yCoord, zCoord);
+			syncFieldsFromAtmosphere();
+		} else {
+			if(this.roomAtmosphere != null && this.lastRoomCells != null && this.roomAtmosphere.hasSignificantNonRawGases()) {
+				this.roomAtmosphere.setStatus(EuropaRoomAtmosphere.STATUS_DEPRESSURIZING, this.lastBreachCount);
+				EuropaCleanRoomManager.updateRoomAtmosphere(worldObj, xCoord, yCoord, zCoord, this.lastRoomCells, this.roomAtmosphere);
+				syncFieldsFromAtmosphere();
+			} else {
+				this.roomStatus = (this.sealFailReason == EuropaCleanRoomManager.SealResult.FAIL_OVERSIZED)
+						? EuropaRoomAtmosphere.STATUS_OVERSIZED
+						: EuropaRoomAtmosphere.STATUS_UNSEALED;
+				EuropaCleanRoomManager.unregisterCleanRoom(worldObj, xCoord, yCoord, zCoord);
+			}
 		}
 	}
 
-	/** 玩家拆掉洗涤机时，若当前室内依然严密气密且已净化，则把洁净空气无缝转交为残留气密室，不瞬间变成 Eeloo大气。 */
+	/** 供其他逻辑查询本洗涤机当前关联的房间气池。 */
+	public EuropaRoomAtmosphere getRoomAtmosphere() {
+		return this.roomAtmosphere;
+	}
+
+	/** 右键洗涤机时立即复检气密：若处于未密闭状态，递增高亮序号并立即同步至客户端标红漏气方块 7 秒。 */
+	public boolean triggerLeakHighlightOnClick() {
+		if(worldObj == null || worldObj.isRemote) return false;
+		recheckSeal();
+		if(!this.isSealed) {
+			if(this.sealFailReason != EuropaCleanRoomManager.SealResult.FAIL_OVERSIZED) {
+				this.leakHighlightNonce++;
+			}
+			networkPackNT(100);
+			return true;
+		}
+		networkPackNT(100);
+		return false;
+	}
+
+	/** 玩家拆掉洗涤机时，若当前室内依然严密气密，则把精确气池无缝转交为残留气密室，不瞬间变成 Eeloo大气。 */
 	public void preserveSealedRoomOnBreak() {
 		if(worldObj == null || worldObj.isRemote) return;
-		if(this.isSealed && this.hazeLevel < 0.95F && this.lastRoomCells != null && !this.lastRoomCells.isEmpty()) {
+		if(this.isSealed && this.roomAtmosphere != null && this.lastRoomCells != null && !this.lastRoomCells.isEmpty()) {
 			EuropaCleanRoomManager.preserveSealedZone(
-					worldObj, xCoord, yCoord + 1, zCoord, this.lastRoomCells, this.hazeLevel);
+					worldObj, xCoord, yCoord + 1, zCoord, this.lastRoomCells, this.roomAtmosphere);
 		}
 	}
 
@@ -305,11 +469,23 @@ public class TileEntityPositiveAirScrubber extends TileEntityLoadedBase
 		this.tank.readFromNBT(nbt, "tank");
 		this.isSealed = nbt.getBoolean("sealed");
 		this.isRunning = nbt.getBoolean("running");
+		this.sealFailReason = nbt.getInteger("fail");
+		this.roomStatus = nbt.hasKey("rst") ? nbt.getInteger("rst")
+				: (this.isSealed ? EuropaRoomAtmosphere.STATUS_SEALED : EuropaRoomAtmosphere.STATUS_UNSEALED);
 		this.sealedVolume = nbt.getInteger("vol");
 		this.leakX = nbt.getInteger("lx");
 		this.leakY = nbt.getInteger("ly");
 		this.leakZ = nbt.getInteger("lz");
 		this.hazeLevel = nbt.hasKey("haze") ? nbt.getFloat("haze") : (this.isRunning ? 0.0F : 1.0F);
+		if(nbt.hasKey("gasPool", Constants.NBT.TAG_COMPOUND)) {
+			this.pendingAtmosphereNbt = (NBTTagCompound) nbt.getCompoundTag("gasPool").copy();
+			this.roomAtmosphere = new EuropaRoomAtmosphere(Math.max(1, this.sealedVolume), this.hazeLevel);
+			this.roomAtmosphere.readFromNBT(this.pendingAtmosphereNbt);
+			syncFieldsFromAtmosphere();
+		} else {
+			this.pendingAtmosphereNbt = null;
+			this.roomAtmosphere = null;
+		}
 	}
 
 	@Override
@@ -319,11 +495,18 @@ public class TileEntityPositiveAirScrubber extends TileEntityLoadedBase
 		this.tank.writeToNBT(nbt, "tank");
 		nbt.setBoolean("sealed", this.isSealed);
 		nbt.setBoolean("running", this.isRunning);
+		nbt.setInteger("fail", this.sealFailReason);
+		nbt.setInteger("rst", this.roomStatus);
 		nbt.setInteger("vol", this.sealedVolume);
 		nbt.setInteger("lx", this.leakX);
 		nbt.setInteger("ly", this.leakY);
 		nbt.setInteger("lz", this.leakZ);
 		nbt.setFloat("haze", this.hazeLevel);
+		if(this.roomAtmosphere != null) {
+			nbt.setTag("gasPool", this.roomAtmosphere.writeToNBT());
+		} else if(this.pendingAtmosphereNbt != null) {
+			nbt.setTag("gasPool", this.pendingAtmosphereNbt.copy());
+		}
 	}
 
 	@Override
@@ -332,11 +515,45 @@ public class TileEntityPositiveAirScrubber extends TileEntityLoadedBase
 		this.tank.serialize(buf);
 		buf.writeBoolean(this.isSealed);
 		buf.writeBoolean(this.isRunning);
+		buf.writeByte(this.sealFailReason);
+		buf.writeByte(this.roomStatus);
 		buf.writeInt(this.sealedVolume);
 		buf.writeInt(this.leakX);
 		buf.writeInt(this.leakY);
 		buf.writeInt(this.leakZ);
 		buf.writeFloat(this.hazeLevel);
+		buf.writeFloat(this.syncedO2Ratio);
+		buf.writeFloat(this.syncedCO2Ratio);
+		buf.writeFloat(this.syncedRawRatio);
+		buf.writeFloat(this.syncedSmokeRatio);
+		buf.writeFloat(this.syncedOtherRatio);
+		buf.writeFloat(this.syncedToxicRatio);
+		buf.writeFloat(this.syncedCorrosiveRatio);
+		buf.writeFloat(this.syncedPressureKpa);
+		boolean hasTop = this.syncedOtherRatio > 0.001F && this.topOtherGasName1 != null && !this.topOtherGasName1.isEmpty();
+		buf.writeBoolean(hasTop);
+		if(hasTop) {
+			ByteBufUtils.writeUTF8String(buf, this.topOtherGasName1);
+			buf.writeFloat(this.topOtherGasRatio1);
+			boolean hasTop2 = this.topOtherGasName2 != null && !this.topOtherGasName2.isEmpty();
+			buf.writeBoolean(hasTop2);
+			if(hasTop2) {
+				ByteBufUtils.writeUTF8String(buf, this.topOtherGasName2);
+				buf.writeFloat(this.topOtherGasRatio2);
+			}
+		}
+		buf.writeInt(this.leakHighlightNonce);
+		int count = (!this.isSealed && this.sealFailReason != EuropaCleanRoomManager.SealResult.FAIL_OVERSIZED && this.leakBlocks != null)
+				? Math.min(24, this.leakBlocks.length / 3) : 0;
+		buf.writeByte(count);
+		for(int i = 0; i < count; i++) {
+			int dx = this.leakBlocks[i * 3] - this.leakX;
+			int dy = this.leakBlocks[i * 3 + 1] - this.leakY;
+			int dz = this.leakBlocks[i * 3 + 2] - this.leakZ;
+			buf.writeByte(Math.max(-127, Math.min(127, dx)));
+			buf.writeByte(Math.max(-127, Math.min(127, dy)));
+			buf.writeByte(Math.max(-127, Math.min(127, dz)));
+		}
 	}
 
 	@Override
@@ -345,11 +562,63 @@ public class TileEntityPositiveAirScrubber extends TileEntityLoadedBase
 		this.tank.deserialize(buf);
 		this.isSealed = buf.readBoolean();
 		this.isRunning = buf.readBoolean();
+		this.sealFailReason = buf.readByte() & 0xFF;
+		this.roomStatus = buf.readByte() & 0xFF;
 		this.sealedVolume = buf.readInt();
 		this.leakX = buf.readInt();
 		this.leakY = buf.readInt();
 		this.leakZ = buf.readInt();
 		this.hazeLevel = buf.readFloat();
+		this.syncedO2Ratio = buf.readFloat();
+		this.syncedCO2Ratio = buf.readFloat();
+		this.syncedRawRatio = buf.readFloat();
+		this.syncedSmokeRatio = buf.readFloat();
+		this.syncedOtherRatio = buf.readFloat();
+		this.syncedToxicRatio = buf.readFloat();
+		this.syncedCorrosiveRatio = buf.readFloat();
+		this.syncedPressureKpa = buf.readFloat();
+		if(buf.readBoolean()) {
+			this.topOtherGasName1 = ByteBufUtils.readUTF8String(buf);
+			this.topOtherGasRatio1 = buf.readFloat();
+			if(buf.readBoolean()) {
+				this.topOtherGasName2 = ByteBufUtils.readUTF8String(buf);
+				this.topOtherGasRatio2 = buf.readFloat();
+			} else {
+				this.topOtherGasName2 = "";
+				this.topOtherGasRatio2 = 0.0F;
+			}
+		} else {
+			this.topOtherGasName1 = "";
+			this.topOtherGasRatio1 = 0.0F;
+			this.topOtherGasName2 = "";
+			this.topOtherGasRatio2 = 0.0F;
+		}
+		int newNonce = buf.readInt();
+		int count = buf.readByte() & 0xFF;
+		if(count > 0 && count <= 24) {
+			this.leakBlocks = new int[count * 3];
+			for(int i = 0; i < count; i++) {
+				this.leakBlocks[i * 3]     = this.leakX + buf.readByte();
+				this.leakBlocks[i * 3 + 1] = this.leakY + buf.readByte();
+				this.leakBlocks[i * 3 + 2] = this.leakZ + buf.readByte();
+			}
+		} else {
+			this.leakBlocks = new int[0];
+		}
+		if(this.clientLastLeakNonce == -1) {
+			this.clientLastLeakNonce = newNonce;
+		} else if(newNonce != this.clientLastLeakNonce) {
+			this.clientLastLeakNonce = newNonce;
+			if(!this.isSealed && this.sealFailReason != EuropaCleanRoomManager.SealResult.FAIL_OVERSIZED
+					&& this.worldObj != null && this.worldObj.provider != null
+					&& com.makentmgreatagain.MakeNTMGreatAgain.proxy != null) {
+				com.makentmgreatagain.MakeNTMGreatAgain.proxy.highlightAirScrubberLeaks(
+						this.worldObj.provider.dimensionId,
+						this.xCoord, this.yCoord, this.zCoord,
+						this.leakX, this.leakY, this.leakZ,
+						this.leakBlocks, 7000L);
+			}
+		}
 	}
 
 	@Override public FluidTank[] getAllTanks() { return new FluidTank[] { this.tank }; }

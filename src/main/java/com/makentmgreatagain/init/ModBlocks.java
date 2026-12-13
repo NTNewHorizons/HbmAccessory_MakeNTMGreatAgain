@@ -237,6 +237,12 @@ public class ModBlocks {
 	public static Block silicate_stalactite;
 	/** 石灰石笋（欧罗巴大面积石灰石地表正立钟乳石柱，外观完全一致：挖开后为钙粉+萤石矿笋或觉醒氟晶石魔） */
 	public static Block limestone_stalagmite;
+	/** 钙化骨苇（欧罗巴酸海岸与石灰岩滩原生管状植物，酸雨加速生长，接通木质浆料/木框架化工线） */
+	public static Block calcified_bone_reed;
+	/** 硅刺黑蕨（欧罗巴火山玄武岩带锋利硅化矿物植物，天然划伤拒马） */
+	public static Block silica_thorn_fern;
+	/** 捕酸孢芽幼苗方块（成熟后孵化为家养认主态蚀雾捕酸笼） */
+	public static Block pitcher_spore_block;
 	/** 深海结核混合物 */
 	public static Block deep_sea_nodule;
 	/** 空深海结核混合物（采空后留下） */
@@ -325,6 +331,7 @@ public class ModBlocks {
 	public static Block eeloo_rock_stairs, eeloo_cobblestone_stairs, eeloo_stone_bricks_stairs;
 	public static Block eeloo_cobblestone_wall;
 	public static Block positive_air_scrubber;
+	public static Block acid_glowstick;
 
 	public static void init() {
 		block_advanced_alloy = new BlockAdvancedAlloy()
@@ -569,6 +576,18 @@ public class ModBlocks {
 		// 石灰石笋（欧罗巴大面积石灰石地表正立钟乳石柱，含真矿物笋与氟晶石魔拟态）
 		limestone_stalagmite = new com.makentmgreatagain.europa.BlockLimestoneStalagmite();
 		GameRegistry.registerBlock(limestone_stalagmite, "limestone_stalagmite");
+
+		// 欧罗巴原生植物：钙化骨苇（由 ItemCalcifiedBoneReed 种植）与硅刺黑蕨
+		calcified_bone_reed = new com.makentmgreatagain.europa.BlockCalcifiedBoneReed();
+		GameRegistry.registerBlock(calcified_bone_reed, null, "calcified_bone_reed");
+
+		silica_thorn_fern = new com.makentmgreatagain.europa.BlockSilicaThornFern();
+		GameRegistry.registerBlock(silica_thorn_fern, "silica_thorn_fern");
+
+		pitcher_spore_block = new com.makentmgreatagain.europa.BlockPitcherSpore();
+		GameRegistry.registerBlock(pitcher_spore_block, null, "pitcher_spore_block");
+		GameRegistry.registerTileEntity(com.makentmgreatagain.europa.TileEntityPitcherSpore.class,
+				"makentmgreatagain.pitcher_spore");
 
 		// 欧罗巴失联：HBM 矿石/矿簇 Eeloo岩石底色变体（原版 HBM 使用；航天版复用本体 BlockOre/BlockCluster:11）
 		eeloo_hbm_ore = new com.makentmgreatagain.europa.BlockEelooHbmOres.BlockEelooHbmOre();
@@ -1310,6 +1329,9 @@ public class ModBlocks {
 		GameRegistry.registerTileEntity(
 				com.makentmgreatagain.europa.TileEntityPositiveAirScrubber.class,
 				"makentmgreatagain.positive_air_scrubber");
+
+		acid_glowstick = new com.makentmgreatagain.europa.BlockAcidGlowstick();
+		GameRegistry.registerBlock(acid_glowstick, ItemBlockBase.class, "acid_glowstick");
 
 	}
 

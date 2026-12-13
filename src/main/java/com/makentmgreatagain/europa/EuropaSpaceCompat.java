@@ -116,6 +116,26 @@ public final class EuropaSpaceCompat {
 		return isSpaceModLoaded() && eelooModeActive;
 	}
 
+	/**
+	 * 航天版 (NTM: Space) 服务端崩溃兜底保护：
+	 * 强制关闭 {@code GeneralConfig.enableThreadedAtmospheres}（对应 hbm.cfg 的 {@code 1.42_threadedAtmospheres}）。
+	 * <p>原因：航天版 {@code AtmosphereBlob.run()} 在后台线程池中遇到气闸开启/失压时，会直接从后台线程调用
+	 * {@code world.spawnEntityInWorld(EntityDepress)} 与 {@code block.dropBlockAsItem()}，与主线程
+	 * {@code EntityTracker.updateTrackedEntities()} 并发修改 {@code trackedEntities} 引发
+	 * {@code ConcurrentModificationException} 崩服。改为同步执行后所有泄压音效与特效仍完整保留且完全线程安全。</p>
+	 */
+	public static void disableUnsafeThreadedAtmospheres() {
+		if(!isSpaceModLoaded()) return;
+		try {
+			Class<?> cGenCfg = Class.forName("com.hbm.config.GeneralConfig", false, EuropaSpaceCompat.class.getClassLoader());
+			Field fThreaded = cGenCfg.getField("enableThreadedAtmospheres");
+			if(fThreaded.getBoolean(null)) {
+				fThreaded.setBoolean(null, false);
+				MakeNTMGreatAgain.LOG.info("[EuropaSpaceCompat] Disabled NTM: Space GeneralConfig.enableThreadedAtmospheres to prevent EntityTracker ConcurrentModificationException on airlock decompression.");
+			}
+		} catch(Throwable ignored) {}
+	}
+
 	/** 返回航天版模式下 Eeloo 卫星所使用的维度 ID。 */
 	public static int getEelooDimensionId() {
 		return EELOO_DIMENSION_ID;
@@ -136,6 +156,8 @@ public final class EuropaSpaceCompat {
 		if(!isSpaceModLoaded()) return;
 
 		try {
+			disableUnsafeThreadedAtmospheres();
+
 			Object bodyEeloo = injectEelooBodyEnum();
 			if(bodyEeloo == null) {
 				MakeNTMGreatAgain.LOG.warn("[EuropaSpaceCompat] Failed to inject SolarSystem.Body.EELOO; staying in Overworld fallback.");
@@ -490,7 +512,9 @@ public final class EuropaSpaceCompat {
 				|| entity instanceof com.makentmgreatagain.europa.entity.EntityEuropaFlier
 				|| entity instanceof com.makentmgreatagain.europa.entity.EntitySeabedCentipede
 				|| entity instanceof com.makentmgreatagain.europa.entity.EntityBoneSpider
-				|| entity instanceof com.makentmgreatagain.europa.entity.EntityFluoriteGolem;
+				|| entity instanceof com.makentmgreatagain.europa.entity.EntityFluoriteGolem
+				|| entity instanceof com.makentmgreatagain.europa.entity.EntitySilicaWheel
+				|| entity instanceof com.makentmgreatagain.europa.entity.EntityAcidPitcher;
 	}
 
 	/** 欧罗巴/Eeloo 洁净室内气体覆写：纯 0.75 二氧化碳 + 0.25 液氧（不含富氧空气与 Eeloo大气）。 */
@@ -948,7 +972,7 @@ public final class EuropaSpaceCompat {
 						public Object invoke(Object p, Method method, Object[] args) {
 							String name = method.getName();
 							if("getWorld".equals(name)) return scrubber.getWorldObj();
-							if("getMaxBlobRadius".equals(name)) return Integer.valueOf(48);
+							if("getMaxBlobRadius".equals(name)) return Integer.valueOf(50);
 							if("getRootPosition".equals(name)) return new ThreeInts(scrubber.xCoord, scrubber.yCoord + 3, scrubber.zCoord);
 							if("getFluidType".equals(name)) return indoorOxy;
 							if("getFluidPressure".equals(name)) return Double.valueOf(0.25D);
@@ -1025,7 +1049,7 @@ public final class EuropaSpaceCompat {
 							public Object invoke(Object p, Method method, Object[] args) {
 								String name = method.getName();
 								if("getWorld".equals(name)) return world;
-								if("getMaxBlobRadius".equals(name)) return Integer.valueOf(48);
+								if("getMaxBlobRadius".equals(name)) return Integer.valueOf(50);
 								if("getRootPosition".equals(name)) return new ThreeInts(rootX, rootY, rootZ);
 								if("getFluidType".equals(name)) return indoorOxy;
 								if("getFluidPressure".equals(name)) return Double.valueOf(0.25D);

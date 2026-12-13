@@ -152,6 +152,10 @@ public final class NukeGeneratorData {
 				com.makentmgreatagain.init.ModItems.super_activated_erbium_schrabidate, 48_000, 160_000);
 		breed(com.makentmgreatagain.init.ModItems.erbium_fullerene_target,
 				com.makentmgreatagain.init.ModItems.activated_erbium_fullerene_target, 40_000, 120_000);
+
+		// 英雄剑 12 阶增殖（breed 内部 ×0.5 → 实际最低通量 12,000，需求中子通量 50,000）
+		breed(com.makentmgreatagain.herosword.HeroSwordItems.hero_sword_11_platinum,
+				com.makentmgreatagain.herosword.HeroSwordItems.hero_sword_12_bred, 24_000, 100_000);
 	}
 
 	private static void core(String id, int power, int sodium, int flux) {

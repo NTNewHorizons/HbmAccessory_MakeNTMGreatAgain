@@ -37,7 +37,13 @@ public class RenderAcidPetrel extends RenderEuropaFlier {
 		new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/entity/acid_petrel_6.png"),
 		new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/entity/acid_petrel_7.png"),
 		new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/entity/acid_petrel_8.png"),
-		new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/entity/acid_petrel_9.png")
+		new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/entity/acid_petrel_9.png"),
+		new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/entity/acid_petrel_10.png"),
+		new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/entity/acid_petrel_11.png"),
+		new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/entity/acid_petrel_12.png"),
+		new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/entity/acid_petrel_13.png"),
+		new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/entity/acid_petrel_14.png"),
+		new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/entity/acid_petrel_15.png")
 	};
 
 	public RenderAcidPetrel() {
@@ -120,10 +126,14 @@ public class RenderAcidPetrel extends RenderEuropaFlier {
 
 	private static float getMorphBaseScale(int morph) {
 		switch(morph) {
-		case EntityAcidPetrel.MORPH_RAPTOR: return 1.08F;
-		case EntityAcidPetrel.MORPH_ROYAL:  return 1.07F;
-		case EntityAcidPetrel.MORPH_RUFFED: return 1.04F;
-		case EntityAcidPetrel.MORPH_HORNED: return 1.03F;
+		case EntityAcidPetrel.MORPH_TEMPEST:   return 1.10F;
+		case EntityAcidPetrel.MORPH_ARMORED:   return 1.09F;
+		case EntityAcidPetrel.MORPH_RAPTOR:    return 1.08F;
+		case EntityAcidPetrel.MORPH_ROYAL:     return 1.07F;
+		case EntityAcidPetrel.MORPH_RAZORWING: return 1.05F;
+		case EntityAcidPetrel.MORPH_RUFFED:    return 1.04F;
+		case EntityAcidPetrel.MORPH_HORNED:    return 1.03F;
+		case EntityAcidPetrel.MORPH_PLUME:     return 1.02F;
 		default: return 1.0F;
 		}
 	}
