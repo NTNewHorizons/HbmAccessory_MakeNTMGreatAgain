@@ -6,12 +6,12 @@ import java.util.List;
 import java.util.Random;
 
 import com.hbm.blocks.BlockEnums.EnumStoneType;
+import com.hbm.blocks.generic.BlockDepth;
 import com.hbm.blocks.generic.BlockOre;
 import com.hbm.config.GeneralConfig;
 import com.hbm.config.WorldConfig;
 import com.hbm.inventory.FluidStack;
 import com.hbm.world.feature.BedrockOre;
-import com.hbm.world.feature.DepthDeposit;
 import com.makentmgreatagain.config.GlobalConfig;
 import com.makentmgreatagain.init.ModBlocks;
 import com.makentmgreatagain.world.OreVeinPlacer;
@@ -21,6 +21,7 @@ import net.minecraft.block.BlockFalling;
 import net.minecraft.entity.EnumCreatureType;
 import net.minecraft.init.Blocks;
 import net.minecraft.util.IProgressUpdate;
+import net.minecraft.util.Vec3;
 import net.minecraft.world.ChunkPosition;
 import net.minecraft.world.World;
 import net.minecraft.world.biome.BiomeGenBase;
@@ -362,7 +363,6 @@ public class ChunkProviderEuropaLost implements IChunkProvider {
 		Block hbmBasalt = com.hbm.blocks.ModBlocks.basalt != null ? com.hbm.blocks.ModBlocks.basalt : eelooRock;
 		Block hbmSellafield = com.hbm.blocks.ModBlocks.sellafield_slaked != null ? com.hbm.blocks.ModBlocks.sellafield_slaked : corrodedRock;
 		Block hbmGneiss = com.hbm.blocks.ModBlocks.stone_gneiss != null ? com.hbm.blocks.ModBlocks.stone_gneiss : hbmBasalt;
-		Block hbmStoneDepth = com.hbm.blocks.ModBlocks.stone_depth != null ? com.hbm.blocks.ModBlocks.stone_depth : hbmBasalt;
 		Block hbmStoneRes = com.hbm.blocks.ModBlocks.stone_resource;
 		Block stalactite = ModBlocks.silicate_stalactite;
 		byte limestoneMeta = (byte) EnumStoneType.LIMESTONE.ordinal();
@@ -820,8 +820,18 @@ public class ChunkProviderEuropaLost implements IChunkProvider {
 						} else if(y <= floorY || (overhangBotY == 0 && rimTopY > EuropaLostMode.SEA_LEVEL && rw < 0.78D && y <= rimTopY)) {
 							int topLim = Math.max(floorY, rimTopY);
 							if(y <= 18) {
-								// 蓝洞深渊底部与下壁裸露深层岩石与玄武岩
-								b = (y <= 15 || sedNoise < 0.55D) ? hbmStoneDepth : hbmBasalt;
+								// 蓝洞深渊底部与下壁：浅表用玄武岩/片麻岩/核蚀岩，深层回归 Eeloo 岩石（不再整片铺设深层岩石）
+								if(y >= floorY - 2 && floorY <= 20) {
+									if(y == floorY && sedNoise < 0.30D) {
+										b = corrodedRock;
+									} else if(sedNoise < 0.68D) {
+										b = hbmBasalt;
+									} else {
+										b = hbmGneiss;
+									}
+								} else {
+									b = eelooRock;
+								}
 							} else if(y <= 34) {
 								b = (((y + (int) (ridgeNoise * 4.0D)) % 6) == 0) ? hbmGneiss : eelooRock;
 							} else if(iceCap && y >= topLim - 3) {
@@ -956,6 +966,35 @@ public class ChunkProviderEuropaLost implements IChunkProvider {
 			int centerZ = baseZ + 8;
 			int centerTerrain = sampleCenterTerrain(centerX, centerZ);
 
+			// 0. 深层结构优先生成（深层岩石矿藏、基岩矿、地核裂隙）：
+			//    必须早于普通地下矿脉执行，避免普通矿物先占据 Y=5..10 的宿主岩导致深层岩壳出现缺口，
+			//    同时严格覆盖邻区块溢出的普通矿石，防止长流程/528模式下普通矿穿破深层岩石外壳。
+			if(stoneDepth != null) {
+				tryDepthDeposit(com.hbm.blocks.ModBlocks.cluster_depth_iron,     scaleChanceDenom(20, 1.25D), 6, 0.6D, eelooRock, stoneDepth, baseX, baseZ);
+				tryDepthDeposit(com.hbm.blocks.ModBlocks.cluster_depth_titanium, scaleChanceDenom(28, 1.25D), 6, 0.6D, eelooRock, stoneDepth, baseX, baseZ);
+				tryDepthDeposit(com.hbm.blocks.ModBlocks.cluster_depth_tungsten, scaleChanceDenom(centerTerrain == TERRAIN_VOLCANO ? 20 : 28, 1.25D), 6, 0.6D, eelooRock, stoneDepth, baseX, baseZ);
+				tryDepthDeposit(com.hbm.blocks.ModBlocks.ore_depth_cinnebar,     scaleChanceDenom(centerTerrain == TERRAIN_VOLCANO ? 12 : 16, 1.15D), 6, 0.8D, eelooRock, stoneDepth, baseX, baseZ);
+				tryDepthDeposit(com.hbm.blocks.ModBlocks.ore_depth_zirconium,    scaleChanceDenom(16, 1.15D), 6, 0.8D, eelooRock, stoneDepth, baseX, baseZ);
+				tryDepthDeposit(com.hbm.blocks.ModBlocks.ore_depth_borax,        scaleChanceDenom(16, 1.15D), 6, 0.8D, eelooRock, stoneDepth, baseX, baseZ);
+			}
+
+			// 0b. 基岩矿（长流程模式 / 528 模式下严格不生成；单区块内与地核裂隙互斥防重叠）
+			boolean placedBedrockDeposit = false;
+			if(!GlobalConfig.longProcessMode && !GeneralConfig.enable528 && this.rand.nextInt(20) == 0) {
+				int bx = baseX + 4 + this.rand.nextInt(8);
+				int bz = baseZ + 4 + this.rand.nextInt(8);
+				generateBedrockOreSafe(this.worldObj, bx, bz, eelooRock, stoneDepth);
+				placedBedrockDeposit = true;
+			}
+
+			// 0c. 地核裂隙（y=0 铺 3×3 裂隙 + 7×7 深层岩丘 + 3×3×3 深层岩盖层；火山下更密，全海域稳定可寻）
+			if(!placedBedrockDeposit && ModBlocks.core_fissure != null
+					&& this.rand.nextInt(centerTerrain == TERRAIN_VOLCANO ? 28 : 56) == 0) {
+				int fx = baseX + 4 + this.rand.nextInt(8);
+				int fz = baseZ + 4 + this.rand.nextInt(8);
+				generateCoreFissureAt(this.worldObj, fx, fz, eelooRock, stoneDepth);
+			}
+
 			// 1. 仅生成 HBM 本体矿物（严禁原版矿石、外部模组矿物；严格移除原油、褐煤、页岩气、氟石、钽铁矿、硝石）
 			//    欧罗巴专属地下富矿配比：普通矿概率 +15%、矿簇概率 +25%、所有地下矿脉面积/规模 +50%。
 			//    航天版直接使用本体多星球 BlockOre/BlockCluster (meta = Body.EELOO)，自动以 Eeloo岩石 为底；
@@ -1028,6 +1067,8 @@ public class ChunkProviderEuropaLost implements IChunkProvider {
 				genHbmOre(com.hbm.blocks.ModBlocks.stone_resource, EnumStoneType.LIMESTONE.ordinal(),
 						surfaceLimeVeins, 14, EuropaLostMode.SEA_LEVEL + 1, 104, eelooRock, baseX, baseZ, eelooOreMeta);
 			}
+			// 大面积石灰石地表：生成正立石灰石笋（~65% 真矿物石笋 / ~35% 伪装氟晶石魔石笋，挖掘前毫无区别）
+			populateLimestoneStalagmites(baseX, baseZ);
 
 			Block alexOre = ModBlocks.eeloo_ore_alexandrite != null ? ModBlocks.eeloo_ore_alexandrite : com.hbm.blocks.ModBlocks.ore_alexandrite;
 			if(alexOre != null && WorldConfig.alexandriteSpawn > 0
@@ -1072,27 +1113,7 @@ public class ChunkProviderEuropaLost implements IChunkProvider {
 				genHbmOre(ModBlocks.ore_pyrochlore, 0, pyroVeins, scaleVeinSize(5), 6, 38, eelooRock, baseX, baseZ, 0);
 			}
 
-			// 3. 深层岩石 (stone_depth) 与 HBM 深层矿藏（不受 528 / 长流程模式影响，所有深层矿脉始终正常生成；
-			//    深层矿簇概率 +25%、深层普通矿概率 +15%，矿体半径 5->6 截面积约 +44%；不生成纯空壳深层岩石堆）
-			if(stoneDepth != null) {
-				tryDepthDeposit(com.hbm.blocks.ModBlocks.cluster_depth_iron,     scaleChanceDenom(20, 1.25D), 6, 0.6D, eelooRock, stoneDepth, baseX, baseZ);
-				tryDepthDeposit(com.hbm.blocks.ModBlocks.cluster_depth_titanium, scaleChanceDenom(28, 1.25D), 6, 0.6D, eelooRock, stoneDepth, baseX, baseZ);
-				tryDepthDeposit(com.hbm.blocks.ModBlocks.cluster_depth_tungsten, scaleChanceDenom(centerTerrain == TERRAIN_VOLCANO ? 20 : 28, 1.25D), 6, 0.6D, eelooRock, stoneDepth, baseX, baseZ);
-				tryDepthDeposit(com.hbm.blocks.ModBlocks.ore_depth_cinnebar,     scaleChanceDenom(centerTerrain == TERRAIN_VOLCANO ? 12 : 16, 1.15D), 6, 0.8D, eelooRock, stoneDepth, baseX, baseZ);
-				tryDepthDeposit(com.hbm.blocks.ModBlocks.ore_depth_zirconium,    scaleChanceDenom(16, 1.15D), 6, 0.8D, eelooRock, stoneDepth, baseX, baseZ);
-				tryDepthDeposit(com.hbm.blocks.ModBlocks.ore_depth_borax,        scaleChanceDenom(16, 1.15D), 6, 0.8D, eelooRock, stoneDepth, baseX, baseZ);
-			}
-
-			// 4. 基岩矿（长流程模式 / 528 模式下严格不生成；单区块内与地核裂隙互斥防重叠）
-			boolean placedBedrockDeposit = false;
-			if(!GlobalConfig.longProcessMode && !GeneralConfig.enable528 && this.rand.nextInt(20) == 0) {
-				int bx = baseX + 4 + this.rand.nextInt(8);
-				int bz = baseZ + 4 + this.rand.nextInt(8);
-				generateBedrockOreSafe(this.worldObj, bx, bz, eelooRock, stoneDepth);
-				placedBedrockDeposit = true;
-			}
-
-			// 5. 深海结核簇（海域、浮冰架下方或混沌裂渊蓝洞底部 Y <= 34 的海床表层）
+			// 3. 深海结核簇（海域、浮冰架下方或混沌裂渊蓝洞底部 Y <= 34 的海床表层）
 			if((centerTerrain == TERRAIN_OCEAN || centerTerrain == TERRAIN_ICE || centerTerrain == TERRAIN_SINKHOLE)
 					&& ModBlocks.deep_sea_nodule != null && this.rand.nextInt(3) == 0) {
 				int nx = baseX + 4 + this.rand.nextInt(8);
@@ -1111,16 +1132,66 @@ public class ChunkProviderEuropaLost implements IChunkProvider {
 					}
 				}
 			}
-
-			// 6. 地核裂隙（y=0 铺 3×3 裂隙 + 7×7 深层岩丘 + 3×3×3 深层岩盖层；火山下更密，全海域稳定可寻）
-			if(!placedBedrockDeposit && ModBlocks.core_fissure != null
-					&& this.rand.nextInt(centerTerrain == TERRAIN_VOLCANO ? 28 : 56) == 0) {
-				int fx = baseX + 4 + this.rand.nextInt(8);
-				int fz = baseZ + 4 + this.rand.nextInt(8);
-				generateCoreFissureAt(this.worldObj, fx, fz, eelooRock, stoneDepth);
-			}
 		} finally {
 			BlockFalling.fallInstantly = false;
+		}
+	}
+
+	/** 在欧罗巴大面积暴露的 HBM 石灰石地表上生成正立石灰石笋（含真矿物石笋与拟态氟晶石魔）。 */
+	private void populateLimestoneStalagmites(int baseX, int baseZ) {
+		if(ModBlocks.limestone_stalagmite == null || com.hbm.blocks.ModBlocks.stone_resource == null) return;
+		int limeMeta = EnumStoneType.LIMESTONE.ordinal();
+		int maxInChunk = 2 + this.rand.nextInt(4); // 2..5 根/石灰石区块
+		int placed = 0;
+
+		for(int attempt = 0; attempt < 26 && placed < maxInChunk; attempt++) {
+			int wx = baseX + 1 + this.rand.nextInt(14);
+			int wz = baseZ + 1 + this.rand.nextInt(14);
+			int topY = Math.min(140, this.worldObj.getHeightValue(wx, wz));
+			int groundY = -1;
+			for(int y = topY; y >= EuropaLostMode.SEA_LEVEL + 1; y--) {
+				Block b = this.worldObj.getBlock(wx, y, wz);
+				if(b == null || b.isAir(this.worldObj, wx, y, wz)) continue;
+				if(b == com.hbm.blocks.ModBlocks.stone_resource && this.worldObj.getBlockMetadata(wx, y, wz) == limeMeta) {
+					groundY = y;
+				}
+				break;
+			}
+			if(groundY < EuropaLostMode.SEA_LEVEL + 1) continue;
+
+			// 必须坐落于「大面积石灰石」之上：周围 4 邻格至少 3 格同样是石灰石（高度允许 ±1 缓坡）
+			int limeNeighbors = 0;
+			int[][] dirs = new int[][] { {1, 0}, {-1, 0}, {0, 1}, {0, -1} };
+			for(int d = 0; d < 4; d++) {
+				int nx = wx + dirs[d][0];
+				int nz = wz + dirs[d][1];
+				for(int dy = -1; dy <= 1; dy++) {
+					if(this.worldObj.getBlock(nx, groundY + dy, nz) == com.hbm.blocks.ModBlocks.stone_resource
+							&& this.worldObj.getBlockMetadata(nx, groundY + dy, nz) == limeMeta) {
+						limeNeighbors++;
+						break;
+					}
+				}
+			}
+			if(limeNeighbors < 3) continue;
+
+			// 顶上 2 格净空，且周围 2 格内不挤在一起
+			if(!this.worldObj.isAirBlock(wx, groundY + 1, wz) || !this.worldObj.isAirBlock(wx, groundY + 2, wz)) continue;
+			boolean crowded = false;
+			for(int dx = -2; dx <= 2 && !crowded; dx++) {
+				for(int dz = -2; dz <= 2 && !crowded; dz++) {
+					if(dx == 0 && dz == 0) continue;
+					if(this.worldObj.getBlock(wx + dx, groundY + 1, wz + dz) == ModBlocks.limestone_stalagmite) {
+						crowded = true;
+					}
+				}
+			}
+			if(crowded) continue;
+
+			// ~35% 概率为氟晶石魔拟态，~65% 概率为真·钙粉+萤石矿笋
+			boolean mimic = this.rand.nextFloat() < 0.35F;
+			BlockLimestoneStalagmite.placeStalagmite(this.worldObj, wx, groundY + 1, wz, mimic);
+			placed++;
 		}
 	}
 
@@ -1237,7 +1308,87 @@ public class ChunkProviderEuropaLost implements IChunkProvider {
 		int x = baseX + margin + this.rand.nextInt(span);
 		int y = 1 + this.rand.nextInt(4);
 		int z = baseZ + margin + this.rand.nextInt(span);
-		DepthDeposit.generate(this.worldObj, x, y, z, radius, fill, coreOre, this.rand, eelooRock, stoneDepth);
+		generateDepthDepositStrict(this.worldObj, x, y, z, radius, fill, coreOre, this.rand, eelooRock, stoneDepth);
+	}
+
+	/**
+	 * 严密深层矿藏生成器：与 HBM {@code DepthDeposit.generate} 几何一致，但允许覆盖邻区块溢出的
+	 * 欧罗巴普通矿脉/矿簇，确保深层岩石外壳完整封闭，绝不被普通矿石打穿。
+	 */
+	private static void generateDepthDepositStrict(World world, int x, int y, int z, int size, double fill,
+			Block coreOre, Random rand, Block eelooRock, Block stoneDepth) {
+		for(int i = x - size; i <= x + size; i++) {
+			for(int j = y - size; j <= y + size; j++) {
+				for(int k = z - size; k <= z + size; k++) {
+					if(j < 1 || j > 126) continue;
+					double len = Vec3.createVectorHelper(x - i, y - j, z - k).lengthVector();
+					Block target = world.getBlock(i, j, k);
+					if(isReplaceableByDepthStructure(world, i, j, k, target, eelooRock, stoneDepth)) {
+						if(len + rand.nextInt(2) < size * fill) {
+							world.setBlock(i, j, k, coreOre, 0, 2);
+						} else if(len + rand.nextInt(2) <= size) {
+							world.setBlock(i, j, k, stoneDepth, 0, 2);
+						}
+					}
+				}
+			}
+		}
+	}
+
+	private static boolean isProtectedDepthOrSpecial(Block b, Block stoneDepth) {
+		if(b == null || b == Blocks.air) return true;
+		if(b == stoneDepth || b instanceof BlockDepth) return true;
+		if(b == ModBlocks.core_fissure || b == ModBlocks.acid_nuclear_seawater
+				|| b == ModBlocks.volcano_magma_vent || b == ModBlocks.hydrothermal_vent) {
+			return true;
+		}
+		if(b == com.hbm.blocks.ModBlocks.ore_bedrock || b == com.hbm.blocks.ModBlocks.ore_bedrock_oil) {
+			return true;
+		}
+		return false;
+	}
+
+	private static boolean isEuropaRegularOre(Block b) {
+		if(b == null) return false;
+		if(b == ModBlocks.eeloo_hbm_ore
+				|| b == ModBlocks.eeloo_hbm_cluster
+				|| b == ModBlocks.eeloo_ore_alexandrite
+				|| b == ModBlocks.ore_leadzinc_eeloo
+				|| b == ModBlocks.ore_leadzinc
+				|| b == ModBlocks.ore_refractory_gold_eeloo
+				|| b == ModBlocks.ore_refractory_gold
+				|| b == ModBlocks.ore_scheelite_eeloo
+				|| b == ModBlocks.ore_scheelite
+				|| b == ModBlocks.ore_blue_asbestos
+				|| b == ModBlocks.ore_pyrochlore) {
+			return true;
+		}
+		if(b instanceof BlockOre) return true;
+		if(b == com.hbm.blocks.ModBlocks.cluster_iron
+				|| b == com.hbm.blocks.ModBlocks.cluster_titanium
+				|| b == com.hbm.blocks.ModBlocks.cluster_aluminium
+				|| b == com.hbm.blocks.ModBlocks.cluster_copper
+				|| b == com.hbm.blocks.ModBlocks.ore_alexandrite
+				|| b == com.hbm.blocks.ModBlocks.ore_gneiss_iron
+				|| b == com.hbm.blocks.ModBlocks.ore_gneiss_gold
+				|| b == com.hbm.blocks.ModBlocks.ore_gneiss_uranium
+				|| b == com.hbm.blocks.ModBlocks.ore_gneiss_copper
+				|| b == com.hbm.blocks.ModBlocks.ore_gneiss_lithium
+				|| b == com.hbm.blocks.ModBlocks.ore_gneiss_rare) {
+			return true;
+		}
+		return false;
+	}
+
+	private static boolean isReplaceableByDepthStructure(World world, int x, int y, int z,
+			Block target, Block eelooRock, Block stoneDepth) {
+		if(isProtectedDepthOrSpecial(target, stoneDepth)) return false;
+		if(target == eelooRock || target == Blocks.stone || target == Blocks.bedrock) return true;
+		if(target.isReplaceableOreGen(world, x, y, z, eelooRock)
+				|| target.isReplaceableOreGen(world, x, y, z, Blocks.bedrock)) {
+			return true;
+		}
+		return isEuropaRegularOre(target);
 	}
 
 	private static void generateCoreFissureAt(World world, int x, int z, Block eelooRock, Block stoneDepth) {
@@ -1254,7 +1405,7 @@ public class ChunkProviderEuropaLost implements IChunkProvider {
 				for(int iy = 1; iy < 7; iy++) {
 					Block b = world.getBlock(ix, iy, iz);
 					if(iy >= 3 && b != Blocks.bedrock) continue;
-					if(b == eelooRock || b == Blocks.stone || b == Blocks.bedrock) {
+					if(isReplaceableByDepthStructure(world, ix, iy, iz, b, eelooRock, stoneDepth)) {
 						world.setBlock(ix, iy, iz, stoneDepth, 0, 2);
 					}
 				}
@@ -1295,7 +1446,7 @@ public class ChunkProviderEuropaLost implements IChunkProvider {
 					for(int iy = 1; iy < 7; iy++) {
 						Block b = world.getBlock(ix, iy, iz);
 						if(iy >= 3 && b != Blocks.bedrock) continue;
-						if(b == eelooRock || b == Blocks.bedrock) {
+						if(isReplaceableByDepthStructure(world, ix, iy, iz, b, eelooRock, stoneDepth)) {
 							world.setBlock(ix, iy, iz, stoneDepth, 0, 2);
 						}
 					}

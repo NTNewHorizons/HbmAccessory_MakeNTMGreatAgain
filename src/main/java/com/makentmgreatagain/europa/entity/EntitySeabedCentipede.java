@@ -1,5 +1,8 @@
 package com.makentmgreatagain.europa.entity;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import com.makentmgreatagain.europa.EuropaLostMode;
 import com.makentmgreatagain.init.ModBlocks;
 
@@ -14,6 +17,7 @@ import net.minecraft.item.Item;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.potion.Potion;
 import net.minecraft.potion.PotionEffect;
+import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.DamageSource;
 import net.minecraft.util.MathHelper;
 import net.minecraft.world.World;
@@ -57,6 +61,13 @@ public class EntitySeabedCentipede extends EntityCreature implements IEntityMult
 	private final double[] fwdX = new double[MAX_SEGMENTS];
 	private final double[] fwdY = new double[MAX_SEGMENTS];
 	private final double[] fwdZ = new double[MAX_SEGMENTS];
+	/** 每节独立的物理垂直速度、着地/贴壁标记与所贴墙面朝向（彻底消除僵直悬空与穿石块） */
+	private final double[] segVelY = new double[MAX_SEGMENTS];
+	private final boolean[] segGrounded = new boolean[MAX_SEGMENTS];
+	private final boolean[] segOnWall = new boolean[MAX_SEGMENTS];
+	private final double[] segWallInX = new double[MAX_SEGMENTS];
+	private final double[] segWallInZ = new double[MAX_SEGMENTS];
+	private final List<AxisAlignedBB> tmpSegBoxes = new ArrayList<AxisAlignedBB>(8);
 	private boolean segmentsInitialized = false;
 
 	/** 每个体节的独立子碰撞/受击实体（通过 getParts 暴露给 MC 射线与碰撞系统） */
@@ -630,6 +641,21 @@ public class EntitySeabedCentipede extends EntityCreature implements IEntityMult
 			// 1 格低台阶可轻易迈上（stepHeight=1.05）
 			score += blocked0 ? 0.65D : 1.0D;
 
+			// 自由巡游时检测前方深崖落差（>= 4 格无实心落脚点），避免长蜈蚣盲目冲下悬崖摔成一团
+			if(step <= 3 && !blocked0) {
+				boolean hasFloor = false;
+				for(int drop = 1; drop <= 3; drop++) {
+					Block below = this.worldObj.getBlock(bx, baseY - drop, bz);
+					if(below != null && (below.getMaterial().isSolid() || below == ModBlocks.acid_nuclear_seawater)) {
+						hasFloor = true;
+						break;
+					}
+				}
+				if(!hasFloor) {
+					score -= 2.2D;
+				}
+			}
+
 			// 侧面净空加分（越宽敞越不容易把 4~9 格长躯体卡成一团）
 			if(step <= 3) {
 				int lx = MathHelper.floor_double(this.posX + dx * step + perpX);
@@ -679,15 +705,19 @@ public class EntitySeabedCentipede extends EntityCreature implements IEntityMult
 	}
 
 	/**
-	 * 无穿模、无裂缝、最大 90° 弯折多体节链式求解器：
-	 * 1. 每节固定间距 {@link #SEGMENT_SPACING} (0.84 格) 紧密咬合；
-	 * 2. 相邻体节严格限制夹角 <= 90°；
-	 * 3. 非相邻体节（|i-j| >= 2）相互排斥防自穿打结；
-	 * 4. 若体节落入实心方块内，沿最近空侧平滑推出，杜绝穿墙穿机器。
+	 * 逐体节独立物理判定 + 多轮 PBD 约束链式求解器：
+	 * <ol>
+	 *   <li>每个体节独立检测脚底支撑与相邻岩壁：悬空时施加真实重力垂落（彻底消除僵直悬空伸出悬崖），
+	 *       紧贴垂直岩壁时产生轻柔贴壁摩擦并记录墙面法线；</li>
+	 *   <li>执行 3 轮「固定间距约束 → 防折返自穿排斥 → 真实方块 AABB 推离 + 拐角中点防切角」，
+	 *       确保每节既 100% 处于实心方块之外、又始终紧密咬合零断节；</li>
+	 *   <li>大仰角/俯角爬墙时结合每节自身墙面朝向锁定偏航角，彻底杜绝垂直攀爬时体节 180° 翻转背贴墙。</li>
+	 * </ol>
 	 */
 	private void updateSegmentChain(int n, double headMoved) {
+		final double segHalfH = 0.34D;
 		double headX = this.posX;
-		double headY = this.posY + 0.34D;
+		double headY = this.posY + segHalfH;
 		double headZ = this.posZ;
 
 		float yawRad = (this.rotationYaw + 90.0F) * (float) (Math.PI / 180.0D);
@@ -702,31 +732,51 @@ public class EntitySeabedCentipede extends EntityCreature implements IEntityMult
 			targetFy = 0.98D;
 			targetFz = hfz * 0.16D;
 		} else if(this.segmentsInitialized) {
-			// 非爬墙状态：头部俯仰严格跟随第 0 节与第 1 节之间的真实脊柱坡度（柔和平缓 ±26°），
-			// 彻底修复下海床台阶时头部瞬间俯冲 55° 导致与第 1 节脱节断颈的穿帮！
 			double spineDy = (headY - this.segY[1]) / SEGMENT_SPACING;
-			double pitchComp = MathHelper.clamp_double(spineDy, -0.44D, 0.44D);
+			double pitchComp = MathHelper.clamp_double(spineDy, -0.52D, 0.52D);
 			double horizScale = Math.sqrt(Math.max(0.10D, 1.0D - pitchComp * pitchComp));
 			targetFx = hfx * horizScale;
 			targetFy = pitchComp;
 			targetFz = hfz * horizScale;
 		}
 
+		// 首次初始化：逐节落地并推出实心方块，杜绝生成瞬间半截身子插进山体
 		if(!this.segmentsInitialized) {
 			this.segmentsInitialized = true;
-			for(int i = 0; i < MAX_SEGMENTS; i++) {
-				this.segX[i] = headX - hfx * (i * SEGMENT_SPACING);
-				this.segY[i] = headY;
-				this.segZ[i] = headZ - hfz * (i * SEGMENT_SPACING);
+			this.segX[0] = headX;
+			this.segY[0] = headY;
+			this.segZ[0] = headZ;
+			this.fwdX[0] = hfx;
+			this.fwdY[0] = 0.0D;
+			this.fwdZ[0] = hfz;
+			float initYaw = yawFromDir(hfx, hfz);
+			this.segYaw[0] = initYaw;
+			this.prevSegYaw[0] = initYaw;
+			this.segPitch[0] = 0.0F;
+			this.prevSegPitch[0] = 0.0F;
+			this.prevSegX[0] = headX;
+			this.prevSegY[0] = headY;
+			this.prevSegZ[0] = headZ;
+
+			for(int i = 1; i < MAX_SEGMENTS; i++) {
+				this.segX[i] = this.segX[i - 1] - hfx * SEGMENT_SPACING;
+				this.segY[i] = this.segY[i - 1];
+				this.segZ[i] = this.segZ[i - 1] - hfz * SEGMENT_SPACING;
+				this.segVelY[i] = 0.0D;
+				if(this.worldObj != null) {
+					snapSegmentToNearbyFloor(i, segHalfH);
+					resolveSegmentBlockCollision(i, 0.36D, 0.32D);
+					enforceSegmentSpacing(i);
+					resolveSegmentBlockCollision(i, 0.36D, 0.32D);
+				}
 				this.prevSegX[i] = this.segX[i];
 				this.prevSegY[i] = this.segY[i];
 				this.prevSegZ[i] = this.segZ[i];
 				this.fwdX[i] = hfx;
 				this.fwdY[i] = 0.0D;
 				this.fwdZ[i] = hfz;
-				float yw = yawFromDir(hfx, hfz);
-				this.segYaw[i] = yw;
-				this.prevSegYaw[i] = yw;
+				this.segYaw[i] = initYaw;
+				this.prevSegYaw[i] = initYaw;
 				this.segPitch[i] = 0.0F;
 				this.prevSegPitch[i] = 0.0F;
 			}
@@ -741,100 +791,212 @@ public class EntitySeabedCentipede extends EntityCreature implements IEntityMult
 			this.prevSegPitch[i] = this.segPitch[i];
 		}
 
-		// 头部（第 0 节）
+		// 1. 头部（第 0 节）
 		this.segX[0] = headX;
 		this.segY[0] = headY;
 		this.segZ[0] = headZ;
-		this.fwdX[0] += (targetFx - this.fwdX[0]) * 0.28D;
-		this.fwdY[0] += (targetFy - this.fwdY[0]) * 0.28D;
-		this.fwdZ[0] += (targetFz - this.fwdZ[0]) * 0.28D;
+		this.segGrounded[0] = this.onGround;
+		this.segOnWall[0] = isClimbingWall();
+		this.fwdX[0] += (targetFx - this.fwdX[0]) * 0.30D;
+		this.fwdY[0] += (targetFy - this.fwdY[0]) * 0.30D;
+		this.fwdZ[0] += (targetFz - this.fwdZ[0]) * 0.30D;
 		double f0Len = Math.sqrt(this.fwdX[0] * this.fwdX[0] + this.fwdY[0] * this.fwdY[0] + this.fwdZ[0] * this.fwdZ[0]);
 		if(f0Len > 0.0001D) {
 			this.fwdX[0] /= f0Len;
 			this.fwdY[0] /= f0Len;
 			this.fwdZ[0] /= f0Len;
 		}
-		this.segYaw[0] = smoothWrapAngle(this.prevSegYaw[0], yawFromDir(this.fwdX[0], this.fwdZ[0]));
+		this.segYaw[0] = smoothWrapAngle(this.prevSegYaw[0], yawFromDir(this.fwdX[0], this.fwdZ[0]), 0.55F);
 		float desiredHeadPitch = pitchFromDir(this.fwdX[0], this.fwdY[0], this.fwdZ[0]);
-		this.segPitch[0] = this.prevSegPitch[0] + (desiredHeadPitch - this.prevSegPitch[0]) * 0.35F;
+		this.segPitch[0] = this.prevSegPitch[0] + (desiredHeadPitch - this.prevSegPitch[0]) * 0.38F;
 
-		// 后继体节 1..n-1
+		// 2. 逐节独立物理预测（每节各自判定脚下支撑、邻近岩壁吸附与真实重力垂落）
 		for(int i = 1; i < n; i++) {
-			double px = this.segX[i - 1];
-			double py = this.segY[i - 1];
-			double pz = this.segZ[i - 1];
+			this.segGrounded[i] = false;
+			this.segOnWall[i] = false;
+			this.segWallInX[i] = 0.0D;
+			this.segWallInZ[i] = 0.0D;
 
-			double vx = this.segX[i] - px;
-			double vy = this.segY[i] - py;
-			double vz = this.segZ[i] - pz;
-
-			// 非相邻体节自碰撞排斥：避免长蜈蚣转弯时自身折成 2×2 乱团穿模
-			for(int j = 0; j <= i - 2; j++) {
-				double rx = this.segX[i] - this.segX[j];
-				double ry = this.segY[i] - this.segY[j];
-				double rz = this.segZ[i] - this.segZ[j];
-				double dSq = rx * rx + ry * ry + rz * rz;
-				if(dSq > 0.0001D && dSq < 0.90D) {
-					double d = Math.sqrt(dSq);
-					double push = (0.95D - d) * 0.45D / d;
-					vx += rx * push;
-					vy += ry * push * 0.3D;
-					vz += rz * push;
-				}
-			}
-
-			// 悬空重力贴地垂坠 + 防沉入地面/穿入实心墙体（彻底修复体节硬直悬空伸出悬崖的穿帮）
-			boolean unsupported = false;
 			if(this.worldObj != null) {
-				int sx = MathHelper.floor_double(this.segX[i]);
-				int sy = MathHelper.floor_double(this.segY[i]);
-				int sz = MathHelper.floor_double(this.segZ[i]);
-				int belowY = MathHelper.floor_double(this.segY[i] - 0.45D);
-				if(!this.worldObj.getBlock(sx, belowY, sz).getMaterial().isSolid()) {
-					unsupported = true;
-					// 强力贴地垂坠：跨过海床台阶/陡坡时后继体节自然向下贴合海床与岩壁，不再硬直悬空
-					vy -= 0.34D;
-				} else {
-					// 若正下方就是实心海床表面，柔和吸附至海床上方 0.34 格高度
-					double floorTopY = (belowY + 1) + 0.34D;
-					if(this.segY[i] > floorTopY + 0.08D) {
-						vy -= Math.min(0.24D, (this.segY[i] - floorTopY) * 0.65D);
-					}
-				}
-				if(this.worldObj.getBlock(sx, sy, sz).getMaterial().isSolid()) {
-					if(!this.worldObj.getBlock(sx, sy + 1, sz).getMaterial().isSolid()) {
-						vy += 0.28D;
+				double floorY = findSegmentFloorBelow(this.segX[i], this.segY[i], this.segZ[i], segHalfH);
+				boolean nearWall = probeSegmentAdjacentWall(i);
+
+				if(!Double.isNaN(floorY)) {
+					double targetY = floorY + segHalfH;
+					if(this.segY[i] <= targetY + 0.14D) {
+						// 稳稳贴合脚下表面
+						this.segGrounded[i] = true;
+						this.segVelY[i] = 0.0D;
+						this.segY[i] += (targetY - this.segY[i]) * 0.65D;
 					} else {
-						if(!this.worldObj.getBlock(sx + 1, sy, sz).getMaterial().isSolid()) vx += 0.24D;
-						else if(!this.worldObj.getBlock(sx - 1, sy, sz).getMaterial().isSolid()) vx -= 0.24D;
-						if(!this.worldObj.getBlock(sx, sy, sz + 1).getMaterial().isSolid()) vz += 0.24D;
-						else if(!this.worldObj.getBlock(sx, sy, sz - 1).getMaterial().isSolid()) vz -= 0.24D;
+						// 脚下有地面但本节尚在空中：施加真实重力下落直至贴地
+						this.segVelY[i] = Math.max(-0.46D, this.segVelY[i] - 0.085D);
+						this.segY[i] = Math.max(targetY, this.segY[i] + this.segVelY[i]);
+						if(this.segY[i] <= targetY + 0.02D) {
+							this.segGrounded[i] = true;
+							this.segVelY[i] = 0.0D;
+						}
+					}
+				} else if(nearWall && (isClimbingWall() || this.segY[i - 1] > this.segY[i] + 0.12D)) {
+					// 紧贴垂直岩壁向上/斜向攀爬：产生壁面抓地摩擦并轻柔向墙吸紧，不滑坠
+					this.segOnWall[i] = true;
+					this.segVelY[i] *= 0.35D;
+					this.segX[i] += this.segWallInX[i] * 0.045D;
+					this.segZ[i] += this.segWallInZ[i] * 0.045D;
+				} else {
+					// 真正悬空（探出悬崖或下落中）：每节独立受重力垂坠，绝不像木板一样水平硬直悬空
+					double grav = this.isInWater() ? 0.055D : 0.088D;
+					this.segVelY[i] = Math.max(-0.48D, this.segVelY[i] - grav);
+					this.segY[i] += this.segVelY[i];
+
+					// 落地舒展防堆叠：若前节已落地而本节正压在前节正上方，沿后退方向轻柔展开避免叠成乱团
+					if(this.segGrounded[i - 1] && this.segY[i] > this.segY[i - 1] + 0.35D) {
+						double hdx = this.segX[i] - this.segX[i - 1];
+						double hdz = this.segZ[i] - this.segZ[i - 1];
+						if(hdx * hdx + hdz * hdz < 0.16D) {
+							this.segX[i] -= this.fwdX[i - 1] * 0.18D;
+							this.segZ[i] -= this.fwdZ[i - 1] * 0.18D;
+						}
 					}
 				}
 			}
+		}
 
-			double vLen = Math.sqrt(vx * vx + vy * vy + vz * vz);
-			double bx, by, bz;
-			if(vLen < 0.0001D) {
-				bx = -this.fwdX[i - 1];
-				by = -this.fwdY[i - 1];
-				bz = -this.fwdZ[i - 1];
-			} else {
-				bx = vx / vLen;
-				by = vy / vLen;
-				bz = vz / vLen;
+		// 3. 三轮 PBD 迭代求解：间距约束 + 防折返自穿 + 真实方块 AABB 推离 + 拐角防切角
+		for(int iter = 0; iter < 3; iter++) {
+			for(int i = 1; i < n; i++) {
+				// 3a. 非相邻体节自碰撞排斥（防止长躯体卷曲时互相穿透打结）
+				if(iter == 0) {
+					for(int j = 0; j <= i - 2; j++) {
+						double rx = this.segX[i] - this.segX[j];
+						double ry = this.segY[i] - this.segY[j];
+						double rz = this.segZ[i] - this.segZ[j];
+						double dSq = rx * rx + ry * ry + rz * rz;
+						if(dSq > 0.0001D && dSq < 0.72D) {
+							double d = Math.sqrt(dSq);
+							double push = (0.85D - d) * 0.42D / d;
+							this.segX[i] += rx * push;
+							this.segY[i] += ry * push * 0.35D;
+							this.segZ[i] += rz * push;
+						}
+					}
+				}
+
+				// 3b. 严格间距与最大弯折锥约束
+				enforceSegmentSpacingAndCone(i, iter == 0);
+
+				// 3c. 每节独立与世界实心方块 AABB 碰撞解算，100% 推出岩石之外
+				if(this.worldObj != null) {
+					resolveSegmentBlockCollision(i, 0.36D, 0.32D);
+					// 3d. 节间中点拐角防切入：跨过 90° 岩棱时将后节略抬/外推，避免体节斜切穿进石角
+					if(iter < 2) {
+						resolveSegmentCornerBridge(i);
+					}
+				}
+			}
+		}
+
+		// 4. 最终安全收束与无翻转朝向解算
+		for(int i = 1; i < n; i++) {
+			// 若极端岩角推离导致间距微超，轻柔拉回至 [0.76, 0.90] 防止断节裂缝
+			double dx = this.segX[i] - this.segX[i - 1];
+			double dy = this.segY[i] - this.segY[i - 1];
+			double dz = this.segZ[i] - this.segZ[i - 1];
+			double dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+			if(dist > 0.90D || (dist > 0.0001D && dist < 0.76D)) {
+				double clamped = MathHelper.clamp_double(dist, 0.76D, 0.90D);
+				this.segX[i] = this.segX[i - 1] + (dx / dist) * clamped;
+				this.segY[i] = this.segY[i - 1] + (dy / dist) * clamped;
+				this.segZ[i] = this.segZ[i - 1] + (dz / dist) * clamped;
+				if(this.worldObj != null) {
+					resolveSegmentBlockCollision(i, 0.34D, 0.30D);
+				}
 			}
 
-			// 严格 <= 90° 弯折锥约束：
-			// 爬墙、上下陡坡或悬空垂落时允许平滑弯曲至最多 90°（dot >= 0.04），平地拐弯舒展 <= 63°
+			// 脊柱前向单位向量（由本节指向前一节）
+			double fx = this.segX[i - 1] - this.segX[i];
+			double fy = this.segY[i - 1] - this.segY[i];
+			double fz = this.segZ[i - 1] - this.segZ[i];
+			double fLen = Math.sqrt(fx * fx + fy * fy + fz * fz);
+			if(fLen > 0.0001D) {
+				this.fwdX[i] = fx / fLen;
+				this.fwdY[i] = fy / fLen;
+				this.fwdZ[i] = fz / fLen;
+			} else {
+				this.fwdX[i] = this.fwdX[i - 1];
+				this.fwdY[i] = this.fwdY[i - 1];
+				this.fwdZ[i] = this.fwdZ[i - 1];
+			}
+
+			// 反万向节翻转偏航解算：
+			// 当体节接近竖直攀爬或竖直垂降 (horiz < 0.35) 时，优先对齐本节所贴岩壁方向（上爬面向墙内、下爬面向墙外），
+			// 确保步足始终朝向岩壁、背甲始终朝向开放空间，绝不发生 180° 倒扣翻转！
+			double horiz = Math.sqrt(this.fwdX[i] * this.fwdX[i] + this.fwdZ[i] * this.fwdZ[i]);
+			float targetYaw;
+			if(horiz > 0.35D) {
+				targetYaw = yawFromDir(this.fwdX[i], this.fwdZ[i]);
+			} else if(this.segOnWall[i] && (this.segWallInX[i] != 0.0D || this.segWallInZ[i] != 0.0D)) {
+				double sign = (this.fwdY[i] >= 0.0D) ? 1.0D : -1.0D;
+				targetYaw = yawFromDir(this.segWallInX[i] * sign, this.segWallInZ[i] * sign);
+			} else {
+				targetYaw = this.segYaw[i - 1];
+			}
+
+			this.segYaw[i] = smoothWrapAngle(this.prevSegYaw[i], targetYaw, 0.48F);
+			float targetPitch = pitchFromDir(this.fwdX[i], this.fwdY[i], this.fwdZ[i]);
+			this.segPitch[i] = this.prevSegPitch[i] + (targetPitch - this.prevSegPitch[i]) * 0.48F;
+		}
+	}
+
+	/** 强制第 i 节与第 i-1 节保持精确间距 SEGMENT_SPACING。 */
+	private void enforceSegmentSpacing(int i) {
+		double vx = this.segX[i] - this.segX[i - 1];
+		double vy = this.segY[i] - this.segY[i - 1];
+		double vz = this.segZ[i] - this.segZ[i - 1];
+		double len = Math.sqrt(vx * vx + vy * vy + vz * vz);
+		if(len < 0.0001D) {
+			this.segX[i] = this.segX[i - 1] - this.fwdX[i - 1] * SEGMENT_SPACING;
+			this.segY[i] = this.segY[i - 1] - this.fwdY[i - 1] * SEGMENT_SPACING;
+			this.segZ[i] = this.segZ[i - 1] - this.fwdZ[i - 1] * SEGMENT_SPACING;
+		} else {
+			double scale = SEGMENT_SPACING / len;
+			this.segX[i] = this.segX[i - 1] + vx * scale;
+			this.segY[i] = this.segY[i - 1] + vy * scale;
+			this.segZ[i] = this.segZ[i - 1] + vz * scale;
+		}
+	}
+
+	/** 强制间距并施加柔顺弯折锥限制（平地拐弯舒展，陡坡/爬墙/垂落允许灵活弯折至 ~95°）。 */
+	private void enforceSegmentSpacingAndCone(int i, boolean applyCone) {
+		double px = this.segX[i - 1];
+		double py = this.segY[i - 1];
+		double pz = this.segZ[i - 1];
+
+		double vx = this.segX[i] - px;
+		double vy = this.segY[i] - py;
+		double vz = this.segZ[i] - pz;
+		double len = Math.sqrt(vx * vx + vy * vy + vz * vz);
+		double bx, by, bz;
+		if(len < 0.0001D) {
+			bx = -this.fwdX[i - 1];
+			by = -this.fwdY[i - 1];
+			bz = -this.fwdZ[i - 1];
+		} else {
+			bx = vx / len;
+			by = vy / len;
+			bz = vz / len;
+		}
+
+		if(applyCone) {
 			double pbx = -this.fwdX[i - 1];
 			double pby = -this.fwdY[i - 1];
 			double pbz = -this.fwdZ[i - 1];
 			double dot = bx * pbx + by * pby + bz * pbz;
-			boolean verticalBend = unsupported || Math.abs(by - pby) > 0.08D || isClimbingWall();
-			double minDot = verticalBend ? 0.04D : 0.45D;
+			boolean verticalAction = !this.segGrounded[i] || !this.segGrounded[i - 1]
+					|| this.segOnWall[i] || isClimbingWall() || Math.abs(by - pby) > 0.12D;
+			double minDot = verticalAction ? -0.05D : 0.38D;
 			if(dot < minDot) {
-				double push = (minDot + 0.02D) - dot;
+				double push = (minDot + 0.03D) - dot;
 				bx += pbx * push;
 				by += pby * push;
 				bz += pbz * push;
@@ -845,20 +1007,210 @@ public class EntitySeabedCentipede extends EntityCreature implements IEntityMult
 					bz /= bLen;
 				}
 			}
-
-			this.segX[i] = px + bx * SEGMENT_SPACING;
-			this.segY[i] = py + by * SEGMENT_SPACING;
-			this.segZ[i] = pz + bz * SEGMENT_SPACING;
-
-			this.fwdX[i] = -bx;
-			this.fwdY[i] = -by;
-			this.fwdZ[i] = -bz;
-
-			double horizSq = this.fwdX[i] * this.fwdX[i] + this.fwdZ[i] * this.fwdZ[i];
-			float targetYaw = (horizSq > 0.025D) ? yawFromDir(this.fwdX[i], this.fwdZ[i]) : this.segYaw[i - 1];
-			this.segYaw[i] = smoothWrapAngle(this.prevSegYaw[i], targetYaw);
-			this.segPitch[i] = pitchFromDir(this.fwdX[i], this.fwdY[i], this.fwdZ[i]);
 		}
+
+		this.segX[i] = px + bx * SEGMENT_SPACING;
+		this.segY[i] = py + by * SEGMENT_SPACING;
+		this.segZ[i] = pz + bz * SEGMENT_SPACING;
+	}
+
+	/** 探测本节正下方 0.65 格内最高实心支撑面 Y（未命中返回 NaN）。 */
+	private double findSegmentFloorBelow(double x, double y, double z, double segHalfH) {
+		int bx = MathHelper.floor_double(x);
+		int bz = MathHelper.floor_double(z);
+		int topY = MathHelper.floor_double(y - segHalfH + 0.12D);
+		int botY = MathHelper.floor_double(y - segHalfH - 0.55D);
+		double bestTop = Double.NaN;
+
+		for(int by = topY; by >= botY; by--) {
+			if(by < 0 || by > 255 || !this.worldObj.blockExists(bx, by, bz)) continue;
+			Block b = this.worldObj.getBlock(bx, by, bz);
+			if(b == null || !b.getMaterial().blocksMovement() || b.getMaterial().isLiquid()) continue;
+			AxisAlignedBB probe = AxisAlignedBB.getBoundingBox(x - 0.28D, by, z - 0.28D, x + 0.28D, by + 1.0D, z + 0.28D);
+			this.tmpSegBoxes.clear();
+			b.addCollisionBoxesToList(this.worldObj, bx, by, bz, probe, this.tmpSegBoxes, this);
+			for(int k = 0; k < this.tmpSegBoxes.size(); k++) {
+				AxisAlignedBB bb = this.tmpSegBoxes.get(k);
+				if(bb.maxY <= y + 0.15D && (Double.isNaN(bestTop) || bb.maxY > bestTop)) {
+					bestTop = bb.maxY;
+				}
+			}
+			if(!Double.isNaN(bestTop)) return bestTop;
+		}
+		return bestTop;
+	}
+
+	/** 探测本节四邻（±X/±Z 距中心 0.52 格处）是否存在实心岩壁，并记录墙面内法线。 */
+	private boolean probeSegmentAdjacentWall(int idx) {
+		double x = this.segX[idx];
+		double y = this.segY[idx];
+		double z = this.segZ[idx];
+		int by = MathHelper.floor_double(y);
+		if(by < 0 || by > 255) return false;
+
+		int wx = 0, wz = 0;
+		if(isSolidWallBlock(MathHelper.floor_double(x + 0.52D), by, MathHelper.floor_double(z))) wx += 1;
+		if(isSolidWallBlock(MathHelper.floor_double(x - 0.52D), by, MathHelper.floor_double(z))) wx -= 1;
+		if(isSolidWallBlock(MathHelper.floor_double(x), by, MathHelper.floor_double(z + 0.52D))) wz += 1;
+		if(isSolidWallBlock(MathHelper.floor_double(x), by, MathHelper.floor_double(z - 0.52D))) wz -= 1;
+
+		if(wx != 0 || wz != 0) {
+			double len = Math.sqrt(wx * wx + wz * wz);
+			this.segWallInX[idx] = wx / len;
+			this.segWallInZ[idx] = wz / len;
+			return true;
+		}
+		return false;
+	}
+
+	/** 初始化时将单个体节贴到附近 1.5 格内的真实地表。 */
+	private void snapSegmentToNearbyFloor(int idx, double segHalfH) {
+		int bx = MathHelper.floor_double(this.segX[idx]);
+		int bz = MathHelper.floor_double(this.segZ[idx]);
+		int startY = MathHelper.floor_double(this.segY[idx] + 1.0D);
+		int endY = MathHelper.floor_double(this.segY[idx] - 1.5D);
+		for(int by = startY; by >= endY; by--) {
+			if(isSolidWallBlock(bx, by, bz) && !isSolidWallBlock(bx, by + 1, bz)) {
+				this.segY[idx] = (by + 1) + segHalfH;
+				return;
+			}
+		}
+	}
+
+	/**
+	 * 对单个体节执行精确的实心方块 AABB 推离（零分配复用来复查 8 邻域方块）：
+	 * 彻底解决长蜈蚣爬越阶梯玄武岩或转角时体节直接扎进石块里消失的穿模问题！
+	 */
+	private void resolveSegmentBlockCollision(int idx, double hw, double hh) {
+		double x = this.segX[idx];
+		double y = this.segY[idx];
+		double z = this.segZ[idx];
+
+		int minX = MathHelper.floor_double(x - hw);
+		int maxX = MathHelper.floor_double(x + hw);
+		int minY = MathHelper.floor_double(y - hh);
+		int maxY = MathHelper.floor_double(y + hh);
+		int minZ = MathHelper.floor_double(z - hw);
+		int maxZ = MathHelper.floor_double(z + hw);
+
+		AxisAlignedBB segBox = AxisAlignedBB.getBoundingBox(x - hw, y - hh, z - hw, x + hw, y + hh, z + hw);
+		this.tmpSegBoxes.clear();
+		for(int bx = minX; bx <= maxX; bx++) {
+			for(int by = minY; by <= maxY; by++) {
+				if(by < 0 || by > 255) continue;
+				for(int bz = minZ; bz <= maxZ; bz++) {
+					if(!this.worldObj.blockExists(bx, by, bz)) continue;
+					Block b = this.worldObj.getBlock(bx, by, bz);
+					if(b == null || !b.getMaterial().blocksMovement() || b.getMaterial().isLiquid()) continue;
+					b.addCollisionBoxesToList(this.worldObj, bx, by, bz, segBox, this.tmpSegBoxes, this);
+				}
+			}
+		}
+
+		if(this.tmpSegBoxes.isEmpty()) return;
+
+		final double eps = 0.002D;
+		for(int k = 0; k < this.tmpSegBoxes.size(); k++) {
+			AxisAlignedBB box = this.tmpSegBoxes.get(k);
+			double oxPos = box.maxX - (x - hw);
+			double oxNeg = (x + hw) - box.minX;
+			double oyPos = box.maxY - (y - hh);
+			double oyNeg = (y + hh) - box.minY;
+			double ozPos = box.maxZ - (z - hw);
+			double ozNeg = (z + hw) - box.minZ;
+			if(oxPos <= 0.0D || oxNeg <= 0.0D || oyPos <= 0.0D || oyNeg <= 0.0D || ozPos <= 0.0D || ozNeg <= 0.0D) {
+				continue;
+			}
+
+			// 若本节刚好压在阶梯顶面（沉入深度 <= 0.54 格）且正上方透空，优先向上推上台阶面，不侧滑掉落
+			boolean canStepUp = (oyPos <= 0.54D)
+					&& !isSolidWallBlock(MathHelper.floor_double(x), MathHelper.floor_double(box.maxY + hh), MathHelper.floor_double(z));
+			if(canStepUp) {
+				y += oyPos + eps;
+				this.segGrounded[idx] = true;
+				if(this.segVelY[idx] < 0.0D) this.segVelY[idx] = 0.0D;
+				continue;
+			}
+
+			// 否则沿最小穿透轴推出实心方块
+			double minPen = oxPos;
+			int axis = 0; // 0:+X, 1:-X, 2:+Y, 3:-Y, 4:+Z, 5:-Z
+			if(oxNeg < minPen) { minPen = oxNeg; axis = 1; }
+			if(oyPos < minPen) { minPen = oyPos; axis = 2; }
+			if(oyNeg < minPen) { minPen = oyNeg; axis = 3; }
+			if(ozPos < minPen) { minPen = ozPos; axis = 4; }
+			if(ozNeg < minPen) { minPen = ozNeg; axis = 5; }
+
+			switch(axis) {
+			case 0:
+				x += oxPos + eps;
+				this.segOnWall[idx] = true;
+				this.segWallInX[idx] = -1.0D;
+				this.segWallInZ[idx] = 0.0D;
+				break;
+			case 1:
+				x -= oxNeg + eps;
+				this.segOnWall[idx] = true;
+				this.segWallInX[idx] = 1.0D;
+				this.segWallInZ[idx] = 0.0D;
+				break;
+			case 2:
+				y += oyPos + eps;
+				this.segGrounded[idx] = true;
+				if(this.segVelY[idx] < 0.0D) this.segVelY[idx] = 0.0D;
+				break;
+			case 3:
+				y -= oyNeg + eps;
+				if(this.segVelY[idx] > 0.0D) this.segVelY[idx] = 0.0D;
+				break;
+			case 4:
+				z += ozPos + eps;
+				this.segOnWall[idx] = true;
+				this.segWallInX[idx] = 0.0D;
+				this.segWallInZ[idx] = -1.0D;
+				break;
+			case 5:
+				z -= ozNeg + eps;
+				this.segOnWall[idx] = true;
+				this.segWallInX[idx] = 0.0D;
+				this.segWallInZ[idx] = 1.0D;
+				break;
+			}
+		}
+
+		this.segX[idx] = x;
+		this.segY[idx] = y;
+		this.segZ[idx] = z;
+	}
+
+	/** 节间中点防切石角：若相邻两节连线中点切入 90° 实心方角，将后节略微推离该石角使其顺棱拱过。 */
+	private void resolveSegmentCornerBridge(int i) {
+		double mx = 0.5D * (this.segX[i - 1] + this.segX[i]);
+		double my = 0.5D * (this.segY[i - 1] + this.segY[i]);
+		double mz = 0.5D * (this.segZ[i - 1] + this.segZ[i]);
+		int bx = MathHelper.floor_double(mx);
+		int by = MathHelper.floor_double(my);
+		int bz = MathHelper.floor_double(mz);
+		if(!isSolidWallBlock(bx, by, bz)) return;
+
+		// 优先向上拱过崖檐，否则沿远离该石块中心的水平方向推离
+		if(!isSolidWallBlock(bx, by + 1, bz)) {
+			this.segY[i] += 0.16D;
+		} else {
+			double outX = this.segX[i] - (bx + 0.5D);
+			double outZ = this.segZ[i] - (bz + 0.5D);
+			double oLen = Math.sqrt(outX * outX + outZ * outZ);
+			if(oLen > 0.01D) {
+				this.segX[i] += (outX / oLen) * 0.16D;
+				this.segZ[i] += (outZ / oLen) * 0.16D;
+			}
+		}
+	}
+
+	private boolean isSolidWallBlock(int x, int y, int z) {
+		if(y < 0 || y > 255 || !this.worldObj.blockExists(x, y, z)) return false;
+		Block b = this.worldObj.getBlock(x, y, z);
+		return b != null && b.getMaterial().blocksMovement() && b.renderAsNormalBlock();
 	}
 
 	/** 同步每个体节子实体的精确坐标与受击包围盒（碰触体节不对玩家产生任何推挤或负面效果）。 */
@@ -892,8 +1244,8 @@ public class EntitySeabedCentipede extends EntityCreature implements IEntityMult
 		return (float) (-Math.atan2(fy, Math.max(0.001D, horiz)) * (180.0D / Math.PI));
 	}
 
-	private static float smoothWrapAngle(float prev, float target) {
-		return prev + MathHelper.wrapAngleTo180_float(target - prev);
+	private static float smoothWrapAngle(float prev, float target, float factor) {
+		return prev + MathHelper.wrapAngleTo180_float(target - prev) * factor;
 	}
 
 	@Override

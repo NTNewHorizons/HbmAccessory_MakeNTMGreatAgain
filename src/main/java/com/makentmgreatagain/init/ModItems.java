@@ -351,6 +351,8 @@ public class ModItems {
 	public static Item acid_black_feather;
 	public static Item centipede_chitin_plate;
 	public static Item centipede_venom_gland;
+	public static Item phosphor_bone_cluster;
+	public static Item fluor_calcium_crust;
 	public static Item gull_premium_feed;
 	public static Item gull_whistle;
 	/** 欧罗巴失联：氧气转轮（基础 HBM 兼容版；航天版已内置 hbm:item.oxy_pinwheel 时自动隐藏不重复）。 */
@@ -1570,6 +1572,8 @@ public class ModItems {
         acid_black_feather = makeSimpleResource("acid_black_feather");
         centipede_chitin_plate = makeSimpleResource("centipede_chitin_plate");
         centipede_venom_gland = makeSimpleResource("centipede_venom_gland");
+        phosphor_bone_cluster = makeSimpleResource("phosphor_bone_cluster");
+        fluor_calcium_crust = makeSimpleResource("fluor_calcium_crust");
 
         gull_premium_feed = new Item()
                 .setUnlocalizedName("gull_premium_feed")

@@ -7,6 +7,7 @@ import com.hbm.render.item.ItemRenderBase;
 import com.hbm.render.tileentity.IItemRendererProvider;
 import com.makentmgreatagain.init.ModBlocks;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.tileentity.TileEntitySpecialRenderer;
 import net.minecraft.item.Item;
 import net.minecraft.tileentity.TileEntity;
@@ -43,7 +44,7 @@ public class RenderHeatexReborn extends TileEntitySpecialRenderer implements IIt
 		GL11.glDisable(GL11.GL_CULL_FACE);
 		GL11.glShadeModel(GL11.GL_SMOOTH);
 
-		bindTexture(AddonModels.heatex_tex);
+		Minecraft.getMinecraft().getTextureManager().bindTexture(AddonModels.heatex_tex);
 		AddonModels.heatexModel().renderAll();
 
 		GL11.glShadeModel(GL11.GL_FLAT);

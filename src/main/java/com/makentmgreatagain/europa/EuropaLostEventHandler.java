@@ -63,6 +63,7 @@ import net.minecraft.world.IWorldAccess;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
 import net.minecraftforge.common.IPlantable;
+import net.minecraftforge.event.entity.living.LivingAttackEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
 import net.minecraftforge.event.entity.living.LivingEvent.LivingUpdateEvent;
@@ -243,9 +244,15 @@ public class EuropaLostEventHandler {
 		if(!player.isEntityAlive() || !EuropaLostMode.isEuropaWorld(player.worldObj)) {
 			ATMOS_EXPOSURE.remove(uid);
 			if(LAST_SENT_HAZE.remove(uid) != null && player instanceof EntityPlayerMP && ModNetwork.NETWORK != null) {
-				ModNetwork.NETWORK.sendTo(new EuropaAtmosphereSyncPacket(0.0F), (EntityPlayerMP) player);
+				int dim = player.worldObj.provider != null ? player.worldObj.provider.dimensionId : player.dimension;
+				ModNetwork.NETWORK.sendTo(new EuropaAtmosphereSyncPacket(0.0F, false, dim), (EntityPlayerMP) player);
 			}
 			return;
+		}
+
+		// 欧罗巴大气与深海环境禁止夜视效果：任意来源（药水/喷溅/指令/护甲/酒酿）立即清除
+		if(player.isPotionActive(Potion.nightVision)) {
+			player.removePotionEffect(Potion.nightVision.id);
 		}
 
 		int px = MathHelper.floor_double(player.posX);
@@ -255,7 +262,12 @@ public class EuropaLostEventHandler {
 		boolean submerged = (eyeBlock == ModBlocks.acid_nuclear_seawater || eyeBlock == Blocks.water || eyeBlock == Blocks.flowing_water);
 
 		// 同步当前坐标雾霾浓度至客户端（含创造模式，便于实时查看未封闭慢渗与洗涤机缓慢清除效果）
+		// 航天版中若玩家身处航天版原生空气泵/密封舱维持的可呼吸室内（按坐标检查房间大气，不受宇航服影响），同样视为无雾霾洁净室内
 		float roomHaze = EuropaCleanRoomManager.getAtmosphereHaze(player.worldObj, px, pyEye, pz);
+		if(roomHaze > 0.0F && (EuropaSpaceCompat.isBreathableBySpaceModAt(player.worldObj, px, pyEye, pz)
+				|| EuropaSpaceCompat.isBreathableBySpaceModAt(player.worldObj, px, MathHelper.floor_double(player.posY + 0.5D), pz))) {
+			roomHaze = 0.0F;
+		}
 		syncHazeToClient(player, roomHaze);
 
 		if(player.capabilities.isCreativeMode) {
@@ -342,6 +354,21 @@ public class EuropaLostEventHandler {
 	}
 
 	/**
+	 * 玩家 Tick 末尾再做一次夜视清除（晚于喝药水的 onItemUseFinish 与护甲 onArmorTick），
+	 * 保证在欧罗巴使用夜视药水或其他夜视来源时同 tick 瞬间清除，不留 1 tick 残留。
+	 */
+	@SubscribeEvent
+	public void onEuropaPlayerTickEnd(TickEvent.PlayerTickEvent event) {
+		if(event == null || event.phase != TickEvent.Phase.END || event.player == null) return;
+		EntityPlayer player = event.player;
+		if(player.worldObj == null || player.worldObj.isRemote) return;
+		if(!EuropaLostMode.isEuropaWorld(player.worldObj)) return;
+		if(player.isPotionActive(Potion.nightVision)) {
+			player.removePotionEffect(Potion.nightVision.id);
+		}
+	}
+
+	/**
 	 * 检查并消耗玩家佩戴的 PLSS 氧气：
 	 * 在航天版 Eeloo 不可呼吸大气下，航天版原生 {@code hbm:item.oxy_plss} 会由 NTM: Space 自身扣氧，
 	 * 此处仅校验余氧 > 0 避免双倍扣氧；普通 HBM 下由本附属正常按速率扣氧。
@@ -377,7 +404,9 @@ public class EuropaLostEventHandler {
 		Float prev = LAST_SENT_HAZE.get(uid);
 		if(prev == null || Math.abs(prev.floatValue() - haze) >= 0.02F || (player.ticksExisted % 40) == 0) {
 			LAST_SENT_HAZE.put(uid, Float.valueOf(haze));
-			ModNetwork.NETWORK.sendTo(new EuropaAtmosphereSyncPacket(haze), (EntityPlayerMP) player);
+			int dim = (player.worldObj != null && player.worldObj.provider != null)
+					? player.worldObj.provider.dimensionId : player.dimension;
+			ModNetwork.NETWORK.sendTo(new EuropaAtmosphereSyncPacket(haze, true, dim), (EntityPlayerMP) player);
 		}
 	}
 
@@ -590,7 +619,9 @@ public class EuropaLostEventHandler {
 		if(!EuropaLostMode.isEuropaWorld(event.world)) return;
 		if(event.entityLiving instanceof com.makentmgreatagain.europa.entity.EntityEuropaFish
 				|| event.entityLiving instanceof com.makentmgreatagain.europa.entity.EntityEuropaFlier
-				|| event.entityLiving instanceof com.makentmgreatagain.europa.entity.EntitySeabedCentipede) return;
+				|| event.entityLiving instanceof com.makentmgreatagain.europa.entity.EntitySeabedCentipede
+				|| event.entityLiving instanceof com.makentmgreatagain.europa.entity.EntityBoneSpider
+				|| event.entityLiving instanceof com.makentmgreatagain.europa.entity.EntityFluoriteGolem) return;
 		event.setResult(Event.Result.DENY);
 	}
 
@@ -606,7 +637,9 @@ public class EuropaLostEventHandler {
 		if(living == null || living.worldObj == null || living.worldObj.isRemote || !living.isEntityAlive()) return;
 		if(living instanceof com.makentmgreatagain.europa.entity.EntityEuropaFish
 				|| living instanceof com.makentmgreatagain.europa.entity.EntityEuropaFlier
-				|| living instanceof com.makentmgreatagain.europa.entity.EntitySeabedCentipede) return;
+				|| living instanceof com.makentmgreatagain.europa.entity.EntitySeabedCentipede
+				|| living instanceof com.makentmgreatagain.europa.entity.EntityBoneSpider
+				|| living instanceof com.makentmgreatagain.europa.entity.EntityFluoriteGolem) return;
 		if(!EuropaLostMode.isEuropaWorld(living.worldObj)) return;
 
 		int px = MathHelper.floor_double(living.posX);
@@ -857,7 +890,13 @@ public class EuropaLostEventHandler {
 		if(player instanceof EntityPlayerMP && ModNetwork.NETWORK != null) {
 			ModNetwork.NETWORK.sendTo(new com.makentmgreatagain.packet.EuropaModeSyncPacket(isEuropa), (EntityPlayerMP) player);
 		}
-		if(!isEuropa) return;
+		if(!isEuropa) {
+			if(EuropaLostMode.isEuropaWorld(player.worldObj)) {
+				LAST_SENT_HAZE.remove(player.getUniqueID());
+				EuropaStormManager.syncToPlayer(player);
+			}
+			return;
+		}
 		enforceNormalDifficulty(player.worldObj);
 
 		NBTTagCompound entityData = player.getEntityData();
@@ -881,7 +920,13 @@ public class EuropaLostEventHandler {
 	public void onPlayerRespawn(PlayerRespawnEvent event) {
 		if(event == null || event.player == null || event.player.worldObj == null || event.player.worldObj.isRemote) return;
 		EntityPlayer player = event.player;
-		if(!EuropaLostMode.isEuropaSave(player.worldObj)) return;
+		if(!EuropaLostMode.isEuropaSave(player.worldObj)) {
+			if(EuropaLostMode.isEuropaWorld(player.worldObj)) {
+				LAST_SENT_HAZE.remove(player.getUniqueID());
+				EuropaStormManager.syncToPlayer(player);
+			}
+			return;
+		}
 
 		if(EuropaSpaceCompat.isEelooModeActive() && player instanceof EntityPlayerMP) {
 			int eelooDim = EuropaSpaceCompat.getEelooDimensionId();
@@ -911,6 +956,7 @@ public class EuropaLostEventHandler {
 	@SubscribeEvent
 	public void onClientDisconnect(cpw.mods.fml.common.network.FMLNetworkEvent.ClientDisconnectionFromServerEvent event) {
 		EuropaSaveRecipeController.setActive(false);
+		EuropaLostMode.clearClientSyncedState();
 	}
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
@@ -943,6 +989,32 @@ public class EuropaLostEventHandler {
 					}
 				}
 			}
+		}
+	}
+
+	/** 终极原生环境护盾：拦截全部欧罗巴原生生物受到的航天版缺氧/腐蚀大气伤害，以及海中鱼类的非玩家伤害与互伤。 */
+	@SubscribeEvent(priority = EventPriority.HIGHEST)
+	public void onEuropaFishAttackGuard(LivingAttackEvent event) {
+		if(event == null || event.entityLiving == null) return;
+		if(event.source != null && EuropaSpaceCompat.isNativeEuropaBreather(event.entityLiving)) {
+			String dt = event.source.damageType;
+			if("acid".equals(dt) || "oxyprime".equals(dt) || "asphyxiation".equals(dt)
+					|| event.source == DMG_ACID_MIST || event.source == DMG_ACID_RAIN
+					|| event.source == BlockAcidNuclearSeawater.DMG_ACID_SEA) {
+				event.setCanceled(true);
+				return;
+			}
+		}
+		if(!(event.entityLiving instanceof com.makentmgreatagain.europa.entity.EntityEuropaFish)) return;
+		com.makentmgreatagain.europa.entity.EntityEuropaFish fish =
+				(com.makentmgreatagain.europa.entity.EntityEuropaFish) event.entityLiving;
+		if(event.source != null && (event.source.getEntity() instanceof com.makentmgreatagain.europa.entity.EntityEuropaFish
+				|| event.source.getSourceOfDamage() instanceof com.makentmgreatagain.europa.entity.EntityEuropaFish)) {
+			event.setCanceled(true);
+			return;
+		}
+		if(fish.isInAcidSeawater() && !com.makentmgreatagain.europa.entity.EntityEuropaFish.isAllowedUnderseaDamage(event.source)) {
+			event.setCanceled(true);
 		}
 	}
 
@@ -1130,6 +1202,11 @@ public class EuropaLostEventHandler {
 	@SubscribeEvent
 	public void onPlayerChangedDimension(PlayerChangedDimensionEvent event) {
 		if(event == null || !(event.player instanceof EntityPlayerMP)) return;
+		EntityPlayerMP mp = (EntityPlayerMP) event.player;
+		LAST_SENT_HAZE.remove(mp.getUniqueID());
+		if(mp.worldObj != null && EuropaLostMode.isEuropaWorld(mp.worldObj)) {
+			EuropaStormManager.syncToPlayer(mp);
+		}
 		if(event.toDim != -1 && event.toDim != 1) return;
 
 		MinecraftServer server = MinecraftServer.getServer();

@@ -9,6 +9,7 @@ import com.makentmgreatagain.europa.EuropaStormManager;
 import com.makentmgreatagain.init.ModItems;
 
 import net.minecraft.block.Block;
+import net.minecraft.block.material.Material;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityCreature;
 import net.minecraft.entity.EntityLiving;
@@ -17,6 +18,7 @@ import net.minecraft.entity.SharedMonsterAttributes;
 import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.monster.IMob;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
@@ -30,6 +32,7 @@ import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.util.DamageSource;
 import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.MathHelper;
+import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.util.Vec3;
 import net.minecraft.world.World;
 import net.minecraftforge.common.util.Constants;
@@ -148,6 +151,23 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 	public float prevShoulderMountBlend = 0.0F;
 	public int happyAnimTicks = 0;
 
+	// 仅限驯服海鸥的客户端细节小动画状态机（理羽/抖羽/单翼伸懒腰/好奇歪头踏步/鸣叫摆尾/角落打盹）
+	public static final int IDLE_ANIM_NONE         = 0;
+	public static final int IDLE_ANIM_PREEN_LEFT   = 1;
+	public static final int IDLE_ANIM_PREEN_RIGHT  = 2;
+	public static final int IDLE_ANIM_FLUFF_SHAKE  = 3;
+	public static final int IDLE_ANIM_WING_STRETCH = 4;
+	public static final int IDLE_ANIM_CURIOUS_TILT = 5;
+	public static final int IDLE_ANIM_CHIRP_NOD    = 6;
+	public static final int IDLE_ANIM_DOZE         = 7;
+
+	public int tameIdleAnimType = IDLE_ANIM_NONE;
+	public int tameIdleAnimAge = 0;
+	public int prevTameIdleAnimAge = 0;
+	public int tameIdleAnimDuration = 0;
+	public int tameIdleAnimCooldown = 70;
+	public int tameStretchSide = 1; // 1=左翼, -1=右翼
+
 	// 战斗 AI 状态
 	private EntityLivingBase combatTarget = null;
 	private int combatStrikeCooldown = 0;
@@ -164,11 +184,34 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 
 	private int whistleOrder = ORDER_SHOULDER;
 	private int whistleCallTicks = 0;
+	private boolean whistleRecallActive = false;
+	private int whistleRecallTimeoutTicks = 0;
 	private int whistleLootSweepTicks = 0;
 	private int targetShoulderSide = 0;
 	private int recallGen = 0;
 	private boolean parkingForUnload = false;
 	private boolean allowLethalDeath = false;
+
+	// 主人下线后的角落停靠与定时换位状态
+	private boolean offlineHomeSet = false;
+	private double offlineHomeX;
+	private double offlineHomeY;
+	private double offlineHomeZ;
+	private boolean hasOfflinePerch = false;
+	private int offlinePerchX;
+	private int offlinePerchY;
+	private int offlinePerchZ;
+	private double offlinePerchCx;
+	private double offlinePerchTopY;
+	private double offlinePerchCz;
+	private float offlinePerchFaceYaw = 0.0F;
+	private int offlineRelocateTimer = 0;
+	private int offlineSearchCooldown = 0;
+	private int offlineFlyStuckTicks = 0;
+	private int offlineCollideTicks = 0;
+	private int failedOfflinePerchX = Integer.MIN_VALUE;
+	private int failedOfflinePerchY = 0;
+	private int failedOfflinePerchZ = 0;
 
 	// 战利品拾取与运送（单只海鸥最多携带 2 种物品、每种最多 64 个）
 	private final ItemStack[] carriedLoot = new ItemStack[2];
@@ -771,8 +814,8 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 				this.tameAttempts++;
 				this.worldObj.playSoundAtEntity(this, "random.eat", 0.65F, feedingFish ? 1.55F : 1.40F);
 
-				int chance = feedingFish ? 85 : 55;
-				if(this.tameAttempts >= 3 || this.rand.nextInt(100) < chance) {
+				int chance = feedingFish ? 42 : 27;
+				if(this.tameAttempts >= 6 || this.rand.nextInt(100) < chance) {
 					// 驯服成功！冒爱心并绑定唯一主人
 					this.ownerUUID = player.getUniqueID().toString();
 					this.ownerName = player.getCommandSenderName();
@@ -793,20 +836,30 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 				return true;
 			}
 
-			// 已驯服：只有主人能喂食培养亲密度
-			if(!isOwner(player)) {
-				sendChat(player, EnumChatFormatting.RED, "mnga.gull.not_owner");
-				return true;
+			// 已驯服：主人喂食可同时培养亲密度；主人离线或不在附近时，允许其他玩家代为喂食恢复饱食与生命
+			boolean ownerFeeding = isOwner(player);
+			if(!ownerFeeding) {
+				EntityPlayer curOwner = getOwnerPlayer();
+				boolean ownerAbsent = (curOwner == null || !curOwner.isEntityAlive()
+						|| this.getDistanceSqToEntity(curOwner) > 1024.0D);
+				if(!ownerAbsent) {
+					sendChat(player, EnumChatFormatting.RED, "mnga.gull.not_owner");
+					return true;
+				}
 			}
 			consumeOne(player, held);
 			int oldHunger = getHunger();
 			setHunger(oldHunger + (feedingFish ? 40 : 25));
 			this.heal(feedingFish ? 8.0F : 4.0F);
-			if(oldHunger < 80) {
-				setAffinity(getAffinity() + (feedingFish ? 10 : 6));
-			} else if(this.feedAffinityCooldown <= 0) {
-				setAffinity(getAffinity() + (feedingFish ? 4 : 2));
-				this.feedAffinityCooldown = 200; // 10 秒防刷冷却
+			if(ownerFeeding) {
+				if(oldHunger < 80) {
+					setAffinity(getAffinity() + (feedingFish ? 10 : 6));
+				} else if(this.feedAffinityCooldown <= 0) {
+					setAffinity(getAffinity() + (feedingFish ? 4 : 2));
+					this.feedAffinityCooldown = 200; // 10 秒防刷冷却
+				}
+			} else {
+				sendChat(player, EnumChatFormatting.GREEN, "mnga.gull.care_fed");
 			}
 			this.stayHoverIdleTicks = 0;
 			this.worldObj.setEntityState(this, (byte) 7);
@@ -837,7 +890,9 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 			sendChat(player, EnumChatFormatting.LIGHT_PURPLE, "mnga.gull.info.baby");
 		} else if(isTamed()) {
 			String stateKey;
-			if(isShoulderPerched()) stateKey = "mnga.gull.state.shoulder";
+			EntityPlayer curOwner = getOwnerPlayer();
+			if(curOwner == null || !curOwner.isEntityAlive()) stateKey = "mnga.gull.state.offline_wait";
+			else if(isShoulderPerched()) stateKey = "mnga.gull.state.shoulder";
 			else if(isStaying() || this.whistleOrder == ORDER_STAY) stateKey = "mnga.gull.state.stay";
 			else if(this.whistleOrder == ORDER_PATROL) stateKey = "mnga.gull.state.patrol";
 			else if(this.whistleOrder == ORDER_ATTACK) stateKey = "mnga.gull.state.attack";
@@ -1158,7 +1213,9 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 		this.hasSafePerch = false;
 		this.targetShoulderSide = side;
 		this.ownerStillTicks = 120;
-		this.whistleCallTicks = 160; // 8 秒口哨优先返肩窗口，中途不被周围怪物分心
+		this.whistleCallTicks = 260; // 13 秒口哨优先返肩窗口，覆盖 10 秒超时瞬移与回飞过程
+		this.whistleRecallActive = true;
+		this.whistleRecallTimeoutTicks = 0;
 		this.aiState = STATE_APPROACHING_SHOULDER;
 
 		// 若距离超过 36 格，先闪现至主人身旁 4~7 格通透空域再优雅飞落肩头
@@ -1230,6 +1287,8 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 		this.stayHoverIdleTicks = 0;
 		this.noClip = false;
 		this.whistleCallTicks = 0;
+		this.whistleRecallActive = false;
+		this.whistleRecallTimeoutTicks = 0;
 		this.whistleLootSweepTicks = 0;
 		this.ownerStillTicks = 0;
 		this.aiState = STATE_FOLLOWING;
@@ -1254,6 +1313,8 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 		this.stayHoverIdleTicks = 0;
 		this.noClip = false;
 		this.whistleCallTicks = 0;
+		this.whistleRecallActive = false;
+		this.whistleRecallTimeoutTicks = 0;
 		this.whistleLootSweepTicks = 0;
 		this.retreatCooldown = 0;
 		setCombatTarget(target);
@@ -1272,6 +1333,8 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 		this.stayHoverIdleTicks = 0;
 		this.noClip = false;
 		this.whistleCallTicks = 0;
+		this.whistleRecallActive = false;
+		this.whistleRecallTimeoutTicks = 0;
 		this.combatTarget = null;
 		this.ownerStillTicks = 0;
 		this.whistleLootSweepTicks = 300; // 15 秒拾物巡航窗口
@@ -1290,6 +1353,8 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 		this.combatTarget = null;
 		this.fetchTargetItem = null;
 		this.whistleCallTicks = 0;
+		this.whistleRecallActive = false;
+		this.whistleRecallTimeoutTicks = 0;
 		this.whistleLootSweepTicks = 0;
 		this.ownerStillTicks = 0;
 		this.targetShoulderSide = 0;
@@ -1321,6 +1386,8 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 		double[] sp = computeShoulderPos(owner, side, bodyYaw, false);
 		this.targetShoulderSide = 0;
 		this.whistleCallTicks = 0;
+		this.whistleRecallActive = false;
+		this.whistleRecallTimeoutTicks = 0;
 		setShoulderSide(side);
 		setShoulderOwnerId(owner.getEntityId());
 		this.aiState = STATE_SHOULDER_PERCH;
@@ -1415,9 +1482,10 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 			}
 		}
 		super.onLivingUpdate();
-		// 客户端实时将停肩海鸥平滑过渡并贴合至主人肩膀外侧正前方，并驱动灵动头部与开心扑翅动画
+		// 客户端实时将停肩海鸥平滑过渡并贴合至主人肩膀外侧正前方，并驱动灵动头部、开心扑翅与驯服细节小动画
 		if(this.worldObj.isRemote) {
 			if(this.happyAnimTicks > 0) this.happyAnimTicks--;
+			tickTamedClientIdleAnimations();
 			this.prevShoulderMountBlend = this.shoulderMountBlend;
 			if(isShoulderPerched()) {
 				int oid = getShoulderOwnerId();
@@ -1590,22 +1658,27 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 	}
 
 	private void tickPetNeeds() {
-		this.hungerTickCounter++;
-		int hungerInterval = (this.combatTarget != null) ? 300 : 600;
-		if(this.hungerTickCounter >= hungerInterval) {
-			this.hungerTickCounter = 0;
-			int h = getHunger();
-			if(h > 0) setHunger(h - 1);
+		EntityPlayer owner = getOwnerPlayer();
+		boolean ownerOnline = (owner != null && owner.isEntityAlive());
+
+		// 主人离线时暂停饱食度消耗，防止多人服主人下线过夜导致宠物饿空；在线时正常消耗
+		if(ownerOnline) {
+			this.hungerTickCounter++;
+			int hungerInterval = (this.combatTarget != null) ? 300 : 600;
+			if(this.hungerTickCounter >= hungerInterval) {
+				this.hungerTickCounter = 0;
+				int h = getHunger();
+				if(h > 0) setHunger(h - 1);
+			}
 		}
 		if(getHunger() < 40 && (this.ticksExisted % 200) == 0) {
 			this.worldObj.playSoundAtEntity(this, "mob.chicken.say", 0.22F, 1.55F);
 		} else if(getHunger() >= 40) {
-			// 饱食状态下自然缓回血 + 陪伴主人缓慢提升亲密度
+			// 饱食状态下自然缓回血（主人离线时被其他玩家代喂后同样能稳定回血）
 			if((this.ticksExisted % 100) == 0 && this.getHealth() < this.getMaxHealth()) {
 				this.heal(1.0F);
 			}
-			EntityPlayer owner = getOwnerPlayer();
-			if(owner != null && this.getDistanceSqToEntity(owner) < 256.0D) {
+			if(ownerOnline && this.getDistanceSqToEntity(owner) < 256.0D) {
 				this.bondTickCounter++;
 				if(this.bondTickCounter >= 2400) {
 					this.bondTickCounter = 0;
@@ -2044,9 +2117,17 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 
 		if(owner == null || !owner.isEntityAlive()) {
 			dismountShoulder();
-			updateWildBehavior();
+			this.whistleRecallActive = false;
+			this.whistleRecallTimeoutTicks = 0;
+			updateOwnerOfflineBehavior();
 			return;
 		}
+		// 主人在线时重置下线角落待机锚点，平滑衔接回主人身边
+		this.offlineHomeSet = false;
+		this.hasOfflinePerch = false;
+		this.offlineFlyStuckTicks = 0;
+		this.offlineCollideTicks = 0;
+		this.failedOfflinePerchX = Integer.MIN_VALUE;
 
 		// 追踪主人速度与非跑步时长（乘船/气垫船时允许稳定停肩并同步载具速度，仅下船冲刺/入水/睡觉重置）
 		boolean ownerInWater = isOwnerInLiquid(owner);
@@ -2148,6 +2229,38 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 			}
 		} else {
 			this.hasSafePerch = false;
+		}
+
+		// B2.5 落肩召回 10 秒超时兜底：玩家吹响「落肩召回」后，若 10 秒（200 ticks）仍未能飞回肩头，
+		// 自动瞬移至主人附近安全空域再优雅飞回肩头，彻底解决绕墙/隔门卡住飞不回的问题
+		if(this.whistleRecallActive && !isShoulderPerched()) {
+			if(!ownerInWater && !ownerSprinting && !owner.isPlayerSleeping()) {
+				this.whistleRecallTimeoutTicks++;
+				if(this.whistleRecallTimeoutTicks >= 200 && canGullReachOrPerchOwner(this.worldObj, owner)) {
+					this.whistleRecallTimeoutTicks = 0;
+					double[] arrive = findSafeArrivalSpotNear(this.worldObj, owner);
+					if(arrive == null) {
+						int ox = MathHelper.floor_double(owner.posX);
+						int oy = MathHelper.floor_double(owner.posY);
+						int oz = MathHelper.floor_double(owner.posZ);
+						if(this.worldObj.isAirBlock(ox, oy + 1, oz)) {
+							arrive = new double[] { owner.posX, owner.posY + 1.35D, owner.posZ };
+						}
+					}
+					if(arrive != null) {
+						this.noClip = false;
+						this.setPosition(arrive[0], arrive[1], arrive[2]);
+						this.motionX = 0.0D;
+						this.motionY = 0.0D;
+						this.motionZ = 0.0D;
+						this.whistleCallTicks = Math.max(this.whistleCallTicks, 140);
+						this.aiState = STATE_APPROACHING_SHOULDER;
+						setFlightFlag(1, false);
+						setFlightFlag(2, false);
+						this.worldObj.setEntityState(this, (byte) 19);
+					}
+				}
+			}
 		}
 
 		// C. 严格按口哨指令决定落肩或盘旋：
@@ -2725,6 +2838,7 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 			if(e == null || e == this || e == owner || !e.isEntityAlive()) continue;
 			if(e instanceof EntityPlayer) continue;
 			if(e instanceof EntityAcidPetrel) continue;
+			if(e instanceof EntityFluoriteGolem && ((EntityFluoriteGolem) e).isDormant()) continue;
 			boolean isHostile = (e instanceof IMob)
 					|| (e instanceof EntityCorroShrike)
 					|| (e instanceof EntityNitrosylEel)
@@ -2807,6 +2921,349 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 			return new double[] { owner.posX, owner.posY + 1.4D, owner.posZ };
 		}
 		return null;
+	}
+
+	/**
+	 * 主人下线（或暂不在线）时的乖巧留守行为：
+	 * <ul>
+	 *   <li>记住原地作为留守锚点，主动在附近寻找贴墙角落/檐下/高台稳固落脚点停靠；</li>
+	 *   <li>停稳后面向开阔空间（背靠墙角）安静歇息；</li>
+	 *   <li>每隔 20~45 秒有一定概率起飞换到附近的另一个角落停靠，不再像野鸟一样远飞或惊慌逃逸。</li>
+	 * </ul>
+	 */
+	private void updateOwnerOfflineBehavior() {
+		if(!this.offlineHomeSet) {
+			this.offlineHomeSet = true;
+			this.offlineHomeX = this.posX;
+			this.offlineHomeY = this.posY;
+			this.offlineHomeZ = this.posZ;
+			this.hasOfflinePerch = false;
+			this.offlineRelocateTimer = 400 + this.rand.nextInt(500);
+			this.offlineSearchCooldown = 0;
+			this.offlineFlyStuckTicks = 0;
+			this.offlineCollideTicks = 0;
+			this.failedOfflinePerchX = Integer.MIN_VALUE;
+		}
+
+		if(this.offlineSearchCooldown > 0) this.offlineSearchCooldown--;
+
+		if(this.hasOfflinePerch && (((this.ticksExisted + this.getEntityId()) & 31) == 0)) {
+			double[] recheck = resolveValidPerchPoint(this.offlinePerchX, this.offlinePerchY, this.offlinePerchZ);
+			if(recheck == null) {
+				this.hasOfflinePerch = false;
+				this.offlineFlyStuckTicks = 0;
+				this.offlineCollideTicks = 0;
+			} else {
+				this.offlinePerchCx = recheck[0];
+				this.offlinePerchTopY = recheck[1];
+				this.offlinePerchCz = recheck[2];
+			}
+		}
+
+		if(!this.hasOfflinePerch && this.offlineSearchCooldown <= 0) {
+			if(findOfflineCornerPerch(false) || findDirectGroundOfflinePerch()) {
+				this.hasOfflinePerch = true;
+				this.offlineFlyStuckTicks = 0;
+				this.offlineCollideTicks = 0;
+				this.offlineRelocateTimer = 400 + this.rand.nextInt(500);
+			} else {
+				this.offlineSearchCooldown = 40;
+			}
+		}
+
+		if(this.hasOfflinePerch) {
+			double dx = this.offlinePerchCx - this.posX;
+			double dy = this.offlinePerchTopY - this.posY;
+			double dz = this.offlinePerchCz - this.posZ;
+			double hSq = dx * dx + dz * dz;
+			if(hSq < 0.30D && Math.abs(dy) < 0.48D) {
+				if(!isPerched() || Math.abs(dx) > 0.03D || Math.abs(dy) > 0.03D || Math.abs(dz) > 0.03D) {
+					this.setPosition(this.offlinePerchCx, this.offlinePerchTopY, this.offlinePerchCz);
+				}
+				this.motionX = 0.0D;
+				this.motionY = 0.0D;
+				this.motionZ = 0.0D;
+				this.onGround = true;
+				this.offlineFlyStuckTicks = 0;
+				this.offlineCollideTicks = 0;
+				setFlightFlag(1, true);
+				setFlightFlag(2, false);
+				float yawDiff = MathHelper.wrapAngleTo180_float(this.offlinePerchFaceYaw - this.rotationYaw);
+				this.rotationYaw += MathHelper.clamp_float(yawDiff, -8.0F, 8.0F);
+				this.renderYawOffset = this.rotationYaw;
+
+				this.offlineRelocateTimer--;
+				if(this.offlineRelocateTimer <= 0) {
+					// 65% 概率换到同空间内另一个可达角落，35% 概率继续赖在当前角落歇息
+					if(this.rand.nextInt(100) < 65 && findOfflineCornerPerch(true)) {
+						this.hasOfflinePerch = true;
+						this.offlineFlyStuckTicks = 0;
+						this.offlineCollideTicks = 0;
+						this.offlineRelocateTimer = 420 + this.rand.nextInt(520);
+						setFlightFlag(1, false);
+						this.motionY = 0.14D;
+					} else {
+						this.offlineRelocateTimer = 340 + this.rand.nextInt(380);
+					}
+				}
+			} else {
+				this.offlineFlyStuckTicks++;
+				if(this.isCollidedHorizontally || this.isCollidedVertically) {
+					this.offlineCollideTicks++;
+				} else if(this.offlineCollideTicks > 0) {
+					this.offlineCollideTicks--;
+				}
+				if(this.offlineCollideTicks >= 35 || this.offlineFlyStuckTicks > 140) {
+					// 顶撞天花板/墙面超过 ~1.7 秒立即拉黑该不可达落点并就近降落正下方，彻底杜绝室内贴顶乱窜！
+					this.failedOfflinePerchX = this.offlinePerchX;
+					this.failedOfflinePerchY = this.offlinePerchY;
+					this.failedOfflinePerchZ = this.offlinePerchZ;
+					this.hasOfflinePerch = false;
+					this.offlineFlyStuckTicks = 0;
+					this.offlineCollideTicks = 0;
+					if(findDirectGroundOfflinePerch()) {
+						this.hasOfflinePerch = true;
+						this.offlineRelocateTimer = 360 + this.rand.nextInt(360);
+					} else {
+						this.offlineSearchCooldown = 25;
+					}
+				} else {
+					setFlightFlag(1, false);
+					setFlightFlag(2, dy < -1.5D && hSq < 16.0D);
+					steerFlyToward(this.offlinePerchCx, this.offlinePerchTopY + 0.08D, this.offlinePerchCz,
+							(hSq + dy * dy) < 4.0D ? 0.19D : 0.30D, 0.24D);
+				}
+			}
+		} else {
+			// 附近实在没有陆地/角落（如深海上空），保持原地高度轻柔低速悬停，绝不向上顶天花板
+			setFlightFlag(1, false);
+			setFlightFlag(2, false);
+			this.orbitAngle += 0.035D * this.orbitDir;
+			double tx = this.offlineHomeX + Math.cos(this.orbitAngle) * 2.5D;
+			double tz = this.offlineHomeZ + Math.sin(this.orbitAngle) * 2.5D;
+			double ty = this.offlineHomeY;
+			steerFlyToward(tx, ty, tz, 0.18D, 0.14D);
+		}
+	}
+
+	/** 射线校验从当前位置到目标落脚点之间无实心墙体/天花板阻挡，确保室内海鸥绝不选到屋顶或隔壁房间。 */
+	private boolean hasClearFlightLine(double sx, double sy, double sz, double tx, double ty, double tz) {
+		Vec3 start = Vec3.createVectorHelper(sx, sy, sz);
+		Vec3 end = Vec3.createVectorHelper(tx, ty, tz);
+		MovingObjectPosition hit = this.worldObj.func_147447_a(start, end, false, true, false);
+		return hit == null;
+	}
+
+	/** 就近正下方及周边 2 格内寻找可直接垂降的实心落脚点（室内防卡兜底）。 */
+	private boolean findDirectGroundOfflinePerch() {
+		int cx = MathHelper.floor_double(this.posX);
+		int cy = MathHelper.floor_double(this.posY);
+		int cz = MathHelper.floor_double(this.posZ);
+		for(int r = 0; r <= 2; r++) {
+			for(int dx = -r; dx <= r; dx++) {
+				for(int dz = -r; dz <= r; dz++) {
+					if(Math.abs(dx) != r && Math.abs(dz) != r) continue;
+					int x = cx + dx;
+					int z = cz + dz;
+					if(!this.worldObj.blockExists(x, Math.max(2, cy), z)) continue;
+					for(int dy = 0; dy >= -8; dy--) {
+						int y = cy + dy;
+						if(y < 2) break;
+						double[] pt = resolveAvailablePerchPoint(x, y, z);
+						if(pt == null) continue;
+						if(!hasClearFlightLine(this.posX, this.posY + 0.25D, this.posZ, pt[0], pt[1] + 0.30D, pt[2])) {
+							continue;
+						}
+						this.offlinePerchX = x;
+						this.offlinePerchY = y;
+						this.offlinePerchZ = z;
+						this.offlinePerchCx = pt[0];
+						this.offlinePerchTopY = pt[1];
+						this.offlinePerchCz = pt[2];
+						this.offlinePerchFaceYaw = this.rotationYaw;
+						return true;
+					}
+				}
+			}
+		}
+		return false;
+	}
+
+	/** 在留守锚点 9 格范围内搜寻视线直达、无天花板阻隔的角落/靠墙/台面停栖点。 */
+	private boolean findOfflineCornerPerch(boolean preferDifferent) {
+		int hx = MathHelper.floor_double(this.offlineHomeX);
+		int hy = MathHelper.floor_double(this.offlineHomeY);
+		int hz = MathHelper.floor_double(this.offlineHomeZ);
+
+		double bestScore = -1.0E9D;
+		int bestX = 0, bestY = 0, bestZ = 0;
+		double[] bestPt = null;
+		float bestFaceYaw = this.rotationYaw;
+
+		for(int dx = -9; dx <= 9; dx++) {
+			for(int dz = -9; dz <= 9; dz++) {
+				int dist2 = dx * dx + dz * dz;
+				if(dist2 > 81) continue;
+				int x = hx + dx;
+				int z = hz + dz;
+				if(!this.worldObj.blockExists(x, Math.max(4, hy), z)) continue;
+
+				// 完整扫描室内地板到台面 (dy=-4..+2)，绝不在首层屋顶处提前 break 而漏掉房间地面！
+				for(int dy = -4; dy <= 2; dy++) {
+					int y = MathHelper.clamp_int(hy + dy, 4, 248);
+					if(x == this.failedOfflinePerchX && y == this.failedOfflinePerchY && z == this.failedOfflinePerchZ) {
+						continue;
+					}
+					if(preferDifferent && this.hasOfflinePerch
+							&& x == this.offlinePerchX && y == this.offlinePerchY && z == this.offlinePerchZ) {
+						continue;
+					}
+					double[] pt = resolveAvailablePerchPoint(x, y, z);
+					if(pt == null) continue;
+
+					// 必须与当前位置之间直线无实心墙体/天花板阻挡，杜绝试图穿墙/顶天花板去屋顶
+					if(!hasClearFlightLine(this.posX, this.posY + 0.30D, this.posZ, pt[0], pt[1] + 0.35D, pt[2])) {
+						continue;
+					}
+
+					// 统计落脚点上方 (y+1) 四周的实心墙体数：>=2 视为真正内墙角，==1 视为靠墙边沿
+					int wallCount = 0;
+					double openX = 0.0D;
+					double openZ = 0.0D;
+					if(isCornerWallBlock(x + 1, y + 1, z)) { wallCount++; openX -= 1.0D; }
+					if(isCornerWallBlock(x - 1, y + 1, z)) { wallCount++; openX += 1.0D; }
+					if(isCornerWallBlock(x, y + 1, z + 1)) { wallCount++; openZ -= 1.0D; }
+					if(isCornerWallBlock(x, y + 1, z - 1)) { wallCount++; openZ += 1.0D; }
+
+					double score = 0.0D;
+					if(wallCount >= 2) score += 6.5D;
+					else if(wallCount == 1) score += 2.5D;
+
+					if(!this.worldObj.canBlockSeeTheSky(x, y + 1, z)) {
+						score += 2.5D; // 室内/屋檐下更有安全感
+					}
+					if(dy >= -2 && dy <= 1) {
+						score += 1.5D; // 偏好同层地板、箱顶与机台，避免高飞贴顶
+					}
+					score -= Math.sqrt(dist2) * 0.30D;
+					if(preferDifferent && this.hasOfflinePerch) {
+						double moved = Math.abs(x - this.offlinePerchX) + Math.abs(z - this.offlinePerchZ);
+						if(moved >= 2.0D) score += 1.8D;
+					}
+					score += this.rand.nextDouble() * 1.4D;
+
+					if(score > bestScore) {
+						bestScore = score;
+						bestX = x; bestY = y; bestZ = z;
+						bestPt = pt;
+						if(openX * openX + openZ * openZ > 0.01D) {
+							bestFaceYaw = (float) (Math.atan2(openZ, openX) * 180.0D / Math.PI) - 90.0F;
+						} else {
+							bestFaceYaw = this.rand.nextFloat() * 360.0F;
+						}
+					}
+				}
+			}
+		}
+
+		if(bestPt != null) {
+			this.offlinePerchX = bestX;
+			this.offlinePerchY = bestY;
+			this.offlinePerchZ = bestZ;
+			this.offlinePerchCx = bestPt[0];
+			this.offlinePerchTopY = bestPt[1];
+			this.offlinePerchCz = bestPt[2];
+			this.offlinePerchFaceYaw = bestFaceYaw;
+			return true;
+		}
+		return false;
+	}
+
+	private boolean isCornerWallBlock(int x, int y, int z) {
+		Block b = this.worldObj.getBlock(x, y, z);
+		if(b == null || b == Blocks.air) return false;
+		Material m = b.getMaterial();
+		return m != null && m.isSolid() && !m.isLiquid();
+	}
+
+	/** 客户端驱动（仅限驯服海鸥）：停栖/落肩时自然轮播理羽、抖毛、单翼伸懒腰、好奇歪头、鸣叫摆尾与角落打盹。 */
+	private void tickTamedClientIdleAnimations() {
+		if(!isTamed()) {
+			this.tameIdleAnimType = IDLE_ANIM_NONE;
+			this.tameIdleAnimAge = 0;
+			this.prevTameIdleAnimAge = 0;
+			return;
+		}
+		boolean perchedNow = isPerched() || isShoulderPerched();
+		if(!perchedNow || isPeckingVisual() || this.happyAnimTicks > 0) {
+			this.tameIdleAnimType = IDLE_ANIM_NONE;
+			this.tameIdleAnimAge = 0;
+			this.prevTameIdleAnimAge = 0;
+			if(this.tameIdleAnimCooldown < 35) this.tameIdleAnimCooldown = 35;
+			return;
+		}
+
+		if(this.tameIdleAnimType != IDLE_ANIM_NONE) {
+			this.prevTameIdleAnimAge = this.tameIdleAnimAge;
+			this.tameIdleAnimAge++;
+			// 轻柔鸣叫摆尾时偶发 1 颗小音符粒子，增强灵动细节
+			if(this.tameIdleAnimType == IDLE_ANIM_CHIRP_NOD && this.tameIdleAnimAge == 6 && this.rand.nextInt(3) == 0) {
+				this.worldObj.spawnParticle("note",
+						this.posX + (this.rand.nextDouble() - 0.5D) * 0.25D,
+						this.posY + 0.55D,
+						this.posZ + (this.rand.nextDouble() - 0.5D) * 0.25D,
+						0.45D + this.rand.nextDouble() * 0.35D, 0.0D, 0.0D);
+			}
+			if(this.tameIdleAnimAge >= this.tameIdleAnimDuration) {
+				this.tameIdleAnimType = IDLE_ANIM_NONE;
+				this.tameIdleAnimAge = 0;
+				this.prevTameIdleAnimAge = 0;
+				this.tameIdleAnimCooldown = 65 + this.rand.nextInt(105); // 3.2~8.5 秒间隔
+			}
+			return;
+		}
+
+		if(this.tameIdleAnimCooldown > 0) {
+			this.tameIdleAnimCooldown--;
+			return;
+		}
+
+		boolean onShoulder = isShoulderPerched();
+		int sSide = getShoulderSide();
+		int roll = this.rand.nextInt(onShoulder ? 100 : 118);
+		if(roll < 24) {
+			// 理羽：停肩时只朝外侧翼根理羽，绝不转头穿进玩家脸部
+			if(onShoulder) {
+				this.tameIdleAnimType = (sSide == 1) ? IDLE_ANIM_PREEN_LEFT : IDLE_ANIM_PREEN_RIGHT;
+			} else {
+				this.tameIdleAnimType = this.rand.nextBoolean() ? IDLE_ANIM_PREEN_LEFT : IDLE_ANIM_PREEN_RIGHT;
+			}
+			this.tameIdleAnimDuration = 44 + this.rand.nextInt(16);
+		} else if(roll < 44) {
+			// 蓬羽抖毛
+			this.tameIdleAnimType = IDLE_ANIM_FLUFF_SHAKE;
+			this.tameIdleAnimDuration = 26;
+		} else if(roll < 64) {
+			// 单侧优雅伸懒腰（停肩时只展外侧翼，不打玩家脸）
+			this.tameIdleAnimType = IDLE_ANIM_WING_STRETCH;
+			this.tameStretchSide = onShoulder ? ((sSide == 1) ? 1 : -1) : (this.rand.nextBoolean() ? 1 : -1);
+			this.tameIdleAnimDuration = 42;
+		} else if(roll < 84) {
+			// 好奇大歪头 + 小踏步
+			this.tameIdleAnimType = IDLE_ANIM_CURIOUS_TILT;
+			this.tameStretchSide = this.rand.nextBoolean() ? 1 : -1;
+			this.tameIdleAnimDuration = 38;
+		} else if(roll < 100) {
+			// 欢快连点鸣叫摆尾
+			this.tameIdleAnimType = IDLE_ANIM_CHIRP_NOD;
+			this.tameIdleAnimDuration = 24;
+		} else {
+			// 地面/角落惬意缩脖打盹
+			this.tameIdleAnimType = IDLE_ANIM_DOZE;
+			this.tameIdleAnimDuration = 76 + this.rand.nextInt(36);
+		}
+		this.tameIdleAnimAge = 0;
+		this.prevTameIdleAnimAge = 0;
 	}
 
 	/** 当主人进入水中/狭窄区时，在海鸥或入口附近寻找距离最近的干燥安全停栖点。 */

@@ -46,6 +46,12 @@ public final class BrewLocalization {
 		reg("精酿", "Craft");
 		reg("佳酿", "Vintage");
 		reg("变质废液", "Spoiled Slop");
+		reg("混合生醪", "Mixed Mash");
+		reg("混合原液", "Mixed Fluid");
+		reg("生醪", "Mash");
+		reg("混合液", "Mix");
+		reg("牛奶", "Milk");
+		reg("牛奶生醪", "Milk Mash");
 
 		// ---- 复酿 / 暗黑变质名 ----
 		reg("奇迹复馏陈酿", "Miracle Redistilled Reserve");
@@ -770,6 +776,57 @@ public final class BrewLocalization {
 	}
 
 	/**
+	 * 将文本中由服务端写入的 {@code hbmfluid.xxx} 流体翻译键实时替换为当前客户端语言名称，
+	 * 同时兜底清洗早期专服误写入的 {@code I18N CALL SERVERSIDE} 占位符。
+	 */
+	public static String resolveFluidTokens(String text) {
+		if(text == null || text.length() == 0) return text;
+		if(text.contains("I18N CALL SERVERSIDE")) {
+			return isChinese() ? "工业原液" : "Industrial Fluid";
+		}
+		int idx = text.indexOf("hbmfluid.");
+		if(idx < 0) return text;
+
+		StringBuilder sb = new StringBuilder(text.length());
+		int pos = 0;
+		int len = text.length();
+		while(idx >= 0) {
+			sb.append(text, pos, idx);
+			int end = idx + 9; // "hbmfluid.".length()
+			while(end < len) {
+				char c = text.charAt(end);
+				if((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+						|| (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.') {
+					end++;
+				} else {
+					break;
+				}
+			}
+			String key = text.substring(idx, end);
+			String tr = StatCollector.translateToLocal(key);
+			if(tr == null || tr.length() == 0 || tr.equals(key)) {
+				if(cpw.mods.fml.common.FMLCommonHandler.instance().getEffectiveSide().isClient()) {
+					try {
+						String alt = com.hbm.util.i18n.I18nUtil.resolveKey(key);
+						if(alt != null && alt.length() > 0 && !alt.equals(key)
+								&& !alt.contains("I18N CALL SERVERSIDE")) {
+							tr = alt;
+						}
+					} catch(Throwable ignored) {}
+				}
+			}
+			if(tr == null || tr.length() == 0 || tr.equals(key)) {
+				tr = key.substring(9);
+			}
+			sb.append(tr);
+			pos = end;
+			idx = text.indexOf("hbmfluid.", pos);
+		}
+		sb.append(text, pos, len);
+		return sb.toString();
+	}
+
+	/**
 	 * 翻译自动生成的酒名（支持新格式 {@code |part1|part2|...} 与旧存档连续中文名）。
 	 * 玩家在铁砧输入的 {@code customName} 不经此方法。
 	 */
@@ -777,7 +834,7 @@ public final class BrewLocalization {
 		if(raw == null || raw.trim().length() == 0) {
 			return StatCollector.translateToLocal("mnga.brew.default_name");
 		}
-		String s = raw.trim();
+		String s = resolveFluidTokens(raw.trim());
 		boolean zh = isChinese();
 
 		// 1. 结构化自动酒名：|前缀|词根1|词根2|后缀（支持 |·| 中点分隔）

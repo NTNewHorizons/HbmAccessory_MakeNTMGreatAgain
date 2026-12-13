@@ -238,6 +238,15 @@ public class ClientProxy extends CommonProxy {
         cpw.mods.fml.client.registry.RenderingRegistry.registerEntityRenderingHandler(
                 com.makentmgreatagain.europa.entity.EntitySeabedCentipede.class,
                 new com.makentmgreatagain.client.RenderSeabedCentipede());
+        cpw.mods.fml.client.registry.RenderingRegistry.registerEntityRenderingHandler(
+                com.makentmgreatagain.europa.entity.EntityBoneSpider.class,
+                new com.makentmgreatagain.client.RenderBoneSpider());
+        cpw.mods.fml.client.registry.RenderingRegistry.registerEntityRenderingHandler(
+                com.makentmgreatagain.europa.entity.EntityFluoriteGolem.class,
+                new com.makentmgreatagain.client.RenderFluoriteGolem());
+        cpw.mods.fml.client.registry.RenderingRegistry.registerEntityRenderingHandler(
+                com.makentmgreatagain.europa.entity.EntityEuropaSpike.class,
+                new com.makentmgreatagain.client.RenderEuropaSpike());
 
         // 弃用单方块电容：用附属自己的 OBJ 模型与五面贴图渲染，不依赖原版 RenderCapacitor
         com.makentmgreatagain.blocks.BlockAddonCapacitor.renderID =
@@ -262,6 +271,12 @@ public class ClientProxy extends CommonProxy {
                 cpw.mods.fml.client.registry.RenderingRegistry.getNextAvailableRenderId();
         cpw.mods.fml.client.registry.RenderingRegistry.registerBlockHandler(
                 new com.makentmgreatagain.client.RenderHydrothermalVent());
+
+        // 欧罗巴大面积石灰石地表正立石灰石笋渲染器
+        com.makentmgreatagain.europa.BlockLimestoneStalagmite.renderID =
+                cpw.mods.fml.client.registry.RenderingRegistry.getNextAvailableRenderId();
+        cpw.mods.fml.client.registry.RenderingRegistry.registerBlockHandler(
+                new com.makentmgreatagain.client.RenderLimestoneStalagmite());
 
         // 欧罗巴硅酸盐钟乳柱倒悬阶梯锥渲染器
         com.makentmgreatagain.europa.BlockSilicateStalactite.renderID =
@@ -1103,6 +1118,12 @@ public class ClientProxy extends CommonProxy {
     @Override
     public void setEuropaTargetHaze(float hazeLevel) {
         com.makentmgreatagain.europa.EuropaClientHandler.setServerTargetHaze(hazeLevel);
+    }
+
+    @Override
+    public void setEuropaAtmosphereState(float hazeLevel, boolean inEuropaWorld, int dimensionId) {
+        com.makentmgreatagain.europa.EuropaLostMode.setClientSyncedEuropaDim(inEuropaWorld, dimensionId);
+        com.makentmgreatagain.europa.EuropaClientHandler.setServerAtmosphereState(hazeLevel, inEuropaWorld, dimensionId);
     }
 
     @Override

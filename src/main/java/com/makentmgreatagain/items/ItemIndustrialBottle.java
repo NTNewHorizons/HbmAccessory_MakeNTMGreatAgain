@@ -147,7 +147,11 @@ public class ItemIndustrialBottle extends Item {
 
 	@Override
 	public int getItemStackLimit(ItemStack stack) {
-		return isFilled(stack) ? 4 : 16;
+		if(stack == null) return 16;
+		if(isFilled(stack) || (stack.hasTagCompound() && !stack.stackTagCompound.hasNoTags())) {
+			return 1;
+		}
+		return 16;
 	}
 
 	@Override
@@ -441,7 +445,7 @@ public class ItemIndustrialBottle extends Item {
 			if(e.amplifier > 0 && !BrewData.isSingleLevelPotion(e.potionId)) {
 				pName += " " + roman(e.amplifier + 1);
 			}
-			boolean isBad = pot.isBadEffect();
+			boolean isBad = com.hbm.potion.HbmPotion.getIsBadEffect(pot);
 			EnumChatFormatting clr = isBad ? EnumChatFormatting.RED : EnumChatFormatting.GREEN;
 			boolean treatInstant = pot.isInstant() && !(e.potionId == Potion.field_76443_y.id && e.durationTicks > 20);
 			if(treatInstant) {
@@ -506,7 +510,7 @@ public class ItemIndustrialBottle extends Item {
 		StringBuilder cur = new StringBuilder(prefix);
 		int lineChars = prefix.length();
 		for(int i = 0; i < items.size(); i++) {
-			String token = items.get(i);
+			String token = BrewLocalization.resolveFluidTokens(items.get(i));
 			if(token == null || token.length() == 0) continue;
 			String sep = (cur.length() == prefix.length() || (cur.length() == 2 && cur.charAt(0) == ' ')) ? "" : listSep;
 			if(lineChars > prefix.length() && lineChars + sep.length() + token.length() > maxChars) {
@@ -1177,7 +1181,7 @@ public class ItemIndustrialBottle extends Item {
 				for(PotionEffect pe : active) {
 					int pid = pe.getPotionID();
 					if(pid >= 0 && pid < Potion.potionTypes.length && Potion.potionTypes[pid] != null
-							&& Potion.potionTypes[pid].isBadEffect()) {
+							&& com.hbm.potion.HbmPotion.getIsBadEffect(Potion.potionTypes[pid])) {
 						player.removePotionEffect(pid);
 					}
 				}

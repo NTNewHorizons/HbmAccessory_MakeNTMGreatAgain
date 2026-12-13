@@ -517,7 +517,7 @@ public class BlockBrewVat extends BlockContainer implements ILookOverlay, IToolt
 			if(!d.brewedItems.isEmpty()) {
 				lines.add(EnumChatFormatting.GOLD + I18nUtil.resolveKey("mnga.vat.hud.section_contents", d.brewedItems.size()));
 				for(int i = 0; i < d.brewedItems.size(); i++) {
-					String itemName = d.brewedItems.get(i);
+					String itemName = com.makentmgreatagain.brew.BrewLocalization.resolveFluidTokens(d.brewedItems.get(i));
 					if(itemName != null && itemName.length() > 0) {
 						lines.add(EnumChatFormatting.WHITE + " - " + itemName);
 					}

@@ -55,8 +55,6 @@ public final class EuropaSaveRecipeController {
 
 	/** 记录挂载粉碎机配方前的原始值，卸载时精准还原。 */
 	private static final Map<ComparableStack, ItemStack> SHREDDER_BACKUP = new HashMap<ComparableStack, ItemStack>();
-	/** 记录挂载的压机配方键，卸载时精准移除。 */
-	private static final List<Pair<AStack, StampType>> ADDED_PRESS_KEYS = new ArrayList<Pair<AStack, StampType>>();
 	/** 记录挂载的化工厂配方 ID，卸载时精准移除。 */
 	private static final Set<String> ADDED_CHEM_IDS = new HashSet<String>();
 	/** 记录挂载的炼油厂配方输入流体，卸载时精准移除。 */
@@ -108,7 +106,6 @@ public final class EuropaSaveRecipeController {
 		if(!active) {
 			installed = false;
 			SHREDDER_BACKUP.clear();
-			ADDED_PRESS_KEYS.clear();
 			ADDED_CHEM_IDS.clear();
 			ADDED_REFINERY_KEYS.clear();
 			ADDED_FRACTION_KEYS.clear();
@@ -118,10 +115,6 @@ public final class EuropaSaveRecipeController {
 		if("ShredderRecipes".equals(recipeClassName)) {
 			SHREDDER_BACKUP.clear();
 			installShredderRecipes();
-			installed = true;
-		} else if("PressRecipes".equals(recipeClassName)) {
-			ADDED_PRESS_KEYS.clear();
-			installPressRecipes();
 			installed = true;
 		} else if("ChemicalPlantRecipes".equals(recipeClassName)) {
 			ADDED_CHEM_IDS.clear();
@@ -144,7 +137,6 @@ public final class EuropaSaveRecipeController {
 
 	private static void installAll() {
 		installShredderRecipes();
-		installPressRecipes();
 		installChemRecipes();
 		installRefineryRecipes();
 		installFractionRecipes();
@@ -156,7 +148,6 @@ public final class EuropaSaveRecipeController {
 
 	private static void uninstallAll() {
 		uninstallShredderRecipes();
-		uninstallPressRecipes();
 		uninstallChemRecipes();
 		uninstallRefineryRecipes();
 		uninstallFractionRecipes();
@@ -215,29 +206,7 @@ public final class EuropaSaveRecipeController {
 	}
 
 	// =========================================================================
-	// 2. 压机 (平板模具)：石墨块 → 钻石
-	// =========================================================================
-
-	private static void installPressRecipes() {
-		if(com.hbm.blocks.ModBlocks.block_graphite == null) return;
-		Pair<AStack, StampType> key = new Pair<AStack, StampType>(
-				new ComparableStack(com.hbm.blocks.ModBlocks.block_graphite), StampType.FLAT);
-		if(!PressRecipes.recipes.containsKey(key)) {
-			PressRecipes.recipes.put(key, new ItemStack(Items.diamond, 1));
-			ADDED_PRESS_KEYS.add(key);
-		}
-	}
-
-	private static void uninstallPressRecipes() {
-		if(ADDED_PRESS_KEYS.isEmpty()) return;
-		for(int i = 0; i < ADDED_PRESS_KEYS.size(); i++) {
-			PressRecipes.recipes.remove(ADDED_PRESS_KEYS.get(i));
-		}
-		ADDED_PRESS_KEYS.clear();
-	}
-
-	// =========================================================================
-	// 3. 化工厂：生橡胶硫化 / Eeloo大气捕氟 / HF制氟石粉 / 木馏油&沼气制聚合物
+	// 2. 化工厂：生橡胶硫化 / Eeloo大气捕氟 / HF制氟石粉 / 木馏油&沼气制聚合物
 	// =========================================================================
 
 	private static void installChemRecipes() {

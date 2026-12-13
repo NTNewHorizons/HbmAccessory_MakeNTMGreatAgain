@@ -23,6 +23,9 @@ public class EntityVentChimera extends EntityEuropaFish {
 	private EntityLivingBase angerTarget;
 	private int angerTimer;
 	private int ramCooldown;
+	private boolean hasVolcanoHome;
+	private double homeX;
+	private double homeZ;
 
 	public EntityVentChimera(World world) {
 		super(world);
@@ -69,33 +72,6 @@ public class EntityVentChimera extends EntityEuropaFish {
 		return 0.18F;
 	}
 
-	/** 熔壳热液鱼原生栖息环境：酸腐核海水中靠近海底火山玄武岩/热液喷口/岩浆热源处（由近到远快速扫描，遇热源立即返回）。 */
-	@Override
-	public boolean isInNativeHabitat() {
-		if(!isInAcidSeawater()) return false;
-		int cx = net.minecraft.util.MathHelper.floor_double(this.posX);
-		int cy = net.minecraft.util.MathHelper.floor_double(this.posY);
-		int cz = net.minecraft.util.MathHelper.floor_double(this.posZ);
-		int[] rings = new int[] { 0, 5, -5, 11, -11, 16, -16 };
-		for(int ix = 0; ix < rings.length; ix++) {
-			int dx = rings[ix];
-			for(int iz = 0; iz < rings.length; iz++) {
-				int dz = rings[iz];
-				for(int dy = -6; dy <= 6; dy += 6) {
-					int ty = cy + dy;
-					if(ty < 4 || ty > 128) continue;
-					net.minecraft.block.Block b = this.worldObj.getBlock(cx + dx, ty, cz + dz);
-					if(b == net.minecraft.init.Blocks.lava || b == net.minecraft.init.Blocks.flowing_lava) return true;
-					if(com.hbm.blocks.ModBlocks.basalt != null && b == com.hbm.blocks.ModBlocks.basalt) return true;
-					if(com.makentmgreatagain.init.ModBlocks.hydrothermal_vent != null && b == com.makentmgreatagain.init.ModBlocks.hydrothermal_vent) return true;
-					if(com.makentmgreatagain.init.ModBlocks.ore_volcanic_sinter != null && b == com.makentmgreatagain.init.ModBlocks.ore_volcanic_sinter) return true;
-					if(com.makentmgreatagain.init.ModBlocks.volcano_magma_vent != null && b == com.makentmgreatagain.init.ModBlocks.volcano_magma_vent) return true;
-				}
-			}
-		}
-		return false;
-	}
-
 	@Override
 	public boolean attackEntityFrom(DamageSource source, float amount) {
 		if(source != null) {
@@ -114,7 +90,7 @@ public class EntityVentChimera extends EntityEuropaFish {
 		boolean hit = super.attackEntityFrom(source, amount);
 		if(hit && !this.worldObj.isRemote && source != null) {
 			Entity src = source.getEntity();
-			if(src instanceof EntityLivingBase && !(src instanceof EntityVentChimera)) {
+			if(src instanceof EntityLivingBase && !(src instanceof EntityEuropaFish)) {
 				this.angerTarget = (EntityLivingBase) src;
 				this.angerTimer = 260; // 13 秒激怒顶撞
 			}
@@ -163,12 +139,43 @@ public class EntityVentChimera extends EntityEuropaFish {
 		}
 
 		setStateFlag(1, false);
+		if(!this.hasVolcanoHome) {
+			this.homeX = this.posX;
+			this.homeZ = this.posZ;
+			this.hasVolcanoHome = true;
+		}
 		tickRandomCruise(55, 130, 0.30D);
+		double hdx = this.posX - this.homeX;
+		double hdz = this.posZ - this.homeZ;
+		if(hdx * hdx + hdz * hdz > 24.0D * 24.0D) {
+			steerToward(this.homeX, this.posY, this.homeZ, 0.25D);
+		}
 		return getCruiseSpeed();
 	}
 
 	@Override
+	public void writeEntityToNBT(net.minecraft.nbt.NBTTagCompound nbt) {
+		super.writeEntityToNBT(nbt);
+		nbt.setBoolean("HasVolcanoHome", this.hasVolcanoHome);
+		if(this.hasVolcanoHome) {
+			nbt.setDouble("HomeX", this.homeX);
+			nbt.setDouble("HomeZ", this.homeZ);
+		}
+	}
+
+	@Override
+	public void readEntityFromNBT(net.minecraft.nbt.NBTTagCompound nbt) {
+		super.readEntityFromNBT(nbt);
+		this.hasVolcanoHome = nbt.getBoolean("HasVolcanoHome");
+		if(this.hasVolcanoHome) {
+			this.homeX = nbt.getDouble("HomeX");
+			this.homeZ = nbt.getDouble("HomeZ");
+		}
+	}
+
+	@Override
 	protected void dropFewItems(boolean wasRecentlyHit, int lootingModifier) {
+		if(!wasRecentlyHit) return;
 		if(com.makentmgreatagain.init.ModItems.magma_iron_scale != null) {
 			int scales = 1 + this.rand.nextInt(2 + Math.max(0, lootingModifier));
 			this.dropItem(com.makentmgreatagain.init.ModItems.magma_iron_scale, scales);

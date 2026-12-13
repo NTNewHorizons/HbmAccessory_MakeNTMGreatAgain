@@ -547,7 +547,7 @@ public class TileEntityBrewVat extends TileEntity {
 		for(int i = 0; i < list.size(); i++) {
 			FluidType ft = list.get(i).type;
 			if(ft != null && ft != Fluids.NONE) {
-				String n = ft.getLocalizedName();
+				String n = BrewRegistry.getSafeFluidName(ft);
 				if(n != null && n.length() > 0 && !names.contains(n)) names.add(n);
 			}
 		}
@@ -584,14 +584,24 @@ public class TileEntityBrewVat extends TileEntity {
 		}
 	}
 
+	/** 桶内直接舀出未发酵纯流体时的真实酒精度（HBM 工业乙醇/甲醇原液按 95.0% vol 计，具备可燃燃料热值）。 */
+	private static float resolveRawFluidAbv(FluidType type, FluidProfile fp) {
+		if(type == Fluids.ETHANOL) return 95.0F;
+		if(com.makentmgreatagain.init.ModFluids.METHANOL != null
+				&& type == com.makentmgreatagain.init.ModFluids.METHANOL.type) {
+			return 95.0F;
+		}
+		return fp != null ? fp.baseAbv : 0.0F;
+	}
+
 	private BrewData buildSingleFluidRawBrew(FluidType type, String playerName) {
 		BrewRegistry.init();
 		FluidProfile fp = BrewRegistry.resolveFluid(type);
 		BrewData raw = new BrewData();
-		raw.autoName = fp != null ? fp.namePrefix : type.getLocalizedName();
+		raw.autoName = fp != null ? fp.namePrefix : BrewRegistry.getSafeFluidName(type);
 		raw.color = resolveFluidColor(type);
 		raw.sealColor = 0x7A7A7A;
-		raw.abv = fp != null ? fp.baseAbv : 0.0F;
+		raw.abv = resolveRawFluidAbv(type, fp);
 		raw.score = 24.0F;
 		raw.sweet = fp != null ? fp.sweet : 10;
 		raw.sour = fp != null ? fp.sour : 10;
@@ -602,7 +612,7 @@ public class TileEntityBrewVat extends TileEntity {
 		raw.xpBonus = fp != null ? fp.xpBonus : 0;
 		raw.cherenkovGlow = fp != null && fp.cherenkov;
 		raw.brewerName = (playerName != null && playerName.length() > 0) ? playerName : "酒窖桶藏";
-		String fLoc = type.getLocalizedName();
+		String fLoc = BrewRegistry.getSafeFluidName(type);
 		if(fLoc != null && fLoc.length() > 0) raw.brewedItems.add(fLoc);
 		applyFluidTraitsToBrew(type, raw);
 		return raw;
@@ -759,11 +769,11 @@ public class TileEntityBrewVat extends TileEntity {
 		if(mixed) {
 			String summary = getFluidSummaryName();
 			if(hasNonMilkSolids) {
-				out.autoName = (summary.length() <= 10) ? (summary + "生醪") : "混合生醪";
+				out.autoName = (distinctCount <= 2) ? (summary + "生醪") : "混合生醪";
 				addTagUnique(out, "混合流体");
 				addTagUnique(out, "未熟原浆");
 			} else {
-				out.autoName = (summary.length() <= 10) ? (summary + "混合液") : "混合原液";
+				out.autoName = (distinctCount <= 2) ? (summary + "混合液") : "混合原液";
 				addTagUnique(out, "混合流体");
 			}
 		} else if(hasMilk && fluids.isEmpty()) {
@@ -776,13 +786,14 @@ public class TileEntityBrewVat extends TileEntity {
 		} else {
 			FluidType ft = fluids.isEmpty() ? Fluids.WATER : fluids.get(0).type;
 			FluidProfile fp = BrewRegistry.resolveFluid(ft);
+			String safeFluidName = BrewRegistry.getSafeFluidName(ft);
 			String fluidTitle = (fp != null && fp.namePrefix != null && fp.namePrefix.length() > 0)
-					? fp.namePrefix : ft.getLocalizedName();
+					? fp.namePrefix : safeFluidName;
 			if(state == STATE_FERMENTING && !mashIngredients.isEmpty()) {
 				out.autoName = fluidTitle + "生醪";
 				addTagUnique(out, "未熟原浆");
 			} else {
-				out.autoName = ft.getLocalizedName();
+				out.autoName = safeFluidName;
 			}
 		}
 
@@ -827,8 +838,8 @@ public class TileEntityBrewVat extends TileEntity {
 			if(ft == null || ft == Fluids.NONE) continue;
 			float share = (float) Math.max(1, e.mb) / (float) totalVol;
 			FluidProfile fp = BrewRegistry.resolveFluid(ft);
+			abvSum += resolveRawFluidAbv(ft, fp) * share;
 			if(fp != null) {
-				abvSum += fp.baseAbv * share;
 				sweetSum += fp.sweet * share;
 				sourSum += fp.sour * share;
 				bitterSum += fp.bitter * share;
@@ -840,7 +851,7 @@ public class TileEntityBrewVat extends TileEntity {
 				}
 			}
 			if(mixed) {
-				String fLoc = ft.getLocalizedName();
+				String fLoc = BrewRegistry.getSafeFluidName(ft);
 				if(fLoc != null && fLoc.length() > 0 && out.brewedItems.size() < 12 && !out.brewedItems.contains(fLoc)) {
 					out.brewedItems.add(fLoc);
 				}
@@ -880,7 +891,7 @@ public class TileEntityBrewVat extends TileEntity {
 				if(ip.igniteBurp) out.igniteBurp = true;
 				if(ip.potionId >= 0 && ip.potionId < Potion.potionTypes.length) {
 					Potion p = Potion.potionTypes[ip.potionId];
-					if(p != null && p.isBadEffect()) {
+					if(p != null && com.hbm.potion.HbmPotion.getIsBadEffect(p)) {
 						mergeEffectList(out.effects, ip.potionId, Math.max(200, ip.potionDur), ip.potionAmp);
 					}
 				}
@@ -974,7 +985,7 @@ public class TileEntityBrewVat extends TileEntity {
 				FluidType ft = fluids.get(i).type;
 				if(ft == null || ft == Fluids.NONE || ft == primary) continue;
 				applyFluidTraitsToBrew(ft, result);
-				String fLoc = ft.getLocalizedName();
+				String fLoc = BrewRegistry.getSafeFluidName(ft);
 				if(fLoc != null && fLoc.length() > 0 && result.brewedItems.size() < 12 && !result.brewedItems.contains(fLoc)) {
 					result.brewedItems.add(fLoc);
 				}
@@ -1272,7 +1283,7 @@ public class TileEntityBrewVat extends TileEntity {
 			if(ip.potionId >= 0 && ip.potionId < Potion.potionTypes.length) {
 				Potion p = Potion.potionTypes[ip.potionId];
 				if(p != null) {
-					if(p.isBadEffect()) {
+					if(com.hbm.potion.HbmPotion.getIsBadEffect(p)) {
 						// 负面效果立即生效
 						mergeEffectList(d.effects, ip.potionId, Math.max(200, ip.potionDur), ip.potionAmp);
 					} else {
@@ -1399,7 +1410,7 @@ public class TileEntityBrewVat extends TileEntity {
 			BrewEffect e = d.effects.get(i);
 			if(e.potionId >= 0 && e.potionId < Potion.potionTypes.length) {
 				Potion p = Potion.potionTypes[e.potionId];
-				if(p != null && !p.isBadEffect() && !p.isInstant()) {
+				if(p != null && !com.hbm.potion.HbmPotion.getIsBadEffect(p) && !p.isInstant()) {
 					d.effects.set(i, new BrewEffect(e.potionId, Math.min(20 * 1200, Math.round(e.durationTicks * mult)), e.amplifier));
 				}
 			}

@@ -69,10 +69,19 @@ public class CommonProxy {
                 "mnga_acid_petrel", 7, MakeNTMGreatAgain.instance, 80, 1, false);
         cpw.mods.fml.common.registry.EntityRegistry.registerModEntity(
                 com.makentmgreatagain.europa.entity.EntityCorroShrike.class,
-                "mnga_corro_shrike", 8, MakeNTMGreatAgain.instance, 128, 1, false);
+                "mnga_corro_shrike", 8, MakeNTMGreatAgain.instance, 160, 1, false);
         cpw.mods.fml.common.registry.EntityRegistry.registerModEntity(
                 com.makentmgreatagain.europa.entity.EntitySeabedCentipede.class,
                 "mnga_seabed_centipede", 9, MakeNTMGreatAgain.instance, 96, 2, true);
+        cpw.mods.fml.common.registry.EntityRegistry.registerModEntity(
+                com.makentmgreatagain.europa.entity.EntityBoneSpider.class,
+                "mnga_bone_spider", 10, MakeNTMGreatAgain.instance, 96, 2, true);
+        cpw.mods.fml.common.registry.EntityRegistry.registerModEntity(
+                com.makentmgreatagain.europa.entity.EntityFluoriteGolem.class,
+                "mnga_fluorite_golem", 11, MakeNTMGreatAgain.instance, 96, 2, true);
+        cpw.mods.fml.common.registry.EntityRegistry.registerModEntity(
+                com.makentmgreatagain.europa.entity.EntityEuropaSpike.class,
+                "mnga_europa_spike", 12, MakeNTMGreatAgain.instance, 80, 2, true);
     }
 
     /** 主初始化：注册本模组自己的合成配方（原版工作台配方，不依赖 HBM）。 */
@@ -266,7 +275,10 @@ public class CommonProxy {
         // NEI 插件可能更早拿过这张表，但拿到的是同一个实例，重建后内容会一起刷新。
         com.makentmgreatagain.recipes.LargeChemicalFactoryRecipes.invalidate();
         com.makentmgreatagain.recipes.LargeChemicalFactoryRecipes.get();
+		com.makentmgreatagain.recipes.StoneBrickRecipeCompat.patchAnvilRecipes();
 		AnvilAssemblyTemplates.register();
+		com.makentmgreatagain.recipes.StoneBrickRecipeCompat.patchAllGenericRecipes();
+		com.makentmgreatagain.recipes.StoneBrickRecipeCompat.patchShredderRecipes();
         // ===== [坩埚/铸造] ③ 挂载点：铸造表刷新（必须是 postInit 的最后一件事）=====
         // 铸造表是懒加载 + 一次性缓存，若在本模组注册材质之前被别处触发过，
         // 三个新材质就永远进不了铸造页。这里清缓存重建，并打印每个材质的可铸形态。
@@ -378,6 +390,11 @@ public class CommonProxy {
 
 	/** 欧罗巴大气雾霾浓度同步至客户端：仅客户端生效，专用服务端空实现。 */
 	public void setEuropaTargetHaze(float hazeLevel) {
+	}
+
+	/** 欧罗巴大气雾霾与当前维度状态权威同步至客户端：仅客户端生效，专用服务端空实现。 */
+	public void setEuropaAtmosphereState(float hazeLevel, boolean inEuropaWorld, int dimensionId) {
+		setEuropaTargetHaze(hazeLevel);
 	}
 
 	/** 判断给定实体是否为当前客户端本地玩家（专用服务端恒为 false）。 */

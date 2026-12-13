@@ -381,7 +381,7 @@ public class BrewDrunkHandler {
 			for(PotionEffect pe : active) {
 				int pid = pe.getPotionID();
 				if(pid >= 0 && pid < Potion.potionTypes.length && Potion.potionTypes[pid] != null
-						&& !Potion.potionTypes[pid].isBadEffect() && !Potion.potionTypes[pid].isInstant()) {
+						&& !com.hbm.potion.HbmPotion.getIsBadEffect(Potion.potionTypes[pid]) && !Potion.potionTypes[pid].isInstant()) {
 					int nextDur = Math.min(20 * 1800, pe.getDuration() + 20 * 60);
 					PotionEffect refreshed = new PotionEffect(pid, nextDur, pe.getAmplifier());
 					player.addPotionEffect(refreshed);

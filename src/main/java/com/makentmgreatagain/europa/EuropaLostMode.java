@@ -39,8 +39,18 @@ public final class EuropaLostMode {
 	public static WorldType EUROPA_LOST;
 
 	private static boolean initialized = false;
+	/** 服务端经 EuropaAtmosphereSyncPacket 权威确认的欧罗巴维度 ID（仅客户端兜底，防止专用服客户端 WorldType 不同步导致雾霾与雨幕丢失）。 */
+	private static volatile int clientSyncedEuropaDim = Integer.MIN_VALUE;
 
 	private EuropaLostMode() {}
+
+	public static void setClientSyncedEuropaDim(boolean inEuropa, int dimId) {
+		clientSyncedEuropaDim = inEuropa ? dimId : Integer.MIN_VALUE;
+	}
+
+	public static void clearClientSyncedState() {
+		clientSyncedEuropaDim = Integer.MIN_VALUE;
+	}
 
 	/** 在 preInit 注册方块之前调用：确保 Forge 流体与 WorldType 就绪。 */
 	public static void preInit() {
@@ -89,8 +99,14 @@ public final class EuropaLostMode {
 	 */
 	public static boolean isEuropaSave(World world) {
 		if(world == null) return false;
-		if(EUROPA_LOST != null && world.getWorldInfo() != null
-				&& world.getWorldInfo().getTerrainType() == EUROPA_LOST) {
+		if(world.getWorldInfo() != null && world.getWorldInfo().getTerrainType() != null) {
+			WorldType wt = world.getWorldInfo().getTerrainType();
+			if((EUROPA_LOST != null && wt == EUROPA_LOST)
+					|| WORLD_TYPE_NAME.equalsIgnoreCase(wt.getWorldTypeName())) {
+				return true;
+			}
+		}
+		if(world.isRemote && EuropaSaveRecipeController.isActive()) {
 			return true;
 		}
 		return false;
@@ -101,17 +117,26 @@ public final class EuropaLostMode {
 	 * <ul>
 	 *   <li><b>航天版 Eeloo 模式</b>：仅 Sarnus 卫星 Eeloo 维度 ({@code dim = 413026}) 为酸腐核海与欧罗巴大气环境，
 	 *       主世界 Kerbin ({@code dim = 0}) 及其他星球/轨道站完全按航天版原生规则运行；</li>
-	 *   <li><b>普通 HBM 原版模式</b>：主世界 ({@code dim = 0}) 选用「欧罗巴失联」世界类型时即为酸腐核海世界。</li>
+	 *   <li><b>普通 HBM 原版模式</b>：主世界 ({@code dim = 0}) 选用「欧罗巴失联」世界类型时即为酸腐核海世界；</li>
+	 *   <li><b>专用服务端联机兜底</b>：客户端同时认可服务端权威同步的维度标记与模式标记，防止多人服 WorldType 未匹配导致雾霾消失。</li>
 	 * </ul>
 	 */
 	public static boolean isEuropaWorld(World world) {
 		if(world == null || world.provider == null || world.getWorldInfo() == null) return false;
 		int dim = world.provider.dimensionId;
+		if(world.isRemote && clientSyncedEuropaDim == dim) {
+			return true;
+		}
 		if(EuropaSpaceCompat.isEelooModeActive()) {
 			return dim == EuropaSpaceCompat.getEelooDimensionId();
 		}
-		return EUROPA_LOST != null && dim == 0
-				&& world.getWorldInfo().getTerrainType() == EUROPA_LOST;
+		if(dim != 0) return false;
+		WorldType wt = world.getWorldInfo().getTerrainType();
+		if(wt != null && ((EUROPA_LOST != null && wt == EUROPA_LOST)
+				|| WORLD_TYPE_NAME.equalsIgnoreCase(wt.getWorldTypeName()))) {
+			return true;
+		}
+		return world.isRemote && EuropaSaveRecipeController.isActive();
 	}
 
 	/**

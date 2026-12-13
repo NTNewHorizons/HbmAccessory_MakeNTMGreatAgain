@@ -78,9 +78,13 @@ public class RenderEuropaFish extends RenderLiving {
 			}
 			return entity.isInWater() && entity.worldObj.getBlock(bx, byFeet - 1, bz) == sea;
 		}
-		// 其余非水生生物：淹没至躯干/头部时隐藏于酸海之下
+		// 其余非水生生物：只有顶部也完全没入酸海液面之下时才隐藏，避免浮水上下起伏时躯干中点跨过海面边界导致闪烁消失
+		double visualTopY = (entity instanceof com.makentmgreatagain.europa.entity.EntityBoneSpider)
+				? (minY + 2.35D)
+				: (maxY - 0.05D);
+		int byVisualTop = MathHelper.floor_double(visualTopY);
 		return entity.worldObj.getBlock(bx, byMid, bz) == sea
-				|| entity.worldObj.getBlock(bx, byTop, bz) == sea;
+				&& entity.worldObj.getBlock(bx, byVisualTop, bz) == sea;
 	}
 
 	@Override

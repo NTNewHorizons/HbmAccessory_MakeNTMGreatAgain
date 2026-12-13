@@ -1,7 +1,5 @@
 package com.makentmgreatagain.europa.entity;
 
-import java.util.List;
-
 import com.makentmgreatagain.europa.ItemAcidProofMod;
 
 import net.minecraft.entity.Entity;
@@ -74,24 +72,12 @@ public class EntityNitrosylEel extends EntityEuropaFish {
 		return false;
 	}
 
-	/** 裂渊硝鳗原生栖息环境：深渊/蓝洞高压暗渊酸海（Y <= 40，或头顶至少 12 格酸腐核海水）。 */
-	@Override
-	public boolean isInNativeHabitat() {
-		if(!isInAcidSeawater()) return false;
-		if(this.posY <= 40.0D) return true;
-		int bx = MathHelper.floor_double(this.posX);
-		int by = MathHelper.floor_double(this.posY);
-		int bz = MathHelper.floor_double(this.posZ);
-		return isAcidSeawater(this.worldObj.getBlock(bx, by + 12, bz))
-				&& isAcidSeawater(this.worldObj.getBlock(bx, by + 6, bz));
-	}
-
 	@Override
 	public boolean attackEntityFrom(DamageSource source, float amount) {
 		boolean hit = super.attackEntityFrom(source, amount);
 		if(hit && !this.worldObj.isRemote && source != null) {
 			Entity src = source.getEntity();
-			if(src instanceof EntityLivingBase && !(src instanceof EntityNitrosylEel)) {
+			if(src instanceof EntityLivingBase && !(src instanceof EntityEuropaFish)) {
 				this.huntTarget = (EntityLivingBase) src;
 			}
 		}
@@ -104,9 +90,10 @@ public class EntityNitrosylEel extends EntityEuropaFish {
 		if(this.biteCooldown > 0) this.biteCooldown--;
 		if(this.targetScanCooldown > 0) this.targetScanCooldown--;
 
-		// 验证现有目标有效性
+		// 验证现有目标有效性（绝不攻击任何欧罗巴鱼类）
 		if(this.huntTarget != null) {
 			boolean invalid = !this.huntTarget.isEntityAlive()
+					|| (this.huntTarget instanceof EntityEuropaFish)
 					|| this.getDistanceSqToEntity(this.huntTarget) > 361.0D;
 			if(!invalid && this.huntTarget instanceof EntityPlayer) {
 				invalid = !isTargetPlayerValid((EntityPlayer) this.huntTarget, 19.0D);
@@ -121,29 +108,12 @@ public class EntityNitrosylEel extends EntityEuropaFish {
 			}
 		}
 
-		// 主动索敌：优先锁定水下 14 格内的非创造玩家，其次捕猎 10 格内的氟膜灯鳉
+		// 主动索敌：仅锁定水下 14 格内的非创造玩家，绝不攻击其他海鱼
 		if(this.huntTarget == null && this.targetScanCooldown <= 0) {
 			this.targetScanCooldown = 12;
 			EntityPlayer nearestPlayer = this.worldObj.getClosestVulnerablePlayerToEntity(this, 14.0D);
 			if(isTargetPlayerValid(nearestPlayer, 14.0D)) {
 				this.huntTarget = nearestPlayer;
-			} else {
-				List<EntityFluorofin> preyList = this.worldObj.getEntitiesWithinAABB(
-						EntityFluorofin.class, this.boundingBox.expand(10.0D, 6.0D, 10.0D));
-				if(preyList != null && !preyList.isEmpty()) {
-					EntityFluorofin closest = null;
-					double bestSq = Double.MAX_VALUE;
-					for(int i = 0; i < preyList.size(); i++) {
-						EntityFluorofin f = preyList.get(i);
-						if(!f.isEntityAlive()) continue;
-						double d = this.getDistanceSqToEntity(f);
-						if(d < bestSq) {
-							bestSq = d;
-							closest = f;
-						}
-					}
-					this.huntTarget = closest;
-				}
 			}
 		}
 
@@ -190,6 +160,7 @@ public class EntityNitrosylEel extends EntityEuropaFish {
 
 	@Override
 	protected void dropFewItems(boolean wasRecentlyHit, int lootingModifier) {
+		if(!wasRecentlyHit) return;
 		if(com.makentmgreatagain.init.ModItems.abyssal_eel_fang != null) {
 			int fangs = 1 + (lootingModifier > 0 ? this.rand.nextInt(lootingModifier + 1) : 0);
 			this.dropItem(com.makentmgreatagain.init.ModItems.abyssal_eel_fang, fangs);

@@ -235,6 +235,8 @@ public class ModBlocks {
 	public static Block volcano_magma_vent;
 	/** 硅酸盐钟乳柱（欧罗巴酸蚀巨拱石林拱底倒挂矿物柱，可提取石英/锂/硼/硼砂/氟石） */
 	public static Block silicate_stalactite;
+	/** 石灰石笋（欧罗巴大面积石灰石地表正立钟乳石柱，外观完全一致：挖开后为钙粉+萤石矿笋或觉醒氟晶石魔） */
+	public static Block limestone_stalagmite;
 	/** 深海结核混合物 */
 	public static Block deep_sea_nodule;
 	/** 空深海结核混合物（采空后留下） */
@@ -563,6 +565,10 @@ public class ModBlocks {
 		// 硅酸盐钟乳柱（酸蚀巨拱石林拱底倒挂矿物柱，三段式 ISBRH 阶梯倒锥模型）
 		silicate_stalactite = new com.makentmgreatagain.europa.BlockSilicateStalactite();
 		GameRegistry.registerBlock(silicate_stalactite, "silicate_stalactite");
+
+		// 石灰石笋（欧罗巴大面积石灰石地表正立钟乳石柱，含真矿物笋与氟晶石魔拟态）
+		limestone_stalagmite = new com.makentmgreatagain.europa.BlockLimestoneStalagmite();
+		GameRegistry.registerBlock(limestone_stalagmite, "limestone_stalagmite");
 
 		// 欧罗巴失联：HBM 矿石/矿簇 Eeloo岩石底色变体（原版 HBM 使用；航天版复用本体 BlockOre/BlockCluster:11）
 		eeloo_hbm_ore = new com.makentmgreatagain.europa.BlockEelooHbmOres.BlockEelooHbmOre();
@@ -1255,6 +1261,7 @@ public class ModBlocks {
 		eeloo_stone_bricks = new com.makentmgreatagain.europa.BlockEelooDecor.BlockEelooStoneSolid(
 				"eeloo_stone_bricks", "eeloo_stone_bricks", 1.5F);
 		GameRegistry.registerBlock(eeloo_stone_bricks, "eeloo_stone_bricks");
+		net.minecraftforge.oredict.OreDictionary.registerOre("stoneBricks", new net.minecraft.item.ItemStack(net.minecraft.init.Blocks.stonebrick, 1, 0));
 		net.minecraftforge.oredict.OreDictionary.registerOre("stoneBricks", eeloo_stone_bricks);
 
 		eeloo_chiseled_stone_bricks = new com.makentmgreatagain.europa.BlockEelooDecor.BlockEelooStoneSolid(

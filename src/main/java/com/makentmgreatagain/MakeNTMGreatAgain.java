@@ -77,7 +77,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 
     public static final String MODID = "makentmgreatagain";
     public static final String NAME = "Make NTM Great Again";
-    public static final String VERSION = "1.0.44_5894-5853H261";
+    public static final String VERSION = "1.0.451_5894-5853H261";
 
     /** 统一用这个 logger 打日志，输出会带上模组名，比 System.out.println 好排查。 */
     public static final Logger LOG = LogManager.getLogger(NAME);
@@ -560,6 +560,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 					ModRecipes.addPeekShredderRecipes();// PEEK 粉
 					ModRecipes.addEuropaExclusiveShredderRecipes();// 蓝石棉矿粉、烧绿石粉
 					com.makentmgreatagain.recipes.VolcanicSinterRecipes.addShredderRecipes();// 火山凝晶矿粉
+					com.makentmgreatagain.recipes.StoneBrickRecipeCompat.patchShredderRecipes();// Eeloo 石砖/岩石/圆石 → 沙砾
 					com.makentmgreatagain.europa.EuropaSaveRecipeController.onRecipesReloaded(recipeClassName);
 				}
 				if(recipeClassName.equals("PressRecipes")) {
@@ -588,6 +589,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 					ModRecipes.addCoreLineVanillaRecipes();// 地核线：铁晶体电解（幂等put）
 				}
 				if(recipeClassName.equals("AnvilRecipes")) {
+					com.makentmgreatagain.recipes.StoneBrickRecipeCompat.patchAnvilRecipes();
 					AnvilAssemblyTemplates.register();
 				}
 				if(recipeClassName.equals("AnnihilatorRecipes")) {
@@ -657,6 +659,8 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 				if(recipeClassName.equals("ExposureChamberRecipes")) {
 					ModRecipes.addErbiumTargetExposureRecipes(); // 铒中子靶辐照舱批量活化（1胶囊→8靶）
 				}
+				// 将所有 GenericRecipes（装配机/精密装配机/航天装配机等）中的原版石砖原料兼容为 stoneBricks 矿辞
+				com.makentmgreatagain.recipes.StoneBrickRecipeCompat.patchGenericRecipesByName(recipeClassName);
 			}
 		});
 	}
@@ -693,6 +697,9 @@ public class MakeNTMGreatAgain implements IGuiHandler {
         // 清理第三方模组（如 Pam's HarvestCraft 1.7.10Lb）误注册的 >9 原料无序合成表，
         // 避免 NEI 1.0.3.74 右键查用途（U）时在 ShapelessRecipeHandler.setIngredients 越界崩溃（ArrayIndexOutOfBoundsException: 9）
         sanitizeOversizedShapelessRecipes();
+
+        // 将工作台合成表中的原版石砖原料统一兼容到 stoneBricks 矿辞，让 Eeloo 石砖可替代原版石砖参与所有机器/构件合成
+        com.makentmgreatagain.recipes.StoneBrickRecipeCompat.patchCraftingRecipes();
 
         // 为欧罗巴失联/Eeloo 安装 IWorldGenerator 隔离层，彻底禁止外部地雷、遗迹、氟石/硝石与第三方矿物混入
         com.makentmgreatagain.europa.EuropaLostMode.installWorldGeneratorGuard();

@@ -23,6 +23,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.OpenGlHelper;
 import net.minecraft.client.renderer.RenderHelper;
 import net.minecraft.client.renderer.Tessellator;
+import net.minecraft.client.renderer.tileentity.TileEntityRendererDispatcher;
 import net.minecraft.client.resources.IResourceManager;
 import net.minecraft.client.resources.IResourceManagerReloadListener;
 import net.minecraft.client.shader.Framebuffer;
@@ -94,7 +95,7 @@ public final class InventoryIconCache implements IResourceManagerReloadListener 
 	 */
 	@SubscribeEvent
 	public void onRenderTick(TickEvent.RenderTickEvent event) {
-		if(event.phase != TickEvent.Phase.START) return;
+		if(event.phase != TickEvent.Phase.END) return;
 		if(fboBroken || prewarmCursor >= ALL_WRAPPED.size()) return;
 		if(!OpenGlHelper.isFramebufferEnabled()) {
 			fboBroken = true;
@@ -102,6 +103,7 @@ public final class InventoryIconCache implements IResourceManagerReloadListener 
 		}
 		Minecraft mc = Minecraft.getMinecraft();
 		if(mc == null || mc.theWorld == null || mc.currentScreen != null) return;
+		if(!ensureDispatcherTextureManager(mc)) return;
 
 		while(prewarmCursor < ALL_WRAPPED.size()) {
 			CachedEntry entry = ALL_WRAPPED.get(prewarmCursor++);
@@ -111,6 +113,19 @@ public final class InventoryIconCache implements IResourceManagerReloadListener 
 			entry.ensureBaked(entry.sampleStack);
 			break;
 		}
+	}
+
+	/**
+	 * 保证 {@link TileEntityRendererDispatcher#field_147553_e} 在离屏烘焙前非空：
+	 * 玩家刚进世界尚未跑过 {@code RenderGlobal.renderEntities} 或刚 F3+T 重载时，该字段可能为 {@code null}，
+	 * 会导致依赖 {@code TESR.bindTexture()} 的首台机器（如集成式换热加热器）静音跳过绑图而被永久烘成纯白模型。
+	 */
+	private static boolean ensureDispatcherTextureManager(Minecraft mc) {
+		if(mc == null || mc.getTextureManager() == null) return false;
+		if(TileEntityRendererDispatcher.instance.field_147553_e == null) {
+			TileEntityRendererDispatcher.instance.field_147553_e = mc.getTextureManager();
+		}
+		return TileEntityRendererDispatcher.instance.field_147553_e != null;
 	}
 
 	private static Framebuffer getScratchFbo() {
@@ -133,6 +148,7 @@ public final class InventoryIconCache implements IResourceManagerReloadListener 
 		if(fbo == null) return 0;
 
 		Minecraft mc = Minecraft.getMinecraft();
+		if(!ensureDispatcherTextureManager(mc)) return 0;
 		int prevFbo = 0;
 		try {
 			prevFbo = GL11.glGetInteger(GL_FRAMEBUFFER_BINDING);

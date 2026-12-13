@@ -75,10 +75,17 @@ public class EntityFluorofin extends EntityEuropaFish {
 		return this.fleeTimer > 20 && this.breachCooldown <= 0;
 	}
 
-	/** 氟膜灯鳉原生栖息环境：酸腐核海水浅海与中上层（Y >= 40），离开浅层酸海会缓慢死亡。 */
-	@Override
-	public boolean isInNativeHabitat() {
-		return isInAcidSeawater() && this.posY >= 40.0D;
+	/** 检查周边 3 格海面是否全为开阔酸海，防止受惊跃水时跳上陆地、冰川或基地栈桥搁浅窒息。 */
+	private boolean hasOpenSurfaceForBreach(int bx, int bz) {
+		int surfY = EuropaLostMode.SEA_LEVEL - 1;
+		for(int dx = -3; dx <= 3; dx += 3) {
+			for(int dz = -3; dz <= 3; dz += 3) {
+				if(!isAcidSeawater(this.worldObj.getBlock(bx + dx, surfY, bz + dz))) {
+					return false;
+				}
+			}
+		}
+		return true;
 	}
 
 	@Override
@@ -189,7 +196,8 @@ public class EntityFluorofin extends EntityEuropaFish {
 			if(this.breachCooldown <= 0 && this.posY >= EuropaLostMode.SEA_LEVEL - 2.2D && this.rand.nextInt(45) == 0) {
 				int bx = MathHelper.floor_double(this.posX);
 				int bz = MathHelper.floor_double(this.posZ);
-				if(this.worldObj.isAirBlock(bx, MathHelper.floor_double(this.posY + 1.5D), bz)) {
+				if(this.worldObj.isAirBlock(bx, MathHelper.floor_double(this.posY + 1.5D), bz)
+						&& hasOpenSurfaceForBreach(bx, bz)) {
 					this.motionY = 0.42D;
 					this.motionX = this.swimDirX * 0.42D;
 					this.motionZ = this.swimDirZ * 0.42D;
@@ -233,6 +241,7 @@ public class EntityFluorofin extends EntityEuropaFish {
 
 	@Override
 	protected void dropFewItems(boolean wasRecentlyHit, int lootingModifier) {
+		if(!wasRecentlyHit) return;
 		if(com.makentmgreatagain.init.ModItems.acid_fish_raw != null) {
 			int fishCount = 1 + this.rand.nextInt(2 + Math.max(0, lootingModifier));
 			this.dropItem(this.isBurning() && com.makentmgreatagain.init.ModItems.acid_fish_cooked != null

@@ -48,7 +48,42 @@ public class EuropaFishSpawner {
 	private static final int MAX_VENT_CHIMERA = 3;
 	private static final int MAX_CENTIPEDE = 3;
 	private static final int MAX_ACID_PETREL = 3;
-	private static final int MAX_POLLUTION_SHRIKES = 14;
+	private static final int MAX_POLLUTION_SHRIKES = 8;
+	private static final int MAX_BONE_SPIDER = 3;
+	private static final int MAX_FLUORITE_GOLEM = 3;
+
+	/** 暴风后蚀墙酸鸦远距袭扰持续时间：3 分钟 = 3,600 ticks */
+	private static final int POST_STORM_RAID_DURATION_TICKS = 3600;
+	/** 暴风后袭扰前奏铺垫：先响起远方鸣叫 6 秒（120 ticks）后再由天际线陆续现身 */
+	private static final int POST_STORM_RAID_LEADIN_TICKS = 120;
+	/** 线性持续刷新速率下限 / 上限（只/分钟）：从 1.5 只/min 线性递增至最多 3.5~5.0 只/min（单波 3 分钟总计约 7~10 只） */
+	private static final double POST_STORM_RAID_MIN_PER_MIN = 1.5D;
+	private static final double POST_STORM_RAID_MAX_PER_MIN = 5.0D;
+	private static final int MAX_POST_STORM_RAID_SHRIKES = 10;
+
+	private static final class PostStormShrikeRaidState {
+		int elapsedTicks;
+		int remainingTicks;
+		int leadInTicks;
+		final double approachAngle;
+		final double peakPerMin;
+		double spawnAccumulator;
+		int distantEchoCooldown;
+
+		PostStormShrikeRaidState(double approachAngle, double peakPerMin) {
+			this.elapsedTicks = 0;
+			this.remainingTicks = POST_STORM_RAID_DURATION_TICKS;
+			this.leadInTicks = POST_STORM_RAID_LEADIN_TICKS;
+			this.approachAngle = approachAngle;
+			this.peakPerMin = peakPerMin;
+			// 前奏结束后平滑冒出第一只远处侦察酸鸦，绝不瞬间砸群
+			this.spawnAccumulator = 0.85D;
+			this.distantEchoCooldown = 200;
+		}
+	}
+
+	private static final Map<UUID, PostStormShrikeRaidState> POST_STORM_SHRIKE_RAIDS =
+			new HashMap<UUID, PostStormShrikeRaidState>();
 
 	private static final class CentipedeFrenzyState {
 		int remainingTicks;
@@ -83,16 +118,169 @@ public class EuropaFishSpawner {
 		for(int i = 0; i < players.size(); i++) {
 			EntityPlayer player = players.get(i);
 			if(player == null || !player.isEntityAlive()) {
-				if(player != null) CENTIPEDE_FRENZIES.remove(player.getUniqueID());
+				if(player != null) {
+					CENTIPEDE_FRENZIES.remove(player.getUniqueID());
+					POST_STORM_SHRIKE_RAIDS.remove(player.getUniqueID());
+				}
 				continue;
 			}
 			trySpawnAroundPlayer(world, player, rand);
 			trySpawnAerialAroundPlayer(world, player, rand);
+			trySpawnLandHostilesAroundPlayer(world, player, rand);
 			if(checkPollutionRaid) {
 				tryPollutionShrikeRaid(world, player, rand);
 				tryStartCentipedeFrenzy(world, player, rand);
 			}
 			tickActiveCentipedeFrenzy(world, player, rand);
+			tickActivePostStormShrikeRaid(world, player, rand);
+		}
+	}
+
+	/**
+	 * 由 {@link com.makentmgreatagain.europa.EuropaStormManager} 在暴风结束后 30 分钟内每 5 分钟回调一次：
+	 * 每次判定有 <b>18% 概率</b> 触发一次持续 <b>3 分钟</b> 的蚀墙酸鸦远距袭扰（单次暴风最多触发 1 轮，
+	 * 且 128 格内同基地多名玩家共享同一波，避免多人叠加刷爆）。
+	 *
+	 * @return 本次是否已成功触发袭扰（返回 {@code true} 时风暴管理器自动结束本轮 30 分钟窗口，防止连环再刷）
+	 */
+	@SuppressWarnings("unchecked")
+	public static boolean onPostStormShrikeCheck(World world, float stormWindAngle) {
+		if(world == null || world.isRemote) return false;
+		if(!EuropaLostMode.isEuropaWorld(world)) return false;
+		if(world.difficultySetting == net.minecraft.world.EnumDifficulty.PEACEFUL) return false;
+
+		List<EntityPlayer> players = world.playerEntities;
+		if(players == null || players.isEmpty()) return false;
+		Random rand = world.rand;
+		boolean triggeredAny = false;
+
+		for(int i = 0; i < players.size(); i++) {
+			EntityPlayer player = players.get(i);
+			if(player == null || !player.isEntityAlive() || player.capabilities.isCreativeMode) continue;
+			UUID uid = player.getUniqueID();
+			if(POST_STORM_SHRIKE_RAIDS.containsKey(uid)) continue;
+			// 同基地（128 格内）已有队友正在经历袭扰，避免多人站一起叠加翻倍
+			if(hasActivePostStormRaidNear(world, player, 128.0D)) continue;
+
+			// 18% 单次判定概率（6 次合计约 70% 在暴风后遭遇 1 波，不再场场连环轰炸）
+			if(rand.nextFloat() >= 0.18F) continue;
+
+			// 沿刚结束的暴风尾流天际线锁定统一来袭方位，让玩家清晰感知鸦群是从极远方循风飘来
+			double approachAngle = stormWindAngle + Math.PI + (rand.nextDouble() - 0.5D) * 0.85D;
+			// 峰值在 3.5~5.0 只/分钟内波动（起步 1.5 只/分钟，3 分钟单波总计约 7~10 只）
+			double peakPerMin = 3.5D + rand.nextDouble() * (POST_STORM_RAID_MAX_PER_MIN - 3.5D);
+			POST_STORM_SHRIKE_RAIDS.put(uid, new PostStormShrikeRaidState(approachAngle, peakPerMin));
+			triggeredAny = true;
+
+			// 先从 28 格外的来袭方向传来低沉微弱的远方鸦群啼叫，绝不突兀刷脸
+			double sx = player.posX + Math.cos(approachAngle) * 28.0D;
+			double sy = player.posY + 14.0D;
+			double sz = player.posZ + Math.sin(approachAngle) * 28.0D;
+			world.playSoundEffect(sx, sy, sz, "mob.bat.hurt", 0.65F, 0.42F);
+			world.playSoundEffect(sx, sy + 4.0D, sz, "mob.ghast.moan", 0.35F, 0.58F);
+		}
+		return triggeredAny;
+	}
+
+	@SuppressWarnings("unchecked")
+	private static boolean hasActivePostStormRaidNear(World world, EntityPlayer self, double radius) {
+		if(POST_STORM_SHRIKE_RAIDS.isEmpty()) return false;
+		double rSq = radius * radius;
+		List<EntityPlayer> players = world.playerEntities;
+		if(players == null) return false;
+		for(int i = 0; i < players.size(); i++) {
+			EntityPlayer other = players.get(i);
+			if(other == null || other == self || !other.isEntityAlive()) continue;
+			if(POST_STORM_SHRIKE_RAIDS.containsKey(other.getUniqueID()) && self.getDistanceSqToEntity(other) <= rSq) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * 驱动进行中的暴风后蚀墙酸鸦远距袭扰：
+	 * <ul>
+	 *   <li>持续 3 分钟（3,600 ticks），刷新速率从 <b>4 只/分钟</b> 随时间线性递增至最多 <b>15 只/分钟</b>；</li>
+	 *   <li>单只平滑滴灌刷新于 <b>94~116 格（6~7+ 区块外）高空雾墙之外</b> 的同一天际方位，
+	 *       令玩家亲眼看见暗色鸦群从浓雾远方逐一盘旋滑翔压近。</li>
+	 * </ul>
+	 */
+	@SuppressWarnings("unchecked")
+	private static void tickActivePostStormShrikeRaid(World world, EntityPlayer player, Random rand) {
+		UUID uid = player.getUniqueID();
+		PostStormShrikeRaidState st = POST_STORM_SHRIKE_RAIDS.get(uid);
+		if(st == null) return;
+
+		if(player.capabilities.isCreativeMode
+				|| world.difficultySetting == net.minecraft.world.EnumDifficulty.PEACEFUL) {
+			POST_STORM_SHRIKE_RAIDS.remove(uid);
+			return;
+		}
+
+		// 前奏铺垫阶段：仅回荡一次远方微弱啼叫，尚未生成实体
+		if(st.leadInTicks > 0) {
+			st.leadInTicks -= CHECK_INTERVAL;
+			if(st.leadInTicks <= 40 && st.leadInTicks > 0) {
+				double sx = player.posX + Math.cos(st.approachAngle) * 32.0D;
+				double sy = player.posY + 16.0D;
+				double sz = player.posZ + Math.sin(st.approachAngle) * 32.0D;
+				world.playSoundEffect(sx, sy, sz, "mob.bat.idle", 0.55F, 0.45F);
+			}
+			return;
+		}
+
+		st.elapsedTicks += CHECK_INTERVAL;
+		st.remainingTicks -= CHECK_INTERVAL;
+		if(st.remainingTicks <= 0) {
+			POST_STORM_SHRIKE_RAIDS.remove(uid);
+			return;
+		}
+
+		// 袭扰前中期偶发远方风声鸦鸣，强化“大批鸦群正从远方源源不断逼近”的临场感
+		st.distantEchoCooldown -= CHECK_INTERVAL;
+		if(st.distantEchoCooldown <= 0) {
+			st.distantEchoCooldown = 260 + rand.nextInt(180);
+			double sx = player.posX + Math.cos(st.approachAngle) * 30.0D;
+			double sy = player.posY + 14.0D;
+			double sz = player.posZ + Math.sin(st.approachAngle) * 30.0D;
+			world.playSoundEffect(sx, sy, sz, "mob.bat.hurt", 0.45F, 0.48F + rand.nextFloat() * 0.08F);
+		}
+
+		// 线性刷新速率：progress 0.0 -> 1.0 对应 4 只/min -> peakPerMin (<= 15 只/min)
+		double progress = Math.min(1.0D, (double) st.elapsedTicks / (double) POST_STORM_RAID_DURATION_TICKS);
+		double ratePerMin = POST_STORM_RAID_MIN_PER_MIN + (st.peakPerMin - POST_STORM_RAID_MIN_PER_MIN) * progress;
+		st.spawnAccumulator += ratePerMin * ((double) CHECK_INTERVAL / 1200.0D);
+		if(st.spawnAccumulator < 1.0D) return;
+		st.spawnAccumulator = Math.min(st.spawnAccumulator - 1.0D, 0.95D);
+
+		// 性能保护：160 格内同时存活上限
+		AxisAlignedBB capBox = AxisAlignedBB.getBoundingBox(
+				player.posX - 160.0D, 1.0D, player.posZ - 160.0D,
+				player.posX + 160.0D, 190.0D, player.posZ + 160.0D);
+		List<EntityCorroShrike> existing = world.getEntitiesWithinAABB(EntityCorroShrike.class, capBox);
+		if(existing != null && existing.size() >= MAX_POST_STORM_RAID_SHRIKES) return;
+
+		// 优先在 94~116 格（6~7.2 区块外）高空雾墙后生成；低视距服务器自动回退至 76~94 格
+		for(int attempt = 0; attempt < 8; attempt++) {
+			double spread = (rand.nextDouble() - 0.5D) * 0.72D; // 保持同一来袭天际扇区（±20°）
+			double ang = st.approachAngle + spread;
+			double dist = (attempt < 5)
+					? (94.0D + rand.nextDouble() * 22.0D)
+					: (76.0D + rand.nextDouble() * 18.0D);
+			int sx = MathHelper.floor_double(player.posX + Math.cos(ang) * dist);
+			int sz = MathHelper.floor_double(player.posZ + Math.sin(ang) * dist);
+			int baseSky = Math.max(EuropaLostMode.SEA_LEVEL + 26, MathHelper.floor_double(player.posY) + 18);
+			int sy = Math.min(176, baseSky + rand.nextInt(14));
+			if(!world.blockExists(sx, sy, sz)) continue;
+			if(!world.isAirBlock(sx, sy, sz) || !world.isAirBlock(sx, sy + 1, sz)) continue;
+
+			EntityCorroShrike shrike = new EntityCorroShrike(world);
+			float yaw = (float) (Math.atan2(player.posZ - sz, player.posX - sx) * (180.0D / Math.PI)) - 90.0F;
+			shrike.setLocationAndAngles(sx + 0.5D, sy + 0.5D, sz + 0.5D, yaw, 0.0F);
+			shrike.setDistantRaidTarget(player);
+			world.spawnEntityInWorld(shrike);
+			return;
 		}
 	}
 
@@ -188,18 +376,25 @@ public class EuropaFishSpawner {
 		int pz = MathHelper.floor_double(player.posZ);
 		if(!EuropaPollutionHelper.isHighPollution(world, px, py, pz)) return;
 
-		// 33% 触发概率
-		if(rand.nextFloat() >= 0.33F) return;
+		// 若当前区域正在进行暴风后酸鸦袭扰，不再叠加污染刷鸦
+		if(POST_STORM_SHRIKE_RAIDS.containsKey(player.getUniqueID())
+				|| hasActivePostStormRaidNear(world, player, 128.0D)) {
+			return;
+		}
 
-		// 防止极端情况下酸鸦无限叠加卡服
+		// 18% 触发概率（温和收敛，避免多人同基地频繁堆怪）
+		if(rand.nextFloat() >= 0.18F) return;
+
+		// 防止极端情况下酸鸦无限叠加卡服（128 格内上限 8 只）
 		AxisAlignedBB raidBox = AxisAlignedBB.getBoundingBox(
 				player.posX - 128.0D, 1.0D, player.posZ - 128.0D,
 				player.posX + 128.0D, 180.0D, player.posZ + 128.0D);
 		List<EntityCorroShrike> existing = world.getEntitiesWithinAABB(EntityCorroShrike.class, raidBox);
-		if(existing != null && existing.size() >= MAX_POLLUTION_SHRIKES) return;
+		int curAlive = existing != null ? existing.size() : 0;
+		if(curAlive >= MAX_POLLUTION_SHRIKES) return;
 
-		// 在玩家 5 个区块外（80 ~ 92 格）寻找已加载的高空刷怪点，刷新 4 ~ 7 只蚀甲酸鸦
-		int count = 4 + rand.nextInt(4); // 4..7
+		// 在玩家 5 个区块外（80 ~ 92 格）寻找已加载的高空刷怪点，刷新 2 ~ 4 只蚀墙酸鸦（受存活上限约束）
+		int count = Math.min(2 + rand.nextInt(3), MAX_POLLUTION_SHRIKES - curAlive); // 2..4
 		for(int attempt = 0; attempt < 8; attempt++) {
 			double angle = rand.nextDouble() * Math.PI * 2.0D;
 			double dist = 80.0D + rand.nextDouble() * 12.0D; // 5+ chunks out
@@ -349,6 +544,134 @@ public class EuropaFishSpawner {
 				}
 			}
 		}
+	}
+
+	/**
+	 * 欧罗巴陆地常驻原生敌对生物维护：
+	 * <ul>
+	 *   <li><b>骨棘酸蛛</b>：环礁/岩拱/陆地与干燥洞窟，2.4×2.5 大型掠食者（避开洁净室基地内部）；</li>
+	 *   <li><b>石灰石笋（含氟晶石魔拟态）</b>：在已探索的大面积石灰石地表自然补长，保证老存档同样可再生矿笋与石魔。</li>
+	 * </ul>
+	 */
+	@SuppressWarnings("unchecked")
+	private static void trySpawnLandHostilesAroundPlayer(World world, EntityPlayer player, Random rand) {
+		if(world.difficultySetting == net.minecraft.world.EnumDifficulty.PEACEFUL) return;
+		if(rand.nextInt(3) != 0) return;
+
+		AxisAlignedBB landBox = AxisAlignedBB.getBoundingBox(
+				player.posX - SCAN_RADIUS, 1.0D, player.posZ - SCAN_RADIUS,
+				player.posX + SCAN_RADIUS, 160.0D, player.posZ + SCAN_RADIUS);
+		List<EntityBoneSpider> spiders = world.getEntitiesWithinAABB(EntityBoneSpider.class, landBox);
+		int cSpider = spiders != null ? spiders.size() : 0;
+
+		if(cSpider < MAX_BONE_SPIDER) {
+			for(int attempt = 0; attempt < 3; attempt++) {
+				double angle = rand.nextDouble() * Math.PI * 2.0D;
+				double dist = 26.0D + rand.nextDouble() * 32.0D;
+				int sx = MathHelper.floor_double(player.posX + Math.cos(angle) * dist);
+				int sz = MathHelper.floor_double(player.posZ + Math.sin(angle) * dist);
+				if(!world.blockExists(sx, 64, sz)) continue;
+
+				int sy = findDryLandSurfaceY(world, sx, sz);
+				if(sy < EuropaLostMode.SEA_LEVEL) continue;
+				if(com.makentmgreatagain.europa.EuropaCleanRoomManager.getAtmosphereHaze(world, sx, sy + 1, sz) < 0.35F) {
+					continue;
+				}
+				if(!hasClearHeadroom(world, sx, sy, sz, 1, 3)) continue;
+
+				EntityBoneSpider sp = new EntityBoneSpider(world);
+				sp.setLocationAndAngles(sx + 0.5D, sy + 0.05D, sz + 0.5D, rand.nextFloat() * 360.0F, 0.0F);
+				if(world.checkNoEntityCollision(sp.boundingBox)) {
+					world.spawnEntityInWorld(sp);
+					break;
+				}
+			}
+		}
+
+		// 在大面积裸露石灰石地表低频自然再生正立石灰石笋（真矿物 65% / 石魔拟态 35%）
+		if(ModBlocks.limestone_stalagmite != null && com.hbm.blocks.ModBlocks.stone_resource != null
+				&& rand.nextInt(8) == 0) {
+			tryRegrowLimestoneStalagmite(world, player, rand);
+		}
+	}
+
+	private static void tryRegrowLimestoneStalagmite(World world, EntityPlayer player, Random rand) {
+		int limeMeta = com.hbm.blocks.BlockEnums.EnumStoneType.LIMESTONE.ordinal();
+		double angle = rand.nextDouble() * Math.PI * 2.0D;
+		double dist = 28.0D + rand.nextDouble() * 30.0D;
+		int sx = MathHelper.floor_double(player.posX + Math.cos(angle) * dist);
+		int sz = MathHelper.floor_double(player.posZ + Math.sin(angle) * dist);
+		if(!world.blockExists(sx, 64, sz)) return;
+
+		int sy = findDryLandSurfaceY(world, sx, sz);
+		if(sy <= EuropaLostMode.SEA_LEVEL + 1) return;
+		int groundY = sy - 1;
+		if(world.getBlock(sx, groundY, sz) != com.hbm.blocks.ModBlocks.stone_resource
+				|| world.getBlockMetadata(sx, groundY, sz) != limeMeta) {
+			return;
+		}
+		if(com.makentmgreatagain.europa.EuropaCleanRoomManager.getAtmosphereHaze(world, sx, sy, sz) < 0.35F) {
+			return;
+		}
+		if(!world.isAirBlock(sx, sy, sz) || !world.isAirBlock(sx, sy + 1, sz)) return;
+
+		// 大面积石灰石校验（4 邻格至少 3 格是石灰石）
+		int limeNeighbors = 0;
+		int[][] dirs = new int[][] { {1, 0}, {-1, 0}, {0, 1}, {0, -1} };
+		for(int d = 0; d < 4; d++) {
+			int nx = sx + dirs[d][0];
+			int nz = sz + dirs[d][1];
+			for(int dy = -1; dy <= 1; dy++) {
+				if(world.getBlock(nx, groundY + dy, nz) == com.hbm.blocks.ModBlocks.stone_resource
+						&& world.getBlockMetadata(nx, groundY + dy, nz) == limeMeta) {
+					limeNeighbors++;
+					break;
+				}
+			}
+		}
+		if(limeNeighbors < 3) return;
+
+		// 周围 6 格内已有石笋则不重复挤生
+		for(int dx = -6; dx <= 6; dx += 2) {
+			for(int dz = -6; dz <= 6; dz += 2) {
+				if(world.getBlock(sx + dx, sy, sz + dz) == ModBlocks.limestone_stalagmite) {
+					return;
+				}
+			}
+		}
+
+		boolean mimic = rand.nextFloat() < 0.35F;
+		com.makentmgreatagain.europa.BlockLimestoneStalagmite.placeStalagmite(world, sx, sy, sz, mimic);
+	}
+
+	private static int findDryLandSurfaceY(World world, int x, int z) {
+		int top = Math.min(148, world.getHeightValue(x, z));
+		for(int y = top; y >= EuropaLostMode.SEA_LEVEL; y--) {
+			Block b = world.getBlock(x, y, z);
+			if(b == null || b.isAir(world, x, y, z)) continue;
+			if(b == ModBlocks.acid_nuclear_seawater || b == Blocks.lava || b == Blocks.flowing_lava || b.getMaterial().isLiquid()) {
+				return -1;
+			}
+			if(b.getMaterial().isSolid() && b.isOpaqueCube()) {
+				return y + 1;
+			}
+			return -1;
+		}
+		return -1;
+	}
+
+	private static boolean hasClearHeadroom(World world, int cx, int baseY, int cz, int hr, int height) {
+		for(int dx = -hr; dx <= hr; dx++) {
+			for(int dz = -hr; dz <= hr; dz++) {
+				for(int dy = 0; dy < height; dy++) {
+					Block b = world.getBlock(cx + dx, baseY + dy, cz + dz);
+					if(b != null && !b.isAir(world, cx + dx, baseY + dy, cz + dz)) {
+						return false;
+					}
+				}
+			}
+		}
+		return true;
 	}
 
 	/** 向下寻找酸腐核海水正下方的海床实心顶面 Y+1。 */

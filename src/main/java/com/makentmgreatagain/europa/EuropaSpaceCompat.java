@@ -399,8 +399,98 @@ public final class EuropaSpaceCompat {
 		mv.visitMaxs(0, 0);
 		mv.visitEnd();
 
+		// 覆写 getAtmosphere(Entity)：航天版 EntityEffectHandler.handleOxy / handleCorrosion 直接从此接口读取生物所处大气，
+		// 为全部欧罗巴原生生物返回 1.0 atm 可呼吸无腐蚀空气，彻底根除航天版 Eeloo 窒息(oxyprime)与酸腐(acid)掉血！
+		String entAtmoDesc = "(Lnet/minecraft/entity/Entity;)Lcom/hbm/dim/trait/CBT_Atmosphere;";
+		mv = cw.visitMethod(Opcodes.ACC_PUBLIC, "getAtmosphere", entAtmoDesc, null, null);
+		mv.visitCode();
+		mv.visitVarInsn(Opcodes.ALOAD, 1);
+		mv.visitMethodInsn(Opcodes.INVOKESTATIC, helper, "getEuropaNativeEntityAtmosphereOverride",
+				"(Lnet/minecraft/entity/Entity;)Ljava/lang/Object;", false);
+		mv.visitVarInsn(Opcodes.ASTORE, 2);
+		Label superEntAtmo = new Label();
+		mv.visitVarInsn(Opcodes.ALOAD, 2);
+		mv.visitJumpInsn(Opcodes.IFNULL, superEntAtmo);
+		mv.visitVarInsn(Opcodes.ALOAD, 2);
+		mv.visitTypeInsn(Opcodes.CHECKCAST, "com/hbm/dim/trait/CBT_Atmosphere");
+		mv.visitInsn(Opcodes.ARETURN);
+		mv.visitLabel(superEntAtmo);
+		mv.visitVarInsn(Opcodes.ALOAD, 0);
+		mv.visitVarInsn(Opcodes.ALOAD, 1);
+		mv.visitMethodInsn(Opcodes.INVOKESPECIAL, superName, "getAtmosphere", entAtmoDesc, false);
+		mv.visitInsn(Opcodes.ARETURN);
+		mv.visitMaxs(0, 0);
+		mv.visitEnd();
+
+		// 覆写 canBreathe(EntityLivingBase)：欧罗巴原生生物天然免疫航天版缺氧呼吸检测
+		String breatheDesc = "(Lnet/minecraft/entity/EntityLivingBase;)Z";
+		mv = cw.visitMethod(Opcodes.ACC_PUBLIC, "canBreathe", breatheDesc, null, null);
+		mv.visitCode();
+		mv.visitVarInsn(Opcodes.ALOAD, 1);
+		mv.visitMethodInsn(Opcodes.INVOKESTATIC, helper, "isNativeEuropaBreather", breatheDesc, false);
+		Label superBreathe = new Label();
+		mv.visitJumpInsn(Opcodes.IFEQ, superBreathe);
+		mv.visitInsn(Opcodes.ICONST_1);
+		mv.visitInsn(Opcodes.IRETURN);
+		mv.visitLabel(superBreathe);
+		mv.visitVarInsn(Opcodes.ALOAD, 0);
+		mv.visitVarInsn(Opcodes.ALOAD, 1);
+		mv.visitMethodInsn(Opcodes.INVOKESPECIAL, superName, "canBreathe", breatheDesc, false);
+		mv.visitInsn(Opcodes.IRETURN);
+		mv.visitMaxs(0, 0);
+		mv.visitEnd();
+
+		// 覆写 willCorrode(EntityLivingBase)：欧罗巴原生生物天然免疫航天版腐蚀性大气判定
+		mv = cw.visitMethod(Opcodes.ACC_PUBLIC, "willCorrode", breatheDesc, null, null);
+		mv.visitCode();
+		mv.visitVarInsn(Opcodes.ALOAD, 1);
+		mv.visitMethodInsn(Opcodes.INVOKESTATIC, helper, "isNativeEuropaBreather", breatheDesc, false);
+		Label superCorrode = new Label();
+		mv.visitJumpInsn(Opcodes.IFEQ, superCorrode);
+		mv.visitInsn(Opcodes.ICONST_0);
+		mv.visitInsn(Opcodes.IRETURN);
+		mv.visitLabel(superCorrode);
+		mv.visitVarInsn(Opcodes.ALOAD, 0);
+		mv.visitVarInsn(Opcodes.ALOAD, 1);
+		mv.visitMethodInsn(Opcodes.INVOKESPECIAL, superName, "willCorrode", breatheDesc, false);
+		mv.visitInsn(Opcodes.IRETURN);
+		mv.visitMaxs(0, 0);
+		mv.visitEnd();
+
 		cw.visitEnd();
 		return cw.toByteArray();
+	}
+
+	private static Object cachedSafeNativeAtmo = null;
+
+	/** 供航天版 ChunkAtmosphereHandler.getAtmosphere(Entity) 覆写调用：欧罗巴原生生物永远视为处于可呼吸无腐蚀大气中。 */
+	public static Object getEuropaNativeEntityAtmosphereOverride(net.minecraft.entity.Entity entity) {
+		if(!(entity instanceof EntityLivingBase)) return null;
+		if(!isNativeEuropaBreather((EntityLivingBase) entity)) return null;
+		if(cachedSafeNativeAtmo != null) return cachedSafeNativeAtmo;
+		if(ctorCbtAtmo == null) return null;
+		try {
+			FluidType safeAir = null;
+			try {
+				Object ea = Fluids.class.getField("EARTHAIR").get(null);
+				if(ea instanceof FluidType) safeAir = (FluidType) ea;
+			} catch(Throwable ignored) {}
+			if(safeAir == null) {
+				safeAir = Fluids.OXYGEN != null ? Fluids.OXYGEN : Fluids.AIR;
+			}
+			cachedSafeNativeAtmo = ctorCbtAtmo.newInstance(safeAir, Double.valueOf(1.0D));
+			return cachedSafeNativeAtmo;
+		} catch(Throwable ignored) {}
+		return null;
+	}
+
+	/** 欧罗巴原生生物（海洋鱼类、酸海鸥/酸鸦、渊底酸蜈、骨棘酸蛛、氟晶石魔）天然免疫航天版缺氧与腐蚀大气检测。 */
+	public static boolean isNativeEuropaBreather(EntityLivingBase entity) {
+		return entity instanceof com.makentmgreatagain.europa.entity.EntityEuropaFish
+				|| entity instanceof com.makentmgreatagain.europa.entity.EntityEuropaFlier
+				|| entity instanceof com.makentmgreatagain.europa.entity.EntitySeabedCentipede
+				|| entity instanceof com.makentmgreatagain.europa.entity.EntityBoneSpider
+				|| entity instanceof com.makentmgreatagain.europa.entity.EntityFluoriteGolem;
 	}
 
 	/** 欧罗巴/Eeloo 洁净室内气体覆写：纯 0.75 二氧化碳 + 0.25 液氧（不含富氧空气与 Eeloo大气）。 */

@@ -75,6 +75,9 @@ public class EntityCorroShrike extends EntityEuropaFlier {
 
 	/** 错峰缓存视线检测，大幅降低射线开销 */
 	private boolean cachedCanSee;
+	/** 是否处于暴风后超远天际线滑翔来袭阶段（逐渐降低高度现身，避免突兀直冲） */
+	private boolean distantApproach;
+	private boolean playedApproachCry;
 	private double patrolAngle;
 	private double patrolCenterX;
 	private double patrolCenterY;
@@ -154,6 +157,22 @@ public class EntityCorroShrike extends EntityEuropaFlier {
 		}
 	}
 
+	/** 暴风后远距天际线袭扰专用：赋予远距滑翔逼近姿态并保护其飞抵前不误刷消失。 */
+	public void setDistantRaidTarget(EntityPlayer player) {
+		setRaidTarget(player);
+		this.distantApproach = true;
+		this.playedApproachCry = false;
+	}
+
+	@Override
+	protected boolean canDespawn() {
+		// 正在从 6~7 区块外雾墙滑翔赶来的暴风后袭扰酸鸦，飞抵前（前 60 秒）不被 128 格规则误删
+		if(this.distantApproach && this.targetPlayer != null && this.ticksExisted < 1200) {
+			return false;
+		}
+		return super.canDespawn();
+	}
+
 	@Override
 	public boolean attackEntityFrom(DamageSource source, float amount) {
 		boolean hit = super.attackEntityFrom(source, amount);
@@ -181,14 +200,15 @@ public class EntityCorroShrike extends EntityEuropaFlier {
 			pruneStalePecks(this.worldObj, now);
 		}
 
-		// 1. 错峰索敌（支持 5 个区块外污染来袭集群远程锁敌：索敌半径 112 格）
+		// 1. 错峰索敌（支持 6~7+ 区块外暴风/污染来袭集群超远锁敌：保留半径 176 格）
 		if(this.targetPlayer == null || !this.targetPlayer.isEntityAlive()
 				|| this.targetPlayer.capabilities.isCreativeMode
-				|| this.getDistanceSqToEntity(this.targetPlayer) > 128.0D * 128.0D) {
+				|| this.getDistanceSqToEntity(this.targetPlayer) > 176.0D * 176.0D) {
 			if((phaseSlot % 10) == 0) {
-				this.targetPlayer = this.worldObj.getClosestVulnerablePlayerToEntity(this, 112.0D);
+				this.targetPlayer = this.worldObj.getClosestVulnerablePlayerToEntity(this, 128.0D);
 				if(this.targetPlayer == null) {
 					this.unreachableTicks = 0;
+					this.distantApproach = false;
 					releasePeckClaim();
 				}
 			}
@@ -244,11 +264,37 @@ public class EntityCorroShrike extends EntityEuropaFlier {
 
 		// 3. 远距集群飞向玩家所在区域
 		if(distSqToPlayer > 24.0D * 24.0D && !this.hasPeckTarget) {
+			if(this.distantApproach && distSqToPlayer > 32.0D * 32.0D) {
+				double dist = Math.sqrt(distSqToPlayer);
+				// 随距离从 110 格逼近至 32 格，飞行高度由高空雾层平滑压低，带轻微蛇形盘旋滑翔感
+				double heightAbove = 6.0D + Math.min(20.0D, (dist - 30.0D) * 0.24D);
+				double flyY = Math.max(this.targetPlayer.posY + heightAbove, EuropaLostMode.SEA_LEVEL + 10.0D);
+				double sway = Math.sin((this.ticksExisted + this.getEntityId() * 17) * 0.045D) * Math.min(8.0D, dist * 0.10D);
+				double toX = this.targetPlayer.posX - this.posX;
+				double toZ = this.targetPlayer.posZ - this.posZ;
+				double norm = Math.max(1.0D, Math.sqrt(toX * toX + toZ * toZ));
+				double aimX = this.targetPlayer.posX + (-toZ / norm) * sway;
+				double aimZ = this.targetPlayer.posZ + (toX / norm) * sway;
+
+				// 间歇展翅滑翔，像从极远方借气流滑来的黑鸦群
+				setFlightFlag(2, ((this.ticksExisted + this.getEntityId()) % 70) > 38);
+				steerFlyToward(aimX, flyY, aimZ, 0.34D, 0.11D);
+				applyFlockSeparation(phaseSlot);
+
+				// 飞入 56 格左右刚从浓雾中现身时发出一声清晰鸦鸣
+				if(!this.playedApproachCry && dist < 56.0D) {
+					this.playedApproachCry = true;
+					this.worldObj.playSoundAtEntity(this, "mob.bat.hurt", 0.72F, 0.56F + this.rand.nextFloat() * 0.14F);
+				}
+				return;
+			}
+			this.distantApproach = false;
 			double flyY = Math.max(this.targetPlayer.posY + 4.0D, EuropaLostMode.SEA_LEVEL + 6.0D);
 			steerFlyToward(this.targetPlayer.posX, flyY, this.targetPlayer.posZ, 0.42D, 0.16D);
 			applyFlockSeparation(phaseSlot);
 			return;
 		}
+		this.distantApproach = false;
 
 		// 4. 玩家被建筑挡住无法直接攻击：累计不可达计时
 		this.unreachableTicks++;

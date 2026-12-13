@@ -281,7 +281,7 @@ public class EntityThrownBottle extends EntityThrowable {
 					for(PotionEffect pe : active) {
 						int pid = pe.getPotionID();
 						if(pid >= 0 && pid < Potion.potionTypes.length && Potion.potionTypes[pid] != null
-								&& Potion.potionTypes[pid].isBadEffect()) {
+								&& com.hbm.potion.HbmPotion.getIsBadEffect(Potion.potionTypes[pid])) {
 							e.removePotionEffect(pid);
 						}
 					}
@@ -292,7 +292,7 @@ public class EntityThrownBottle extends EntityThrowable {
 					BrewEffect be = d.effects.get(i);
 					if(be.potionId < 0 || be.potionId >= Potion.potionTypes.length) continue;
 					Potion p = Potion.potionTypes[be.potionId];
-					if(p != null && p.isBadEffect()) {
+					if(p != null && com.hbm.potion.HbmPotion.getIsBadEffect(p)) {
 						if(p.isInstant()) {
 							p.affectEntity(thrower, e, be.amplifier, 1.0D);
 						} else {
@@ -313,7 +313,7 @@ public class EntityThrownBottle extends EntityThrowable {
 						BrewEffect be = d.effects.get(i);
 						if(be.potionId < 0 || be.potionId >= Potion.potionTypes.length) continue;
 						Potion p = Potion.potionTypes[be.potionId];
-						if(p != null && !p.isBadEffect()) {
+						if(p != null && !com.hbm.potion.HbmPotion.getIsBadEffect(p)) {
 							boolean treatInstant = p.isInstant() && !(be.potionId == Potion.field_76443_y.id && be.durationTicks > 20);
 							if(treatInstant) {
 								p.affectEntity(thrower, e, be.amplifier, 1.0D);

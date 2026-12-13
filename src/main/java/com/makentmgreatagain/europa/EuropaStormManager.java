@@ -64,6 +64,10 @@ public final class EuropaStormManager {
 	private static final int RAIN_EROSION_INTERVAL_TICKS = EROSION_INTERVAL_TICKS * 2;
 	/** 迎风防风墙最大有效遮挡距离（格） */
 	private static final int WINDBREAK_RANGE = 24;
+	/** 每次风暴结束后触发「暴风后蚀墙酸鸦远距袭扰」的有效窗口：30 分钟 = 36,000 ticks */
+	public static final int POST_STORM_SHRIKE_WINDOW_TICKS = 36_000;
+	/** 暴风后窗口内的袭扰判定间隔：每 5 分钟 = 6,000 ticks */
+	public static final int POST_STORM_SHRIKE_CHECK_INTERVAL = 6_000;
 
 	/** 按风暴周期缓存机器的实际碰撞体积与防风墙遮挡结果，避免每秒重复扫描大型多方块 3D 体积造成 TPS 损耗。 */
 	private static final class MachineCacheEntry {
@@ -106,6 +110,10 @@ public final class EuropaStormManager {
 		public float forecastErrorFactor = 1.0F;
 		/** 机器累计风蚀损失格数（按坐标键 "x,y,z" 持久化，跨风暴保留直至修复/拆走/彻底损毁）。 */
 		public final Map<String, Integer> machineDamage = new HashMap<String, Integer>();
+		/** 风暴结束后 30 分钟内蚀墙酸鸦远距袭扰窗口剩余时长（ticks）。 */
+		public int postStormShrikeWindowTicks = 0;
+		/** 风暴后每 5 分钟一次 45% 判定冷却（ticks）。 */
+		public int postStormShrikeCheckCooldown = 0;
 
 		public StormData(String name) {
 			super(name);
@@ -125,6 +133,8 @@ public final class EuropaStormManager {
 			if(this.forecastErrorFactor < 0.75F || this.forecastErrorFactor > 1.25F) {
 				this.forecastErrorFactor = 1.0F;
 			}
+			this.postStormShrikeWindowTicks = Math.max(0, nbt.getInteger("postStormWin"));
+			this.postStormShrikeCheckCooldown = Math.max(0, nbt.getInteger("postStormCd"));
 			this.machineDamage.clear();
 			NBTTagList list = nbt.getTagList("dmg", 10);
 			for(int i = 0; i < list.tagCount(); i++) {
@@ -144,6 +154,8 @@ public final class EuropaStormManager {
 			nbt.setLong("duration", this.stateDuration);
 			nbt.setFloat("windAngle", this.windAngle);
 			nbt.setFloat("errFactor", this.forecastErrorFactor);
+			nbt.setInteger("postStormWin", this.postStormShrikeWindowTicks);
+			nbt.setInteger("postStormCd", this.postStormShrikeCheckCooldown);
 			NBTTagList list = new NBTTagList();
 			for(Map.Entry<String, Integer> ent : this.machineDamage.entrySet()) {
 				if(ent.getValue() == null || ent.getValue().intValue() <= 0) continue;
@@ -348,6 +360,22 @@ public final class EuropaStormManager {
 			if((world.getTotalWorldTime() % EROSION_INTERVAL_TICKS) == 0L && intensity > 0.25F) {
 				tickExposedMachineErosion(world, data);
 			}
+		} else if(data.postStormShrikeWindowTicks > 0) {
+			// 暴风结束后 30 分钟内：每 5 分钟触发一次 45% 蚀墙酸鸦远距来袭判定
+			data.postStormShrikeWindowTicks--;
+			if(data.postStormShrikeCheckCooldown > 0) {
+				data.postStormShrikeCheckCooldown--;
+			}
+			if(data.postStormShrikeCheckCooldown <= 0) {
+				data.postStormShrikeCheckCooldown = POST_STORM_SHRIKE_CHECK_INTERVAL;
+				boolean triggered = com.makentmgreatagain.europa.entity.EuropaFishSpawner.onPostStormShrikeCheck(world, data.windAngle);
+				if(triggered) {
+					// 每次风暴后最多触发 1 波蚀墙酸鸦袭扰，避免 30 分钟内连环刷出多波
+					data.postStormShrikeWindowTicks = 0;
+					data.postStormShrikeCheckCooldown = 0;
+				}
+				data.markDirty();
+			}
 		}
 
 		// 绿色酸雨期间：每 2 秒 (40 ticks) 结算露天无顶棚遮挡机器的酸雨腐蚀（效率为风暴的一半）
@@ -374,6 +402,8 @@ public final class EuropaStormManager {
 			data.state = STATE_STORM;
 			data.stateElapsed = 0L;
 			data.stateDuration = computeStormDuration(world, false);
+			data.postStormShrikeWindowTicks = 0;
+			data.postStormShrikeCheckCooldown = 0;
 			MACHINE_CACHE.clear();
 			// 风暴爆发时有 50% 概率裹挟绿色酸雨形成「强风酸雨暴」（仅在原版主世界欧罗巴直接触发天气，不干扰航天版 Kerbin）
 			if(world.getWorldInfo() != null && !EuropaSpaceCompat.isEelooModeActive()
@@ -388,6 +418,9 @@ public final class EuropaStormManager {
 			data.stateElapsed = 0L;
 			data.stateDuration = computeCalmDuration(world, day);
 			data.forecastErrorFactor = rollForecastError(world);
+			// 暴风刚结束：开启 30 分钟后风蚀墙酸鸦远距袭扰窗口（首个判定延后 5 分钟，避免刚停风就突然刷怪）
+			data.postStormShrikeWindowTicks = POST_STORM_SHRIKE_WINDOW_TICKS;
+			data.postStormShrikeCheckCooldown = POST_STORM_SHRIKE_CHECK_INTERVAL;
 			MACHINE_CACHE.clear();
 		}
 		data.markDirty();
@@ -402,6 +435,7 @@ public final class EuropaStormManager {
 		if(rerollWind) {
 			data.windAngle = pickNextWindAngle(world, data.windAngle);
 		}
+		int prevState = data.state;
 		data.state = targetState;
 		data.stateElapsed = 0L;
 		data.forecastErrorFactor = rollForecastError(world);
@@ -410,8 +444,14 @@ public final class EuropaStormManager {
 			data.stateDuration = computeWarningDuration(day);
 		} else if(targetState == STATE_STORM) {
 			data.stateDuration = computeStormDuration(world, true);
+			data.postStormShrikeWindowTicks = 0;
+			data.postStormShrikeCheckCooldown = 0;
 		} else {
 			data.stateDuration = computeCalmDuration(world, day);
+			if(prevState == STATE_STORM) {
+				data.postStormShrikeWindowTicks = POST_STORM_SHRIKE_WINDOW_TICKS;
+				data.postStormShrikeCheckCooldown = POST_STORM_SHRIKE_CHECK_INTERVAL;
+			}
 		}
 		data.markDirty();
 		syncToWorldPlayers(world, data);
@@ -468,6 +508,8 @@ public final class EuropaStormManager {
 
 			boolean isHoverboat = (ent instanceof EntityAcidHoverboat);
 			if(!(ent instanceof EntityLivingBase) && !isHoverboat) continue;
+			if(ent instanceof com.makentmgreatagain.europa.entity.EntityFluoriteGolem
+					&& ((com.makentmgreatagain.europa.entity.EntityFluoriteGolem) ent).isDormant()) continue;
 
 			if(ent instanceof EntityPlayer) {
 				EntityPlayer p = (EntityPlayer) ent;
@@ -487,6 +529,10 @@ public final class EuropaStormManager {
 			}
 
 			double mult = isHoverboat ? 0.52D : (ent.isSneaking() ? 0.55D : 1.0D);
+			if(ent instanceof com.makentmgreatagain.europa.entity.EntityFluoriteGolem
+					|| ent instanceof com.makentmgreatagain.europa.entity.EntityBoneSpider) {
+				mult *= 0.25D;
+			}
 			if(ent instanceof EntityPlayer && ((EntityPlayer) ent).capabilities.isCreativeMode) {
 				mult *= 0.25D;
 			}

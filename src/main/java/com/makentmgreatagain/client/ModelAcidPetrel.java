@@ -56,6 +56,7 @@ public class ModelAcidPetrel extends ModelBase {
 	private float interpPhase;
 	private float interpPerch;
 	private float interpGlide;
+	private float interpIdleAge;
 
 	public ModelAcidPetrel() {
 		this.textureWidth = 64;
@@ -241,10 +242,17 @@ public class ModelAcidPetrel extends ModelBase {
 			this.interpPhase = bird.prevWingPhase + (bird.wingPhase - bird.prevWingPhase) * partialTicks;
 			this.interpPerch = bird.prevPerchBlend + (bird.perchBlend - bird.prevPerchBlend) * partialTicks;
 			this.interpGlide = bird.prevGlideBlend + (bird.glideBlend - bird.prevGlideBlend) * partialTicks;
+			if(entity instanceof EntityAcidPetrel) {
+				EntityAcidPetrel gull = (EntityAcidPetrel) entity;
+				this.interpIdleAge = gull.prevTameIdleAnimAge + (gull.tameIdleAnimAge - gull.prevTameIdleAnimAge) * partialTicks;
+			} else {
+				this.interpIdleAge = 0.0F;
+			}
 		} else {
 			this.interpPhase = 0.0F;
 			this.interpPerch = 0.0F;
 			this.interpGlide = 0.0F;
+			this.interpIdleAge = 0.0F;
 		}
 	}
 
@@ -316,10 +324,28 @@ public class ModelAcidPetrel extends ModelBase {
 		float g = this.interpGlide;
 		float phase = this.interpPhase;
 		boolean attacking = (entity instanceof EntityEuropaFlier) && ((EntityEuropaFlier) entity).isPeckingVisual();
-		boolean shoulder = (entity instanceof EntityAcidPetrel) && ((EntityAcidPetrel) entity).isShoulderPerched();
-		int shoulderSide = (entity instanceof EntityAcidPetrel) ? ((EntityAcidPetrel) entity).getShoulderSide() : 0;
-		boolean happy = (entity instanceof EntityAcidPetrel) && ((EntityAcidPetrel) entity).happyAnimTicks > 0;
-		boolean carrying = (entity instanceof EntityAcidPetrel) && ((EntityAcidPetrel) entity).getCarriedDisplayStack() != null;
+		EntityAcidPetrel petrel = (entity instanceof EntityAcidPetrel) ? (EntityAcidPetrel) entity : null;
+		boolean tamed = (petrel != null) && petrel.isTamed();
+		boolean shoulder = (petrel != null) && petrel.isShoulderPerched();
+		int shoulderSide = (petrel != null) ? petrel.getShoulderSide() : 0;
+		boolean happy = (petrel != null) && petrel.happyAnimTicks > 0;
+		boolean carrying = (petrel != null) && petrel.getCarriedDisplayStack() != null;
+
+		// 共享模型实例：先将所有可能被驯服细节动画改动的骨骼重置到默认姿态，防止影响野生海鸥
+		this.body.rotateAngleZ = 0.0F;
+		this.beak.rotateAngleX = 0.12F;
+		this.crestFront.rotateAngleX = -0.48F;
+		this.crestRear.rotateAngleX = -0.72F;
+		this.royalCrown.rotateAngleX = -0.32F;
+		this.hornLeft.rotateAngleX = -0.46F;
+		this.hornRight.rotateAngleX = -0.46F;
+		this.tail.rotateAngleY = 0.0F;
+		this.tailForkLeft.rotateAngleY = 0.28F;
+		this.tailForkRight.rotateAngleY = -0.28F;
+		this.wingInnerLeft.rotateAngleX = 0.0F;
+		this.wingInnerRight.rotateAngleX = 0.0F;
+		this.legLeft.rotateAngleZ = 0.0F;
+		this.legRight.rotateAngleZ = 0.0F;
 
 		float flapInnerZ = MathHelper.sin(phase) * 0.62F - 0.06F;
 		float flapOuterZ = MathHelper.sin(phase - 0.85F) * 0.56F + 0.08F;
@@ -444,6 +470,158 @@ public class ModelAcidPetrel extends ModelBase {
 		this.talonRight.rotateAngleX = talonCurl;
 		this.tail.rotateAngleX = -0.10F * p + (1.0F - p) * (0.04F + MathHelper.sin(phase * 0.5F) * 0.05F)
 				+ (happy ? MathHelper.sin(ageInTicks * 1.1F) * 0.14F : 0.0F);
+
+		// ==================== 仅限驯服海鸥的细节小动画层 ====================
+		if(tamed && !attacking) {
+			int eid = entity.getEntityId();
+			// 1. 常驻细腻呼吸起伏、羽冠微风颤动与尾羽轻平衡
+			if(p > 0.5F) {
+				float breath = MathHelper.sin(ageInTicks * 0.095F + eid * 1.7F);
+				this.body.rotationPointY += breath * 0.11F;
+				this.body.rotateAngleX += breath * 0.018F;
+				this.tail.rotateAngleX -= breath * 0.032F;
+				float crestSway = MathHelper.sin(ageInTicks * 0.14F + eid) * 0.045F;
+				this.crestFront.rotateAngleX += crestSway;
+				this.crestRear.rotateAngleX += crestSway * 1.15F;
+				this.royalCrown.rotateAngleX += crestSway * 1.25F;
+				this.hornLeft.rotateAngleX += crestSway * 0.85F;
+				this.hornRight.rotateAngleX += crestSway * 0.85F;
+			} else {
+				// 飞行时的尾翎气动张合与冠羽迎风轻振
+				float windFlutter = MathHelper.sin(ageInTicks * 0.65F + eid) * 0.07F;
+				this.crestFront.rotateAngleX += windFlutter;
+				this.crestRear.rotateAngleX += windFlutter * 1.2F;
+				this.royalCrown.rotateAngleX += windFlutter * 1.3F;
+				float tailSpread = 0.08F * g + MathHelper.sin(phase * 0.5F) * 0.04F;
+				this.tailForkLeft.rotateAngleY = 0.28F + tailSpread;
+				this.tailForkRight.rotateAngleY = -0.28F - tailSpread;
+			}
+
+			// 2. 轮播细节交互小动作（停栖 / 停肩时触发）
+			int idleType = petrel.tameIdleAnimType;
+			int idleDur = petrel.tameIdleAnimDuration;
+			if(idleType != EntityAcidPetrel.IDLE_ANIM_NONE && idleDur > 0 && p > 0.65F && !happy) {
+				float norm = MathHelper.clamp_float(this.interpIdleAge / (float) idleDur, 0.0F, 1.0F);
+				// 平滑淡入淡出包络（前 18% 缓入，后 18% 缓出）
+				float envIn = MathHelper.clamp_float(norm / 0.18F, 0.0F, 1.0F);
+				float envOut = MathHelper.clamp_float((1.0F - norm) / 0.18F, 0.0F, 1.0F);
+				float env = envIn * envIn * (3.0F - 2.0F * envIn) * envOut * envOut * (3.0F - 2.0F * envOut);
+
+				switch(idleType) {
+				case EntityAcidPetrel.IDLE_ANIM_PREEN_LEFT:
+				case EntityAcidPetrel.IDLE_ANIM_PREEN_RIGHT: {
+					float dir = (idleType == EntityAcidPetrel.IDLE_ANIM_PREEN_LEFT) ? 1.0F : -1.0F;
+					float nibble = MathHelper.sin(this.interpIdleAge * 0.72F);
+					float nibblePos = Math.max(0.0F, nibble);
+					// 转头探向翼根轻啄理羽
+					this.neckHead.rotateAngleY = this.neckHead.rotateAngleY * (1.0F - env) + (dir * 0.96F) * env;
+					this.neckHead.rotateAngleX = this.neckHead.rotateAngleX * (1.0F - env) + (0.56F + nibble * 0.14F) * env;
+					this.neckHead.rotateAngleZ = this.neckHead.rotateAngleZ * (1.0F - env) + (-dir * 0.30F) * env;
+					this.beak.rotateAngleX = 0.12F + nibblePos * 0.16F * env;
+					this.body.rotateAngleZ += dir * 0.07F * env;
+					// 被梳理一侧的翅膀微微蓬起外展配合
+					if(dir > 0.0F) {
+						this.wingInnerLeft.rotateAngleY += 0.24F * env;
+						this.wingInnerLeft.rotateAngleZ -= (0.20F + nibblePos * 0.08F) * env;
+					} else {
+						this.wingInnerRight.rotateAngleY -= 0.24F * env;
+						this.wingInnerRight.rotateAngleZ += (0.20F + nibblePos * 0.08F) * env;
+					}
+					break;
+				}
+				case EntityAcidPetrel.IDLE_ANIM_FLUFF_SHAKE: {
+					// 全身高频抖落灰尘 + 双翼蓬松微张 + 尾羽快摆
+					float decay = (1.0F - norm * 0.55F) * env;
+					float shake = MathHelper.sin(this.interpIdleAge * 2.35F) * decay;
+					this.body.rotateAngleZ += shake * 0.24F;
+					this.body.rotationPointY -= Math.abs(shake) * 0.26F;
+					this.neckHead.rotateAngleZ += shake * 0.42F;
+					this.neckHead.rotateAngleY += shake * 0.28F;
+					float puff = 0.28F * env + Math.abs(shake) * 0.16F;
+					this.wingInnerLeft.rotateAngleY += puff;
+					this.wingInnerLeft.rotateAngleZ -= puff * 0.85F;
+					this.wingInnerRight.rotateAngleY -= puff;
+					this.wingInnerRight.rotateAngleZ += puff * 0.85F;
+					this.tail.rotateAngleY += shake * 0.34F;
+					this.tail.rotateAngleX += 0.10F * env;
+					break;
+				}
+				case EntityAcidPetrel.IDLE_ANIM_WING_STRETCH: {
+					// 优雅单侧舒展翅膀伸懒腰 + 同侧腿轻微后伸
+					float s = (petrel.tameStretchSide >= 0) ? 1.0F : -1.0F;
+					float hold = MathHelper.sin(norm * (float) Math.PI);
+					float stretch = hold * hold * (3.0F - 2.0F * hold);
+					this.body.rotateAngleZ += -s * 0.11F * stretch;
+					this.body.rotateAngleX += 0.07F * stretch;
+					this.neckHead.rotateAngleX -= 0.10F * stretch;
+					this.tail.rotateAngleY += s * 0.16F * stretch;
+					if(s > 0.0F) {
+						this.wingInnerLeft.rotateAngleY += 0.88F * stretch;
+						this.wingInnerLeft.rotateAngleZ -= 0.36F * stretch;
+						this.wingInnerLeft.rotateAngleX += 0.18F * stretch;
+						this.wingOuterLeft.rotateAngleY += 0.18F * stretch;
+						this.wingOuterLeft.rotateAngleZ += 0.12F * stretch;
+						if(!shoulder) {
+							this.legLeft.rotateAngleX += 0.42F * stretch;
+						}
+					} else {
+						this.wingInnerRight.rotateAngleY -= 0.88F * stretch;
+						this.wingInnerRight.rotateAngleZ += 0.36F * stretch;
+						this.wingInnerRight.rotateAngleX += 0.18F * stretch;
+						this.wingOuterRight.rotateAngleY -= 0.18F * stretch;
+						this.wingOuterRight.rotateAngleZ -= 0.12F * stretch;
+						if(!shoulder) {
+							this.legRight.rotateAngleX += 0.42F * stretch;
+						}
+					}
+					break;
+				}
+				case EntityAcidPetrel.IDLE_ANIM_CURIOUS_TILT: {
+					// 好奇大歪头凝视 + 原地交替轻踏小碎步
+					float s = (petrel.tameStretchSide >= 0) ? 1.0F : -1.0F;
+					float trans = MathHelper.clamp_float((norm - 0.48F) / 0.14F, 0.0F, 1.0F);
+					float smoothTilt = (1.0F - trans) + (-0.78F) * trans;
+					this.neckHead.rotateAngleZ = this.neckHead.rotateAngleZ * (1.0F - env) + (s * 0.48F * smoothTilt) * env;
+					this.neckHead.rotateAngleX += (-0.12F) * env;
+					this.body.rotateAngleX += 0.08F * env;
+					if(!shoulder) {
+						float step = MathHelper.sin(this.interpIdleAge * 0.65F) * env;
+						this.legLeft.rotateAngleX -= Math.max(0.0F, step) * 0.28F;
+						this.legRight.rotateAngleX -= Math.max(0.0F, -step) * 0.28F;
+						this.body.rotationPointY -= Math.abs(step) * 0.18F;
+					}
+					break;
+				}
+				case EntityAcidPetrel.IDLE_ANIM_CHIRP_NOD: {
+					// 欢快两连点头鸣叫 + 尾羽连翘
+					float chirps = MathHelper.sin(norm * (float) Math.PI * 2.0F);
+					float up = Math.max(0.0F, chirps);
+					this.neckHead.rotateAngleX -= up * 0.28F;
+					this.beak.rotateAngleX = 0.12F + up * 0.22F;
+					this.body.rotationPointY -= up * 0.28F;
+					this.tail.rotateAngleX -= up * 0.22F;
+					this.tail.rotateAngleY += chirps * 0.14F;
+					this.crestFront.rotateAngleX -= up * 0.16F;
+					this.crestRear.rotateAngleX -= up * 0.18F;
+					this.royalCrown.rotateAngleX -= up * 0.20F;
+					break;
+				}
+				case EntityAcidPetrel.IDLE_ANIM_DOZE: {
+					// 角落惬意缩脖打盹：身体轻沉 + 慢呼吸 + 垂头微晃
+					float slowBreath = MathHelper.sin(this.interpIdleAge * 0.075F);
+					this.body.rotationPointY += 0.42F * env + slowBreath * 0.14F * env;
+					this.body.rotateAngleX += (-0.06F + slowBreath * 0.025F) * env;
+					this.neckHead.rotateAngleX = this.neckHead.rotateAngleX * (1.0F - env) + (0.44F + slowBreath * 0.05F) * env;
+					this.neckHead.rotateAngleY = this.neckHead.rotateAngleY * (1.0F - env * 0.85F);
+					this.neckHead.rotateAngleZ = this.neckHead.rotateAngleZ * (1.0F - env) + (0.14F * MathHelper.sin(this.interpIdleAge * 0.04F)) * env;
+					this.tail.rotateAngleX += 0.08F * env;
+					break;
+				}
+				default:
+					break;
+				}
+			}
+		}
 	}
 
 	private static float gullHashSigned(int entityId, int step, int channel) {

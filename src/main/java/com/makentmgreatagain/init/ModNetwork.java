@@ -102,6 +102,12 @@ public class ModNetwork {
 				com.makentmgreatagain.packet.EuropaStormSyncPacket.class,
 				14,
 				Side.CLIENT);
+		// 海鸥口哨：潜行+滚轮切换指令模式（C→S）
+		NETWORK.registerMessage(
+				com.makentmgreatagain.packet.GullWhistleModePacket.Handler.class,
+				com.makentmgreatagain.packet.GullWhistleModePacket.class,
+				15,
+				Side.SERVER);
 		// 成就走 Minecraft 原生的 S37PacketStatistics，不再需要自定义包
 	}
 }

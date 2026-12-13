@@ -821,7 +821,7 @@ public final class BrewEngine {
 				List<BrewEffect> keptBad = new ArrayList<BrewEffect>();
 				for(BrewEffect e : effectMap.values()) {
 					Potion p = (e.potionId >= 0 && e.potionId < Potion.potionTypes.length) ? Potion.potionTypes[e.potionId] : null;
-					if(p != null && p.isBadEffect()) {
+					if(p != null && com.hbm.potion.HbmPotion.getIsBadEffect(p)) {
 						keptBad.add(e);
 					} else if(p != null && weakResidue == null) {
 						weakResidue = new BrewEffect(e.potionId, Math.max(120, e.durationTicks / 4), 0);
@@ -1142,7 +1142,7 @@ public final class BrewEngine {
 		for(int idx = 0; idx < candidateList.size(); idx++) {
 			BrewEffect e = candidateList.get(idx);
 			Potion p = (e.potionId >= 0 && e.potionId < Potion.potionTypes.length) ? Potion.potionTypes[e.potionId] : null;
-			boolean bad = p != null && p.isBadEffect();
+			boolean bad = p != null && com.hbm.potion.HbmPotion.getIsBadEffect(p);
 			if(!bad) {
 				if(posCount >= maxPositiveEffects) continue;
 				posCount++;
@@ -1233,7 +1233,7 @@ public final class BrewEngine {
 		Set<String> historySet = new LinkedHashSet<String>();
 		FluidType usedFluid = baseFluid != null ? baseFluid : Fluids.WATER;
 		if(usedFluid != null && usedFluid != Fluids.NONE) {
-			String fName = cleanDisplayName(usedFluid.getLocalizedName());
+			String fName = cleanDisplayName(BrewRegistry.getSafeFluidName(usedFluid));
 			if(fName != null && fName.length() > 0) historySet.add(fName);
 		}
 		for(int i = 0; i < ingStacks.size(); i++) {

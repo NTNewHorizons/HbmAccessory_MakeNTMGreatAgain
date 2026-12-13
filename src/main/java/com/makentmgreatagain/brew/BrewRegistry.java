@@ -1079,9 +1079,45 @@ public final class BrewRegistry {
 		return clazz != null && type.hasTrait(clazz);
 	}
 
+	/**
+	 * 双端安全的流体名称读取：
+	 * <ul>
+	 *   <li>HBM 的 {@code FluidType.getLocalizedName()} 带 {@code @SideOnly(Side.CLIENT)}，而
+	 *       {@code I18nUtil.resolveKey()} 在专用服务端会返回调试串 {@code "I18N CALL SERVERSIDE - GREAT JOB"}；</li>
+	 *   <li>客户端直接返回当前语言本地化名；服务端写入标准翻译键 {@code hbmfluid.xxx}，由各客户端展示时通过
+	 *       {@link BrewLocalization#resolveFluidTokens(String)} 按各自语言实时翻译。</li>
+	 * </ul>
+	 */
+	public static String getSafeFluidName(FluidType type) {
+		if(type == null || type == Fluids.NONE) return "";
+		String key = type.getUnlocalizedName();
+		if(cpw.mods.fml.common.FMLCommonHandler.instance().getEffectiveSide().isClient()) {
+			if(key != null && key.length() > 0) {
+				String translated = net.minecraft.util.StatCollector.translateToLocal(key);
+				if(translated != null && translated.length() > 0 && !translated.equals(key)) {
+					return translated;
+				}
+				try {
+					String loc = com.hbm.util.i18n.I18nUtil.resolveKey(key);
+					if(loc != null && loc.length() > 0 && !loc.equals(key)
+							&& !loc.contains("I18N CALL SERVERSIDE")) {
+						return loc;
+					}
+				} catch(Throwable ignored) {}
+			}
+			String raw = type.getName();
+			return raw != null ? raw : "";
+		}
+		if(key != null && key.length() > 0) {
+			return key;
+		}
+		String raw = type.getName();
+		return raw != null ? raw : "";
+	}
+
 	private static String shortFluidPrefix(FluidType type, String fallback) {
 		try {
-			return smartShortName(type.getLocalizedName(), fallback);
+			return smartShortName(getSafeFluidName(type), fallback);
 		} catch(Throwable ignored) {}
 		return fallback;
 	}
@@ -2031,10 +2067,14 @@ public final class BrewRegistry {
 		// 2. 玄武黑曜石地窖瓮（不消耗）
 		if(block == Blocks.obsidian) return VESSEL_OBSIDIAN;
 
-		// 3. 石桶 / 陶瓮地窖陈酿（石头/圆石/石砖/砖块/陶瓦/砂岩/黏土）
+		// 3. 石桶 / 陶瓮地窖陈酿（石头/圆石/石砖/砖块/陶瓦/砂岩/黏土/Eeloo石材）
 		if(block == Blocks.stone || block == Blocks.cobblestone || block == Blocks.stonebrick
 				|| block == Blocks.brick_block || block == Blocks.hardened_clay || block == Blocks.stained_hardened_clay
 				|| block == Blocks.sandstone || block == Blocks.mossy_cobblestone
+				|| block == com.makentmgreatagain.init.ModBlocks.eeloo_rock
+				|| block == com.makentmgreatagain.init.ModBlocks.eeloo_cobblestone
+				|| block == com.makentmgreatagain.init.ModBlocks.eeloo_stone_bricks
+				|| block == com.makentmgreatagain.init.ModBlocks.eeloo_chiseled_stone_bricks
 				|| item == Items.brick || item == Items.clay_ball) {
 			return VESSEL_STONE;
 		}

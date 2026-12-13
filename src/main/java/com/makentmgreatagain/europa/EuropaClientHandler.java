@@ -11,6 +11,8 @@ import com.hbm.handler.ArmorModHandler;
 import com.hbm.handler.HazmatRegistry;
 import com.makentmgreatagain.init.ModBlocks;
 import com.makentmgreatagain.init.ModItems;
+import com.makentmgreatagain.init.ModNetwork;
+import com.makentmgreatagain.packet.GullWhistleModePacket;
 
 import cpw.mods.fml.common.eventhandler.EventPriority;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
@@ -43,6 +45,7 @@ import net.minecraft.util.MathHelper;
 import net.minecraft.world.WorldType;
 import net.minecraftforge.client.event.EntityViewRenderEvent.FogColors;
 import net.minecraftforge.client.event.EntityViewRenderEvent.FogDensity;
+import net.minecraftforge.client.event.MouseEvent;
 import net.minecraftforge.client.event.EntityViewRenderEvent.RenderFogEvent;
 import net.minecraftforge.client.event.GuiScreenEvent;
 import net.minecraftforge.client.event.RenderBlockOverlayEvent;
@@ -61,9 +64,15 @@ import net.minecraftforge.client.event.RenderWorldLastEvent;
 public final class EuropaClientHandler {
 
 	/** 服务端同步下来的目标雾霾浓度 (0.0 = 洁净室内, 1.0 = 室外全浓雾霾)。 */
-	private static volatile float serverTargetHaze = 0.0F;
+	private static volatile float serverTargetHaze = 1.0F;
+	/** 与 serverTargetHaze 对应的维度 ID，防止专用服切维瞬间提前抵达的雾霾同步包被上一维度 Tick 清零。 */
+	private static volatile int serverTargetHazeDim = Integer.MIN_VALUE;
 	/** 客户端平滑插值后的实时雾霾浓度，保证室内外切换/洗涤机净化过渡丝滑无跳变。 */
 	private static float smoothedHaze = 0.0F;
+	/** 客户端帧计数与 RenderFogEvent 心跳，用于检测 OptiFine/第三方模组跳过 RenderFogEvent 时自动由 FogDensity 接管。 */
+	private static int clientTickCounter = 0;
+	private static int lastRenderFogTick = -1000;
+	private static int ticksInEuropa = 0;
 
 	/** 服务端同步下来的欧罗巴强风酸雾暴状态（由 EuropaStormSyncPacket 驱动）。 */
 	private static volatile int stormState = EuropaStormManager.STATE_CALM;
@@ -94,6 +103,16 @@ public final class EuropaClientHandler {
 
 	public static void setServerTargetHaze(float haze) {
 		serverTargetHaze = MathHelper.clamp_float(haze, 0.0F, 1.0F);
+	}
+
+	public static void setServerAtmosphereState(float haze, boolean inEuropa, int dimId) {
+		if(inEuropa) {
+			serverTargetHaze = MathHelper.clamp_float(haze, 0.0F, 1.0F);
+			serverTargetHazeDim = dimId;
+		} else if(serverTargetHazeDim == dimId || serverTargetHazeDim == Integer.MIN_VALUE) {
+			serverTargetHaze = 0.0F;
+			serverTargetHazeDim = Integer.MIN_VALUE;
+		}
 	}
 
 	public static void setStormState(int state, float windAngle, float intensity, float pressureKpa, int remainingTicks) {
@@ -142,10 +161,13 @@ public final class EuropaClientHandler {
 	@SubscribeEvent
 	public void onClientTick(TickEvent.ClientTickEvent event) {
 		if(event.phase != TickEvent.Phase.END) return;
+		clientTickCounter++;
 		Minecraft mc = Minecraft.getMinecraft();
 		if(mc == null || mc.theWorld == null || mc.thePlayer == null) {
-			serverTargetHaze = 0.0F;
+			serverTargetHaze = 1.0F;
+			serverTargetHazeDim = Integer.MIN_VALUE;
 			smoothedHaze = 0.0F;
+			ticksInEuropa = 0;
 			stormState = EuropaStormManager.STATE_CALM;
 			stormIntensity = 0.0F;
 			stormPressureKpa = 101.3F;
@@ -154,6 +176,7 @@ public final class EuropaClientHandler {
 			smoothedWindFactor = 0.0F;
 			smoothedRain = 0.0F;
 			VolcanoEruptionFX.clearAll();
+			EuropaLostMode.clearClientSyncedState();
 			return;
 		}
 		if(!mc.isGamePaused()) {
@@ -173,8 +196,12 @@ public final class EuropaClientHandler {
 					&& mc.theWorld.provider.getWeatherRenderer() == EuropaAcidRainRenderer.SUPPRESS_VANILLA) {
 				mc.theWorld.provider.setWeatherRenderer(null);
 			}
-			serverTargetHaze = 0.0F;
+			int curDim = mc.theWorld.provider != null ? mc.theWorld.provider.dimensionId : Integer.MIN_VALUE;
+			if(serverTargetHazeDim == curDim || serverTargetHazeDim == Integer.MIN_VALUE) {
+				serverTargetHaze = 1.0F;
+			}
 			smoothedHaze = 0.0F;
+			ticksInEuropa = 0;
 			stormState = EuropaStormManager.STATE_CALM;
 			stormIntensity = 0.0F;
 			stormPressureKpa = 101.3F;
@@ -184,6 +211,11 @@ public final class EuropaClientHandler {
 			smoothedRain = 0.0F;
 			return;
 		}
+		// 客户端同步瞬清夜视效果，防止喝药水/装备触发瞬间出现 1 帧闪烁
+		if(mc.thePlayer.isPotionActive(Potion.nightVision)) {
+			mc.thePlayer.removePotionEffectClient(Potion.nightVision.id);
+		}
+		ticksInEuropa++;
 		if(mc.theWorld.provider != null
 				&& mc.theWorld.provider.getWeatherRenderer() != EuropaAcidRainRenderer.SUPPRESS_VANILLA) {
 			mc.theWorld.provider.setWeatherRenderer(EuropaAcidRainRenderer.SUPPRESS_VANILLA);
@@ -388,7 +420,7 @@ public final class EuropaClientHandler {
 
 	private static boolean hasEnhancedUnderseaVision(EntityLivingBase entity) {
 		if(entity == null) return false;
-		if(entity.isPotionActive(Potion.nightVision)) return true;
+		if(entity.isPotionActive(Potion.nightVision) && !EuropaLostMode.isEuropaWorld(entity.worldObj)) return true;
 		if(EnchantmentHelper.getRespiration(entity) > 0) return true;
 		if(entity instanceof EntityPlayer) {
 			EntityPlayer player = (EntityPlayer) entity;
@@ -422,12 +454,20 @@ public final class EuropaClientHandler {
 		}
 
 		// 航天版 NTM: Space 的 ModEventHandlerRenderer.thickenFog 会在有大气的行星上取消 FogDensity 事件，
-		// 导致后续 RenderFogEvent 被 Forge 跳过；这里以 LOWEST + receiveCanceled 接管，确保航天版室内外雾霾同样生效
-		if(event.isCanceled() && event.entity.worldObj != null && EuropaLostMode.isEuropaWorld(event.entity.worldObj)) {
-			Minecraft mc = Minecraft.getMinecraft();
-			float far = (mc != null && mc.gameSettings != null) ? Math.max(32.0F, mc.gameSettings.renderDistanceChunks * 16.0F) : 128.0F;
-			applyEuropaAtmosphericFog(far, false, event.entity);
-			event.density = 0.0F;
+		// 导致后续 RenderFogEvent 被 Forge 跳过；此外若 OptiFine(关闭雾效) 等模组跳过 RenderFogEvent，
+		// 这里同样以 LOWEST + receiveCanceled 兜底接管，确保原版/航天版与专用服的欧罗巴雾霾始终生效
+		if(event.entity.worldObj != null && EuropaLostMode.isEuropaWorld(event.entity.worldObj)) {
+			boolean renderFogSkipped = (ticksInEuropa > 10 && (clientTickCounter - lastRenderFogTick) > 6);
+			boolean probeRenderFog = renderFogSkipped && ((clientTickCounter % 60) == 0);
+			if(event.isCanceled() || (renderFogSkipped && !probeRenderFog)) {
+				Minecraft mc = Minecraft.getMinecraft();
+				float far = (mc != null && mc.gameSettings != null) ? Math.max(32.0F, mc.gameSettings.renderDistanceChunks * 16.0F) : 128.0F;
+				applyEuropaAtmosphericFog(far, false, event.entity);
+				event.density = 0.0F;
+				if(!event.isCanceled()) {
+					event.setCanceled(true);
+				}
+			}
 		}
 	}
 
@@ -437,6 +477,7 @@ public final class EuropaClientHandler {
 		if(isAcidSeaBlock(event.block) || event.entity.isPotionActive(Potion.blindness)) return;
 		if(!EuropaLostMode.isEuropaWorld(event.entity.worldObj)) return;
 
+		lastRenderFogTick = clientTickCounter;
 		float far = Math.max(32.0F, event.farPlaneDistance);
 		applyEuropaAtmosphericFog(far, event.fogMode == -1, event.entity);
 	}
@@ -453,6 +494,8 @@ public final class EuropaClientHandler {
 		boolean volcanoActive = VolcanoEruptionFX.hasActiveEruptionNear(view);
 		if(isSkyPass) {
 			// 天空保持欧罗巴异星淡绿阴霾天色，不露出刺眼的原版蓝天
+			// 注意：严禁在此处调用 glEnable(GL_FOG)！原版 EntityRenderer 会在 Y>=128 渲染云层后、关闭雾效后再调 setupFog(1)，
+			// 若回调里强行 glEnable(GL_FOG) 会导致雾效泄漏进 z=-2000 的 2D HUD、小地图与死亡界面按钮！
 			float skyEnd = volcanoActive ? Math.max(80.0F, far * 0.70F) : Math.min(far * 0.50F, 56.0F);
 			GL11.glFogi(GL11.GL_FOG_MODE, GL11.GL_LINEAR);
 			GL11.glFogf(GL11.GL_FOG_START, 0.0F);
@@ -465,9 +508,10 @@ public final class EuropaClientHandler {
 		float rain = smoothedRain;
 		float rainCompress = rain * (0.10F + sv * 0.16F);
 
-		// 洁净室内：近处 18 格通透，窗外 18~72 格明显起雾；室外平静期 3~50 格浓重异星雾霾，风暴期收拢至 ~22~26 格
-		float indoorStart = Math.min(far * 0.35F, 18.0F - sv * 4.0F);
-		float indoorEnd = Math.min(far, 72.0F - sv * 30.0F - rain * 8.0F);
+		// 洁净室内：40 格内 100% 通透无雾（覆盖大型 48×48×48 厂房内部），窗外 40~110 格（风暴/酸雨期 40~70 格）自然淡入室外雾霾；
+		// 室外平静期 3~50 格浓重异星雾霾，风暴期收拢至 ~22~26 格
+		float indoorStart = Math.min(far * 0.55F, 40.0F);
+		float indoorEnd = Math.min(far, Math.max(indoorStart + 28.0F, 110.0F - sv * 32.0F - rain * 8.0F));
 		float outdoorStart = Math.max(1.5F, 3.0F - sv * 1.5F - rain * 0.5F);
 		float outdoorEnd = Math.min(far, Math.max(22.0F, (50.0F - sv * 24.0F) * (1.0F - rainCompress)));
 
@@ -527,13 +571,34 @@ public final class EuropaClientHandler {
 		}
 	}
 
-	/** 在全部透明海面 (Pass 1) 渲染完毕之后绘制欧罗巴绿色酸雨，彻底杜绝半透明酸海盖掉雨幕形成横向断层。 */
+	/** 在全部透明海面 (Pass 1) 渲染完毕之后绘制欧罗巴绿色酸雨，并在世界通道末尾确保关闭 GL_FOG 防止高空泄漏至 HUD。 */
 	@SubscribeEvent(priority = EventPriority.LOW)
 	public void onRenderWorldLast(RenderWorldLastEvent event) {
 		Minecraft mc = Minecraft.getMinecraft();
 		if(mc == null || mc.theWorld == null || mc.renderViewEntity == null) return;
 		if(!EuropaLostMode.isEuropaWorld(mc.theWorld)) return;
 		EuropaAcidRainRenderer.INSTANCE.render(event.partialTicks, mc.theWorld, mc);
+		GL11.glDisable(GL11.GL_FOG);
+		GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+	}
+
+	/** 兜底确保进入 2D HUD（物品栏、小地图、血条等）前彻底关闭 GL_FOG 并复位颜色，杜绝高空 Y>=128 雾效污染 UI。 */
+	@SubscribeEvent(priority = EventPriority.HIGHEST)
+	public void onOverlaySanitizeGlState(RenderGameOverlayEvent.Pre event) {
+		if(event.type != RenderGameOverlayEvent.ElementType.ALL) return;
+		Minecraft mc = Minecraft.getMinecraft();
+		if(mc == null || mc.theWorld == null || !EuropaLostMode.isEuropaWorld(mc.theWorld)) return;
+		GL11.glDisable(GL11.GL_FOG);
+		GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+	}
+
+	/** 兜底确保打开任意 GUI（含死亡界面按钮、暂停菜单等）前关闭 GL_FOG 并复位颜色。 */
+	@SubscribeEvent(priority = EventPriority.HIGHEST)
+	public void onGuiScreenSanitizeGlState(GuiScreenEvent.DrawScreenEvent.Pre event) {
+		Minecraft mc = Minecraft.getMinecraft();
+		if(mc == null || mc.theWorld == null || !EuropaLostMode.isEuropaWorld(mc.theWorld)) return;
+		GL11.glDisable(GL11.GL_FOG);
+		GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
 	}
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
@@ -584,6 +649,23 @@ public final class EuropaClientHandler {
 		Gui.drawRect(0, 0, w, h, color);
 		GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
 		GL11.glPopAttrib();
+	}
+
+	/** 玩家手持海鸥口哨时，潜行 + 鼠标滚轮直接切换模式并拦截快捷栏滚动。 */
+	@SubscribeEvent(priority = EventPriority.HIGH)
+	public void onWhistleMouseScroll(MouseEvent event) {
+		if(event == null || event.dwheel == 0) return;
+		Minecraft mc = Minecraft.getMinecraft();
+		if(mc == null || mc.thePlayer == null || mc.theWorld == null || mc.currentScreen != null) return;
+		if(!mc.thePlayer.isSneaking()) return;
+		ItemStack held = mc.thePlayer.getHeldItem();
+		if(held == null || !(held.getItem() instanceof ItemGullWhistle)) return;
+
+		event.setCanceled(true);
+		int delta = event.dwheel > 0 ? -1 : 1;
+		if(ModNetwork.NETWORK != null) {
+			ModNetwork.NETWORK.sendToServer(new GullWhistleModePacket(delta));
+		}
 	}
 
 	/** 欧罗巴失联世界或佩戴 PLSS 时隐藏原版水下气泡栏，避免与 PLSS 氧气条重叠。 */

@@ -1,15 +1,23 @@
 package com.makentmgreatagain.europa.entity;
 
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+
+import com.hbm.extprop.HbmLivingProps;
 import com.makentmgreatagain.europa.EuropaLostMode;
 import com.makentmgreatagain.init.ModBlocks;
 
 import net.minecraft.block.Block;
 import net.minecraft.block.material.Material;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.passive.EntityTameable;
 import net.minecraft.entity.passive.EntityWaterMob;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.Item;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.potion.Potion;
+import net.minecraft.potion.PotionEffect;
 import net.minecraft.util.DamageSource;
 import net.minecraft.util.MathHelper;
 import net.minecraft.world.World;
@@ -91,17 +99,67 @@ public abstract class EntityEuropaFish extends EntityWaterMob {
 	public boolean isInAcidSeawater() {
 		if(this.worldObj == null) return false;
 		int bx = MathHelper.floor_double(this.posX);
-		int by = MathHelper.floor_double(this.posY + this.height * 0.45D);
 		int bz = MathHelper.floor_double(this.posZ);
-		return isAcidSeawater(this.worldObj.getBlock(bx, by, bz));
+		int byMid = MathHelper.floor_double(this.posY + this.height * 0.45D);
+		if(isAcidSeawater(this.worldObj.getBlock(bx, byMid, bz))) return true;
+		int byFeet = MathHelper.floor_double(this.posY + 0.05D);
+		return byFeet != byMid && isAcidSeawater(this.worldObj.getBlock(bx, byFeet, bz));
 	}
 
 	/**
-	 * 校验当前是否处于本鱼种专属的原生生存环境（默认要求身处酸腐核海水中，各鱼种叠加水深/热液/开阔度条件）。
-	 * 离开对应环境将进入失调状态并缓慢死亡。
+	 * 校验当前是否处于原生生存环境（欧罗巴/Eeloo 维度的酸腐核海水）：
+	 * <ul>
+	 *   <li>在欧罗巴酸腐核海水中任意深度自由游动均保持健康，绝不因避障/追逐/巡游偏离偏好层位而自发饿死；</li>
+	 *   <li>若被带离酸腐核海水（放入淡水、陆地或其他维度），则进入失调状态并缓慢死亡。</li>
+	 * </ul>
 	 */
 	public boolean isInNativeHabitat() {
-		return isInAcidSeawater();
+		return this.worldObj != null && EuropaLostMode.isEuropaWorld(this.worldObj) && isInAcidSeawater();
+	}
+
+	/**
+	 * 判断伤害源是否来自玩家或其驯服宠物（或虚空 /kill），供海内无敌保护判定使用：
+	 * 欧罗巴鱼类在酸腐核海水中免疫一切环境、大气、辐射、毒雾、窒息、热液与其他生物伤害，也不会互相攻击。
+	 */
+	public static boolean isAllowedUnderseaDamage(DamageSource source) {
+		if(source == null) return false;
+		if(source == DamageSource.outOfWorld) return true;
+		Entity attacker = source.getEntity();
+		Entity direct = source.getSourceOfDamage();
+		if(attacker instanceof EntityEuropaFish || direct instanceof EntityEuropaFish) return false;
+		if(attacker instanceof EntityPlayer || direct instanceof EntityPlayer) return true;
+		if(attacker instanceof EntityAcidPetrel && ((EntityAcidPetrel) attacker).isTamed()) return true;
+		if(attacker instanceof EntityTameable && ((EntityTameable) attacker).isTamed()) return true;
+		return false;
+	}
+
+	@Override
+	public boolean isPotionApplicable(PotionEffect effect) {
+		if(effect != null) {
+			int id = effect.getPotionID();
+			if(id >= 0 && id < Potion.potionTypes.length && Potion.potionTypes[id] != null
+					&& com.hbm.potion.HbmPotion.getIsBadEffect(Potion.potionTypes[id])) {
+				return false;
+			}
+		}
+		return super.isPotionApplicable(effect);
+	}
+
+	@Override
+	public boolean attackEntityFrom(DamageSource source, float amount) {
+		// 鱼类之间绝不互相伤害
+		if(source != null && (source.getEntity() instanceof EntityEuropaFish
+				|| source.getSourceOfDamage() instanceof EntityEuropaFish)) {
+			return false;
+		}
+		// 身处酸腐核海水中时免疫一切非玩家/非虚空伤害（含 NTM: Space 缺氧/毒气、HBM 辐射/污染/酸蚀、热液喷口、inWall、溺水、饥饿等）
+		if(isInAcidSeawater() && !isAllowedUnderseaDamage(source)) {
+			return false;
+		}
+		if(source == DamageSource.inWall && isInSuitableLiquid()) {
+			return false;
+		}
+		return super.attackEntityFrom(source, amount);
 	}
 
 	/** 判断指定方块是否属于鱼类可呼吸、可游动的液体（酸腐核海水或普通水体，便于测试缸与原生海洋共用）。 */
@@ -202,6 +260,13 @@ public abstract class EntityEuropaFish extends EntityWaterMob {
 		boolean inLiquid = isInSuitableLiquid();
 
 		if(!this.worldObj.isRemote) {
+			// 海中定期净化一切残留负面药水（如旧存档或第三方强行写入的中毒/凋零）与 HBM 辐射/污染累积，彻底杜绝无故掉血与毒雾漩涡
+			if(((this.ticksExisted + this.getEntityId()) % 20) == 0 && isInAcidSeawater()) {
+				this.setAir(300);
+				if(this.isBurning()) this.extinguish();
+				clearNegativePotionsAndHbmHazards();
+			}
+
 			// 错峰每 2 秒检测一次原生生态位匹配度（降低多鱼同帧扫描开销）：离开对应环境超过 5 秒后缓慢扣血致死
 			if(((this.ticksExisted + this.getEntityId()) % 40) == 0) {
 				this.cachedInNativeHabitat = isInNativeHabitat();
@@ -476,6 +541,35 @@ public abstract class EntityEuropaFish extends EntityWaterMob {
 	@Override
 	protected void updateEntityActionState() {
 		// 禁用原版地面 EntityCreature 漫游逻辑，完全由三维水生 Steering 驱动
+	}
+
+	@SuppressWarnings("unchecked")
+	private void clearNegativePotionsAndHbmHazards() {
+		Collection<PotionEffect> effects = this.getActivePotionEffects();
+		if(effects != null && !effects.isEmpty()) {
+			List<Integer> toRemove = null;
+			for(PotionEffect pe : effects) {
+				if(pe == null) continue;
+				int id = pe.getPotionID();
+				if(id >= 0 && id < Potion.potionTypes.length && Potion.potionTypes[id] != null
+						&& com.hbm.potion.HbmPotion.getIsBadEffect(Potion.potionTypes[id])) {
+					if(toRemove == null) toRemove = new ArrayList<Integer>(4);
+					toRemove.add(Integer.valueOf(id));
+				}
+			}
+			if(toRemove != null) {
+				for(int i = 0; i < toRemove.size(); i++) {
+					this.removePotionEffect(toRemove.get(i).intValue());
+				}
+			}
+		}
+		try {
+			if(HbmLivingProps.getRadiation(this) > 0.0F) HbmLivingProps.setRadiation(this, 0.0F);
+			if(HbmLivingProps.getDigamma(this) > 0.0F) HbmLivingProps.setDigamma(this, 0.0F);
+			if(HbmLivingProps.getAsbestos(this) > 0) HbmLivingProps.setAsbestos(this, 0);
+			if(HbmLivingProps.getBlackLung(this) > 0) HbmLivingProps.setBlackLung(this, 0);
+			if(HbmLivingProps.getContagion(this) > 0) HbmLivingProps.setContagion(this, 0);
+		} catch(Throwable ignored) {}
 	}
 
 	@Override

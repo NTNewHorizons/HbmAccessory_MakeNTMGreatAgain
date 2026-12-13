@@ -45,6 +45,7 @@ public class BlockAcidNuclearSeawater extends BlockFluidClassic {
 	public static final String TAG_ARMOR_ACID_CORR = "mnga_acid_corr";
 	private static final String TAG_LAST_ACID_TICK = "mnga_acid_sea_tick";
 	private static final String TAG_LAST_CORR_TICK = "mnga_acid_corr_tick";
+	private static final String TAG_ITEM_DISSOLVE_AT = "mnga_item_dissolve_at";
 
 	@SideOnly(Side.CLIENT)
 	private IIcon stillIcon;
@@ -179,15 +180,38 @@ public class BlockAcidNuclearSeawater extends BlockFluidClassic {
 				|| entity instanceof com.makentmgreatagain.europa.entity.EntityEuropaFish
 				|| entity instanceof com.makentmgreatagain.europa.entity.EntityEuropaFlier
 				|| entity instanceof com.makentmgreatagain.europa.entity.EntitySeabedCentipede
-				|| entity instanceof com.makentmgreatagain.europa.entity.EntityCentipedePart) {
+				|| entity instanceof com.makentmgreatagain.europa.entity.EntityCentipedePart
+				|| entity instanceof com.makentmgreatagain.europa.entity.EntityBoneSpider
+				|| entity instanceof com.makentmgreatagain.europa.entity.EntityFluoriteGolem
+				|| entity instanceof com.makentmgreatagain.europa.entity.EntityEuropaSpike) {
 			return;
 		}
 
-		// 1. 掉落物落入酸腐核海水后像岩浆一样直接销毁（无音效），但欧罗巴原生生物的抗酸组织掉落物免疫酸海溶解
+		// 1. 掉落物落入酸腐核海水后在 40~80 tick (2~4 秒) 内腐蚀销毁（无音效）：
+		//    按实体 ID 错峰每 20 tick 仅检测一次，大幅节省多掉落物落海时的碰撞判定开销；
+		//    欧罗巴原生生物的抗酸组织掉落物免疫酸海溶解。
 		if(entity instanceof EntityItem) {
+			long now = world.getTotalWorldTime();
+			if(((now + (entity.getEntityId() & 0x7FFFFFFF)) % 20L) != 0L) return;
+
+			NBTTagCompound ed = entity.getEntityData();
+			long lastTick = ed.getLong(TAG_LAST_ACID_TICK);
+			if(lastTick == now) return;
+			ed.setLong(TAG_LAST_ACID_TICK, now);
+
 			ItemStack st = ((EntityItem) entity).getEntityItem();
 			if(isAcidProofNativeDrop(st)) return;
-			entity.setDead();
+
+			long dissolveAt = ed.getLong(TAG_ITEM_DISSOLVE_AT);
+			if(dissolveAt <= 0L || (lastTick > 0L && now - lastTick > 45L)) {
+				// 首次入海（或离海超过 2 秒后再次入海）：配合 0~19 tick 错峰，均匀落在 40~79 tick 溶解
+				dissolveAt = now + 30L + world.rand.nextInt(21);
+				ed.setLong(TAG_ITEM_DISSOLVE_AT, dissolveAt);
+				return;
+			}
+			if(now >= dissolveAt) {
+				entity.setDead();
+			}
 			return;
 		}
 
@@ -329,7 +353,9 @@ public class BlockAcidNuclearSeawater extends BlockFluidClassic {
 				|| it == com.makentmgreatagain.init.ModItems.corro_crow_beak
 				|| it == com.makentmgreatagain.init.ModItems.acid_black_feather
 				|| it == com.makentmgreatagain.init.ModItems.centipede_chitin_plate
-				|| it == com.makentmgreatagain.init.ModItems.centipede_venom_gland;
+				|| it == com.makentmgreatagain.init.ModItems.centipede_venom_gland
+				|| it == com.makentmgreatagain.init.ModItems.phosphor_bone_cluster
+				|| it == com.makentmgreatagain.init.ModItems.fluor_calcium_crust;
 	}
 
 	@Override

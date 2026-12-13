@@ -59,6 +59,17 @@ public class ItemGullWhistle extends Item {
 		stack.stackTagCompound.setInteger(TAG_MODE, ((mode % MODE_COUNT) + MODE_COUNT) % MODE_COUNT);
 	}
 
+	/** 服务端统一执行口哨模式切换（潜行+右键 与 潜行+滚轮 共用）。 */
+	public static void cycleMode(World world, EntityPlayer player, ItemStack stack, int delta) {
+		if(world == null || world.isRemote || player == null || stack == null) return;
+		int step = (delta < 0) ? -1 : 1;
+		int next = ((getMode(stack) + step) % MODE_COUNT + MODE_COUNT) % MODE_COUNT;
+		setMode(stack, next);
+		world.playSoundAtEntity(player, "random.click", 0.50F, 1.35F + next * 0.12F);
+		ChatComponentTranslation modeComp = new ChatComponentTranslation("mnga.gull.whistle.mode." + next);
+		sendMsg(player, EnumChatFormatting.AQUA, "mnga.gull.whistle.mode_switched", modeComp);
+	}
+
 	@Override
 	public String getItemStackDisplayName(ItemStack stack) {
 		String base = super.getItemStackDisplayName(stack);
@@ -74,11 +85,7 @@ public class ItemGullWhistle extends Item {
 		// 潜行 + 右键：切换口哨指令模式
 		if(player.isSneaking()) {
 			if(!world.isRemote) {
-				int next = (getMode(stack) + 1) % MODE_COUNT;
-				setMode(stack, next);
-				world.playSoundAtEntity(player, "random.click", 0.50F, 1.35F + next * 0.12F);
-				ChatComponentTranslation modeComp = new ChatComponentTranslation("mnga.gull.whistle.mode." + next);
-				sendMsg(player, EnumChatFormatting.AQUA, "mnga.gull.whistle.mode_switched", modeComp);
+				cycleMode(world, player, stack, 1);
 			}
 			return stack;
 		}

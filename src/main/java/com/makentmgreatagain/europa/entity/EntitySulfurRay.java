@@ -75,28 +75,12 @@ public class EntitySulfurRay extends EntityEuropaFish {
 		return false;
 	}
 
-	/** 硫囊蝠鲼原生栖息环境：开阔中深酸海（酸腐核海水，Y=20..海平面，且周围水域开阔）。 */
-	@Override
-	public boolean isInNativeHabitat() {
-		if(!isInAcidSeawater()) return false;
-		if(this.posY < 20.0D || this.posY > EuropaLostMode.SEA_LEVEL + 1.0D) return false;
-		int bx = net.minecraft.util.MathHelper.floor_double(this.posX);
-		int by = net.minecraft.util.MathHelper.floor_double(this.posY + 0.3D);
-		int bz = net.minecraft.util.MathHelper.floor_double(this.posZ);
-		int open = 0;
-		if(isAcidSeawater(this.worldObj.getBlock(bx + 2, by, bz))) open++;
-		if(isAcidSeawater(this.worldObj.getBlock(bx - 2, by, bz))) open++;
-		if(isAcidSeawater(this.worldObj.getBlock(bx, by, bz + 2))) open++;
-		if(isAcidSeawater(this.worldObj.getBlock(bx, by, bz - 2))) open++;
-		return open >= 3;
-	}
-
 	@Override
 	public boolean attackEntityFrom(DamageSource source, float amount) {
 		boolean hit = super.attackEntityFrom(source, amount);
 		if(hit && !this.worldObj.isRemote && source != null) {
 			Entity src = source.getEntity();
-			if(src instanceof EntityLivingBase && !(src instanceof EntitySulfurRay)) {
+			if(src instanceof EntityLivingBase && !(src instanceof EntityEuropaFish)) {
 				this.revengeTarget = (EntityLivingBase) src;
 				this.revengeTimer = 240; // 12 秒反击期
 				if(this.mistCooldown <= 0) {
@@ -208,6 +192,7 @@ public class EntitySulfurRay extends EntityEuropaFish {
 
 	@Override
 	protected void dropFewItems(boolean wasRecentlyHit, int lootingModifier) {
+		if(!wasRecentlyHit) return;
 		if(com.makentmgreatagain.init.ModItems.sulfur_ray_hide != null) {
 			int hideCount = 1 + (lootingModifier > 0 ? this.rand.nextInt(lootingModifier + 1) : 0);
 			this.dropItem(com.makentmgreatagain.init.ModItems.sulfur_ray_hide, hideCount);

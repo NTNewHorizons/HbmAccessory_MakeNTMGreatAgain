@@ -161,7 +161,11 @@ public final class BrewCellar {
 						stoneBlocks++;
 						obsidianBlocks++;
 					} else if(b == Blocks.stone || b == Blocks.stonebrick || b == Blocks.cobblestone
-							|| b == Blocks.brick_block || b == Blocks.hardened_clay || b == Blocks.stained_hardened_clay) {
+							|| b == Blocks.brick_block || b == Blocks.hardened_clay || b == Blocks.stained_hardened_clay
+							|| b == com.makentmgreatagain.init.ModBlocks.eeloo_rock
+							|| b == com.makentmgreatagain.init.ModBlocks.eeloo_cobblestone
+							|| b == com.makentmgreatagain.init.ModBlocks.eeloo_stone_bricks
+							|| b == com.makentmgreatagain.init.ModBlocks.eeloo_chiseled_stone_bricks) {
 						stoneBlocks++;
 					} else if(b == Blocks.ice || b == Blocks.packed_ice || b == Blocks.snow) {
 						iceBlocks++;
@@ -799,7 +803,7 @@ public final class BrewCellar {
 			BrewEffect e = d.effects.get(i);
 			if(e.potionId < 0 || e.potionId >= Potion.potionTypes.length) continue;
 			Potion p = Potion.potionTypes[e.potionId];
-			if(p == null || p.isBadEffect() || p.isInstant()) continue;
+			if(p == null || com.hbm.potion.HbmPotion.getIsBadEffect(p) || p.isInstant()) continue;
 			int newDur = Math.min(20 * 720, (int) Math.round(e.durationTicks * factor));
 			d.effects.set(i, new BrewEffect(e.potionId, newDur, e.amplifier));
 		}

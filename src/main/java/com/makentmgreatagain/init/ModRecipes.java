@@ -304,6 +304,12 @@ public class ModRecipes {
 		if(ModItems.acid_black_feather != null) {
 			GameRegistry.addShapelessRecipe(new ItemStack(Items.feather, 1), ModItems.acid_black_feather);
 		}
+		if(ModItems.phosphor_bone_cluster != null) {
+			GameRegistry.addShapelessRecipe(new ItemStack(Items.dye, 4, 15), ModItems.phosphor_bone_cluster);
+		}
+		if(ModItems.fluor_calcium_crust != null && com.hbm.items.ModItems.fluorite != null) {
+			GameRegistry.addShapelessRecipe(new ItemStack(com.hbm.items.ModItems.fluorite, 3), ModItems.fluor_calcium_crust);
+		}
 		if(ModItems.gull_premium_feed != null) {
 			GameRegistry.addRecipe(new ShapelessOreRecipe(
 					new ItemStack(ModItems.gull_premium_feed, 1),
@@ -6909,6 +6915,14 @@ public class ModRecipes {
 			ShredderRecipes.setRecipe(ModItems.centipede_chitin_plate, new ItemStack(com.hbm.items.ModItems.powder_calcium, 1));
 			shredderChanged = true;
 		}
+		if(ModItems.phosphor_bone_cluster != null) {
+			ShredderRecipes.setRecipe(ModItems.phosphor_bone_cluster, new ItemStack(Items.dye, 6, 15));
+			shredderChanged = true;
+		}
+		if(ModItems.fluor_calcium_crust != null && com.hbm.items.ModItems.powder_calcium != null) {
+			ShredderRecipes.setRecipe(ModItems.fluor_calcium_crust, new ItemStack(com.hbm.items.ModItems.powder_calcium, 5));
+			shredderChanged = true;
+		}
 		if(shredderChanged) {
 			ShredderRecipes.neiShredderRecipes = null;
 		}
@@ -6969,17 +6983,38 @@ public class ModRecipes {
 				});
 			}
 		}
-		if(ModItems.centipede_venom_gland != null && com.hbm.items.ModItems.sulfur != null) {
+		if(ModItems.centipede_venom_gland != null && com.hbm.items.ModItems.sulfur != null
+				&& com.hbm.items.ModItems.niter != null) {
 			ComparableStack k = new ComparableStack(ModItems.centipede_venom_gland);
 			if(!CentrifugeRecipes.recipes.containsKey(k)) {
 				CentrifugeRecipes.recipes.put(k, new ItemStack[] {
 						new ItemStack(com.hbm.items.ModItems.sulfur, 1),
-						new ItemStack(Items.slime_ball, 1)
+						new ItemStack(com.hbm.items.ModItems.niter, 1)
+				});
+			}
+		}
+		if(ModItems.phosphor_bone_cluster != null && com.hbm.items.ModItems.powder_limestone != null) {
+			ComparableStack k = new ComparableStack(ModItems.phosphor_bone_cluster);
+			if(!CentrifugeRecipes.recipes.containsKey(k)) {
+				CentrifugeRecipes.recipes.put(k, new ItemStack[] {
+						new ItemStack(Items.dye, 8, 15),
+						new ItemStack(com.hbm.items.ModItems.powder_limestone, 1)
+				});
+			}
+		}
+		if(ModItems.fluor_calcium_crust != null && com.hbm.items.ModItems.fluorite != null
+				&& com.hbm.items.ModItems.powder_calcium != null && com.hbm.items.ModItems.powder_limestone != null) {
+			ComparableStack k = new ComparableStack(ModItems.fluor_calcium_crust);
+			if(!CentrifugeRecipes.recipes.containsKey(k)) {
+				CentrifugeRecipes.recipes.put(k, new ItemStack[] {
+						new ItemStack(com.hbm.items.ModItems.fluorite, 5),
+						new ItemStack(com.hbm.items.ModItems.powder_calcium, 5),
+						new ItemStack(com.hbm.items.ModItems.powder_limestone, 2)
 				});
 			}
 		}
 
-		// 3) 化工厂（富硫软皮碱洗制皮革；浓硝毒囊水解制硝酸+氨）
+		// 3) 化工厂（富硫软皮碱洗制皮革；浓硝毒囊水解制硝酸+氨；酸蜈毒腺水解制硫酸+过氧化氢）
 		if(ModItems.sulfur_ray_hide != null && com.hbm.items.ModItems.sulfur != null
 				&& !hasChemRecipe("makentmgreatagain.chem.sulfur_ray_hide_tan")) {
 			RecipeRegistrar.add(ChemicalPlantRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.chem.sulfur_ray_hide_tan")
@@ -7002,6 +7037,17 @@ public class ModRecipes {
 					.outputFluids(
 							new FluidStack(Fluids.NITRIC_ACID, 250),
 							new FluidStack(ammonia, 100)));
+		}
+		if(ModItems.centipede_venom_gland != null
+				&& !hasChemRecipe("makentmgreatagain.chem.centipede_venom_acid")) {
+			RecipeRegistrar.add(ChemicalPlantRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.chem.centipede_venom_acid")
+					.setupNamed(100, 250L)
+					.setIcon(com.hbm.items.ModItems.fluid_icon, Fluids.SULFURIC_ACID.getID())
+					.inputItems(new ComparableStack(ModItems.centipede_venom_gland, 2))
+					.inputFluids(new FluidStack(Fluids.WATER, 500))
+					.outputFluids(
+							new FluidStack(Fluids.SULFURIC_ACID, 250),
+							new FluidStack(Fluids.PEROXIDE, 150)));
 		}
 	}
 }
