@@ -40,7 +40,7 @@ public final class EuropaRoomAtmosphere {
 	public static final int STATUS_OVERSIZED = 2;
 	public static final int STATUS_UNSEALED = 3;
 
-	/** 正压空气洗涤机稳态目标：25% O2 + 75% CO2（与 EuropaIntakeHook 室内抽 CO2 保持一致）。 */
+	/** 正压空气洗涤机稳态目标：25% O2 + 75% CO2（与 TileEntitySelectiveIntake 室内抽 CO2 保持一致）。 */
 	public static final float TARGET_O2_FRAC = 0.25F;
 	public static final float TARGET_CO2_FRAC = 0.75F;
 

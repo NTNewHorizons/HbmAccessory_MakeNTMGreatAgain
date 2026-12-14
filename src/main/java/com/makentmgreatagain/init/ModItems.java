@@ -345,6 +345,10 @@ public class ModItems {
 	public static Item europa_spawn_egg;
 	/** 核蚀海床岩粉 */
 	public static Item corroded_seabed_powder;
+	/** 橡胶工业部件：橡胶马达 / 橡胶罐 / 橡胶壳 */
+	public static Item motor_rubber;
+	public static Item tank_rubber;
+	public static Item shell_rubber;
 	/** 欧罗巴原生生物掉落物与生态饲料（14 项） */
 	public static Item acid_fish_raw;
 	public static Item acid_fish_cooked;
@@ -1580,6 +1584,12 @@ public class ModItems {
         GameRegistry.registerItem(europa_spawn_egg, "europa_spawn_egg");
 
         corroded_seabed_powder = makeSimpleResource("corroded_seabed_powder");
+
+        // 橡胶工业部件（耐酸防腐封装件）
+        motor_rubber = makeSimpleResource("motor_rubber");
+        tank_rubber = makeSimpleResource("tank_rubber");
+        shell_rubber = makeSimpleResource("shell_rubber");
+        net.minecraftforge.oredict.OreDictionary.registerOre("shellRubber", shell_rubber);
 
         // 欧罗巴失联：7 种原生生物掉落物与高级海鸥粮食
         acid_fish_raw = new net.minecraft.item.ItemFood(2, 0.2F, false)

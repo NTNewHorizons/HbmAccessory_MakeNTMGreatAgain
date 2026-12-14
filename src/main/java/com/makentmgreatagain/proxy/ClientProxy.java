@@ -641,6 +641,17 @@ public class ClientProxy extends CommonProxy {
                         scrubberRenderer.getRenderer(),
                         new net.minecraft.item.ItemStack(ModBlocks.positive_air_scrubber)));
 
+        // 多用途大气采集机：2×1×2 独立换色进气机（无需 ASM，支持流体识别码选气与 1:1 气池抽取）
+        com.makentmgreatagain.render.tileentity.RenderSelectiveIntake selectiveIntakeRenderer =
+                new com.makentmgreatagain.render.tileentity.RenderSelectiveIntake();
+        ClientRegistry.bindTileEntitySpecialRenderer(
+                com.makentmgreatagain.tileentity.TileEntitySelectiveIntake.class, selectiveIntakeRenderer);
+        MinecraftForgeClient.registerItemRenderer(
+                selectiveIntakeRenderer.getItemForRenderer(),
+                com.makentmgreatagain.client.InventoryIconCache.wrap(
+                        selectiveIntakeRenderer.getRenderer(),
+                        new net.minecraft.item.ItemStack(ModBlocks.machine_selective_intake)));
+
         // 桌面 3D 展示酒瓶 TESR
         ClientRegistry.bindTileEntitySpecialRenderer(
                 com.makentmgreatagain.tileentity.TileEntityDisplayBottle.class,

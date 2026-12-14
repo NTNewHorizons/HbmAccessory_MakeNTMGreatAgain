@@ -331,6 +331,7 @@ public class ModBlocks {
 	public static Block eeloo_rock_stairs, eeloo_cobblestone_stairs, eeloo_stone_bricks_stairs;
 	public static Block eeloo_cobblestone_wall;
 	public static Block positive_air_scrubber;
+	public static Block machine_selective_intake;
 	public static Block acid_glowstick;
 
 	public static void init() {
@@ -1329,6 +1330,13 @@ public class ModBlocks {
 		GameRegistry.registerTileEntity(
 				com.makentmgreatagain.europa.TileEntityPositiveAirScrubber.class,
 				"makentmgreatagain.positive_air_scrubber");
+
+		machine_selective_intake = new com.makentmgreatagain.blocks.BlockSelectiveIntake();
+		machine_selective_intake.setHarvestLevel("pickaxe", 2);
+		GameRegistry.registerBlock(machine_selective_intake, ItemBlockBase.class, "machine_selective_intake");
+		GameRegistry.registerTileEntity(
+				com.makentmgreatagain.tileentity.TileEntitySelectiveIntake.class,
+				"makentmgreatagain.machine_selective_intake");
 
 		acid_glowstick = new com.makentmgreatagain.europa.BlockAcidGlowstick();
 		GameRegistry.registerBlock(acid_glowstick, ItemBlockBase.class, "acid_glowstick");

@@ -240,6 +240,51 @@ public class ModRecipes {
 					'L', "ingotLead",
 					'P', "plateSteel"));
 		}
+		// 橡胶工业部件：橡胶壳 / 橡胶罐 / 橡胶马达
+		if(ModItems.shell_rubber != null) {
+			GameRegistry.addRecipe(new ShapedOreRecipe(
+					new ItemStack(ModItems.shell_rubber, 2),
+					" R ",
+					"R R",
+					" R ",
+					'R', "ingotRubber"));
+		}
+		if(ModItems.tank_rubber != null && ModItems.shell_rubber != null) {
+			GameRegistry.addRecipe(new ShapedOreRecipe(
+					new ItemStack(ModItems.tank_rubber, 2),
+					"RSR",
+					"R R",
+					"RSR",
+					'R', "ingotRubber",
+					'S', ModItems.shell_rubber));
+		}
+		if(ModItems.motor_rubber != null && ModItems.shell_rubber != null && com.hbm.items.ModItems.motor != null) {
+			GameRegistry.addRecipe(new ShapedOreRecipe(
+					new ItemStack(ModItems.motor_rubber, 1),
+					" S ",
+					"RMR",
+					" S ",
+					'S', ModItems.shell_rubber,
+					'R', "ingotRubber",
+					'M', com.hbm.items.ModItems.motor));
+		}
+		// 多用途大气采集机（耐酸橡胶机身：橡胶马达 + 橡胶罐 + 橡胶锭）
+		if(ModBlocks.machine_selective_intake != null
+				&& com.hbm.blocks.ModBlocks.steel_grate != null
+				&& ModItems.motor_rubber != null
+				&& ModItems.tank_rubber != null
+				&& com.hbm.items.ModItems.coil_copper != null) {
+			GameRegistry.addRecipe(new ShapedOreRecipe(
+					new ItemStack(ModBlocks.machine_selective_intake, 1),
+					"GGG",
+					"CMC",
+					"RTR",
+					'G', com.hbm.blocks.ModBlocks.steel_grate,
+					'C', com.hbm.items.ModItems.coil_copper,
+					'M', ModItems.motor_rubber,
+					'R', "ingotRubber",
+					'T', ModItems.tank_rubber));
+		}
 		// 欧罗巴失联：PLSS 个人生命支持系统（仅在未检测到航天版原生 hbm:item.oxy_plss 时注册配方，避免配方撞车）
 		if(ModItems.europa_plss != null && !com.makentmgreatagain.europa.ItemEuropaPLSS.hasNativeSpacePlss()) {
 			GameRegistry.addRecipe(new ShapedOreRecipe(

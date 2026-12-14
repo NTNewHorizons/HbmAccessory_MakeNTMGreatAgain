@@ -792,6 +792,18 @@ public class AddonModels {
 		return airScrubber;
 	}
 
+	/** 「选择性大气采集机」（2×1×2，独立登记模型与耐酸青钢换色贴图） */
+	public static final ResourceLocation selective_intake_tex =
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/selective_intake.png");
+	private static IModelCustom selectiveIntake = null;
+
+	public static IModelCustom selectiveIntakeModel() {
+		if(selectiveIntake == null) {
+			selectiveIntake = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/selective_intake.obj"));
+		}
+		return selectiveIntake;
+	}
+
 	/** 后台线程异步预解析重型机器 OBJ 的 CPU 网格数据，消除首次打开机器创造栏时的卡顿。 */
 	public static void preparseHeavyModelsCpu() {
 		FastObjModel.preparseAsync(
@@ -826,7 +838,8 @@ public class AddonModels {
 				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/tachyon_transition_system.obj"),
 				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/industrial_fermenter.obj"),
 				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/industrial_brewer.obj"),
-				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/air_scrubber.obj")
+				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/air_scrubber.obj"),
+				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/selective_intake.obj")
 		);
 	}
 }

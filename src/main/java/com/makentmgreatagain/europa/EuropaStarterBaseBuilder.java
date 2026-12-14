@@ -1104,7 +1104,9 @@ public final class EuropaStarterBaseBuilder {
 			com.makentmgreatagain.init.ModItems.acid_carboy != null
 					? new ItemStack(com.makentmgreatagain.init.ModItems.acid_carboy, 6, ItemAcidCarboy.META_EMPTY)
 					: null,
-			ModBlocks.machine_intake != null ? new ItemStack(ModBlocks.machine_intake, 1) : null,
+			com.makentmgreatagain.init.ModBlocks.machine_selective_intake != null
+					? new ItemStack(com.makentmgreatagain.init.ModBlocks.machine_selective_intake, 1)
+					: (ModBlocks.machine_intake != null ? new ItemStack(ModBlocks.machine_intake, 1) : null),
 			ModBlocks.machine_drain != null ? new ItemStack(ModBlocks.machine_drain, 1) : null,
 			ModBlocks.fluid_duct_neo != null ? new ItemStack(ModBlocks.fluid_duct_neo, 16) : null
 		});

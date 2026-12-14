@@ -656,6 +656,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 					ModRecipes.addParallelUpgradePrecAssRecipes(); // 1~3级并行升级（528精密装配机 + 废品回收）
 					ModRecipes.addQuantumPulsePrecAssRecipe();
 					ModPlatinumRecipes.injectPrecAss();
+					com.makentmgreatagain.europa.EuropaSaveRecipeController.onRecipesReloaded(recipeClassName);
 				}
 				if(recipeClassName.equals("RefineryRecipes")) {
 					HBMCompat.addHotBrineRefineryRecipe();    // 氢气、氯气、盐酸、低压蒸汽、钠粉

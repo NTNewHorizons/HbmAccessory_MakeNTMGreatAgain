@@ -5,6 +5,7 @@ import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -20,11 +21,14 @@ import com.hbm.inventory.fluid.Fluids;
 import com.hbm.inventory.recipes.ChemicalPlantRecipes;
 import com.hbm.inventory.recipes.FractionRecipes;
 import com.hbm.inventory.recipes.MixerRecipes;
+import com.hbm.inventory.recipes.PrecAssRecipes;
 import com.hbm.inventory.recipes.PressRecipes;
 import com.hbm.inventory.recipes.RefineryRecipes;
 import com.hbm.inventory.recipes.ShredderRecipes;
 import com.hbm.inventory.recipes.loader.GenericRecipe;
 import com.hbm.inventory.recipes.loader.GenericRecipes;
+import com.hbm.inventory.recipes.loader.GenericRecipes.ChanceOutput;
+import com.hbm.inventory.recipes.loader.GenericRecipes.ChanceOutputMulti;
 import com.hbm.items.ItemEnums.EnumCokeType;
 import com.hbm.items.ItemEnums.EnumTarType;
 import com.hbm.items.ModItems;
@@ -36,7 +40,10 @@ import com.makentmgreatagain.init.ModFluids;
 
 import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
+import net.minecraft.item.crafting.CraftingManager;
+import net.minecraft.item.crafting.IRecipe;
 import net.minecraftforge.oredict.OreDictionary;
 
 /**
@@ -58,12 +65,16 @@ public final class EuropaSaveRecipeController {
 	private static final Map<ComparableStack, ItemStack> SHREDDER_BACKUP = new HashMap<ComparableStack, ItemStack>();
 	/** 记录挂载的化工厂配方 ID，卸载时精准移除。 */
 	private static final Set<String> ADDED_CHEM_IDS = new HashSet<String>();
+	/** 记录挂载的精密装配机配方 ID，卸载时精准移除。 */
+	private static final Set<String> ADDED_PRECASS_IDS = new HashSet<String>();
 	/** 记录挂载的炼油厂配方输入流体，卸载时精准移除。 */
 	private static final Set<FluidType> ADDED_REFINERY_KEYS = new HashSet<FluidType>();
 	/** 记录挂载的分馏塔配方输入流体，卸载时精准移除。 */
 	private static final Set<FluidType> ADDED_FRACTION_KEYS = new HashSet<FluidType>();
 	/** 记录挂载的搅拌机配方原始数组（null 表示原本无条目），卸载时精准还原。 */
 	private static final Map<FluidType, MixerRecipes.MixerRecipe[]> MIXER_BACKUP = new HashMap<FluidType, MixerRecipes.MixerRecipe[]>();
+	/** 欧罗巴模式下暂存并隐藏的原版工作台配方（如原版空气进气机），切回普通存档时原样恢复。 */
+	private static final List<IRecipe> HIDDEN_VANILLA_RECIPES = new ArrayList<IRecipe>();
 
 	public static final String CHEM_BIORUBBER_VULCANIZE     = "mnga.europa.chem.biorubber_vulcanize";
 	public static final String CHEM_ACID_SILT_WASH          = "mnga.europa.chem.acid_silt_wash";
@@ -85,6 +96,10 @@ public final class EuropaSaveRecipeController {
 	public static final String CHEM_BULK_MELT_ICE           = "mnga.europa.chem.bulk_melt_ice";
 	public static final String CHEM_BULK_MELT_PACKED_ICE    = "mnga.europa.chem.bulk_melt_packed_ice";
 	public static final String CHEM_BULK_MELT_SNOW          = "mnga.europa.chem.bulk_melt_snow";
+	// 欧罗巴蓝图册生态研发线（化工厂前期 alt 蓝图册 + 精密装配机深渊毒鳗替代河豚）
+	public static final String CHEM_RESEARCH_ALT_BLUEPRINT  = "mnga.europa.chem.research_alt_blueprint";
+	public static final String PRECASS_BLUEPRINTS_EEL       = "mnga.europa.precass.blueprints_eel";
+	public static final String PRECASS_BEIGEPRINTS_EEL      = "mnga.europa.precass.beigeprints_eel";
 
 	private EuropaSaveRecipeController() {}
 
@@ -112,6 +127,7 @@ public final class EuropaSaveRecipeController {
 			installed = false;
 			SHREDDER_BACKUP.clear();
 			ADDED_CHEM_IDS.clear();
+			ADDED_PRECASS_IDS.clear();
 			ADDED_REFINERY_KEYS.clear();
 			ADDED_FRACTION_KEYS.clear();
 			MIXER_BACKUP.clear();
@@ -124,6 +140,10 @@ public final class EuropaSaveRecipeController {
 		} else if("ChemicalPlantRecipes".equals(recipeClassName)) {
 			ADDED_CHEM_IDS.clear();
 			installChemRecipes();
+			installed = true;
+		} else if("PrecAssRecipes".equals(recipeClassName)) {
+			ADDED_PRECASS_IDS.clear();
+			installPrecAssRecipes();
 			installed = true;
 		} else if("RefineryRecipes".equals(recipeClassName)) {
 			ADDED_REFINERY_KEYS.clear();
@@ -143,9 +163,11 @@ public final class EuropaSaveRecipeController {
 	private static void installAll() {
 		installShredderRecipes();
 		installChemRecipes();
+		installPrecAssRecipes();
 		installRefineryRecipes();
 		installFractionRecipes();
 		installMixerRecipes();
+		hideVanillaIntakeRecipes();
 		try { com.makentmgreatagain.recipes.LargeChemicalFactoryRecipes.invalidate(); } catch(Throwable ignored) {}
 		installed = true;
 		MakeNTMGreatAgain.LOG.info("[EuropaLost] Activated save-bound Europa exclusive recipes.");
@@ -154,9 +176,11 @@ public final class EuropaSaveRecipeController {
 	private static void uninstallAll() {
 		uninstallShredderRecipes();
 		uninstallChemRecipes();
+		uninstallPrecAssRecipes();
 		uninstallRefineryRecipes();
 		uninstallFractionRecipes();
 		uninstallMixerRecipes();
+		restoreVanillaIntakeRecipes();
 		try { com.makentmgreatagain.recipes.LargeChemicalFactoryRecipes.invalidate(); } catch(Throwable ignored) {}
 		installed = false;
 		MakeNTMGreatAgain.LOG.info("[EuropaLost] Deactivated save-bound Europa exclusive recipes.");
@@ -446,6 +470,75 @@ public final class EuropaSaveRecipeController {
 				.inputItems(new ComparableStack(Blocks.snow, 8))
 				.inputFluids(new FluidStack(Fluids.STEAM, 200))
 				.outputFluids(new FluidStack(Fluids.WATER, 4_000)));
+
+		// ---- 3i. 前期蓝图研发（alt 蓝图册：16 纸 + 8 蓝色染料 + 250 mB 经验汁 → 10% alt 蓝图册 / 90% 退还 16 纸）----
+		if(ModItems.blueprint_folder != null && Fluids.XPJUICE != null && Fluids.XPJUICE != Fluids.NONE) {
+			registerChem(inst, CHEM_RESEARCH_ALT_BLUEPRINT, new GenericRecipe(CHEM_RESEARCH_ALT_BLUEPRINT)
+					.setupNamed(200, 300L)
+					.setIcon(ModItems.blueprint_folder, 0)
+					.inputItems(
+							new ComparableStack(Items.paper, 16),
+							new OreDictStack(OreDictManager.KEY_BLUE, 8))
+					.inputFluids(new FluidStack(Fluids.XPJUICE, 250))
+					.outputItems(new ChanceOutputMulti(
+							new ChanceOutput(new ItemStack(ModItems.blueprint_folder, 1, 0), 10),
+							new ChanceOutput(new ItemStack(Items.paper, 16, 0), 90))));
+		}
+	}
+
+	// =========================================================================
+	// 2b. 精密装配机：深渊毒鳗替代河豚研发 alt / discover 蓝图册
+	// =========================================================================
+
+	private static void installPrecAssRecipes() {
+		PrecAssRecipes inst = PrecAssRecipes.INSTANCE;
+		if(inst == null || ModItems.blueprint_folder == null) return;
+		Item eel = com.makentmgreatagain.init.ModItems.europa_whole_nitrosyl_eel;
+		if(eel == null) return;
+
+		int min = 1_200;
+		registerPrecAss(inst, PRECASS_BLUEPRINTS_EEL, new GenericRecipe(PRECASS_BLUEPRINTS_EEL)
+				.setupNamed(5 * min, 20_000L)
+				.setIcon(ModItems.blueprint_folder, 0)
+				.inputItems(
+						new ComparableStack(Items.paper, 16),
+						new OreDictStack(OreDictManager.KEY_BLUE, 16),
+						new ComparableStack(eel, 4))
+				.outputItems(new ChanceOutputMulti(
+						new ChanceOutput(new ItemStack(ModItems.blueprint_folder, 1, 0), 10),
+						new ChanceOutput(new ItemStack(Items.paper, 16, 0), 90))));
+
+		registerPrecAss(inst, PRECASS_BEIGEPRINTS_EEL, new GenericRecipe(PRECASS_BEIGEPRINTS_EEL)
+				.setupNamed(5 * min, 50_000L)
+				.setIcon(ModItems.blueprint_folder, 1)
+				.inputItems(
+						new ComparableStack(Items.paper, 24),
+						new OreDictStack(OreDictManager.CINNABAR.gem(), 24),
+						new ComparableStack(eel, 8))
+				.outputItems(new ChanceOutputMulti(
+						new ChanceOutput(new ItemStack(ModItems.blueprint_folder, 1, 1), 5),
+						new ChanceOutput(new ItemStack(Items.paper, 24, 0), 95))));
+	}
+
+	private static void registerPrecAss(PrecAssRecipes inst, String id, GenericRecipe rec) {
+		if(inst.recipeNameMap.containsKey(id)) return;
+		inst.register(rec);
+		ADDED_PRECASS_IDS.add(id);
+	}
+
+	private static void uninstallPrecAssRecipes() {
+		if(ADDED_PRECASS_IDS.isEmpty()) return;
+		PrecAssRecipes inst = PrecAssRecipes.INSTANCE;
+		if(inst != null) {
+			for(String id : ADDED_PRECASS_IDS) {
+				GenericRecipe removed = inst.recipeNameMap.remove(id);
+				GenericRecipes.nameToRecipeGlobal.remove(id);
+				if(removed != null) {
+					inst.recipeOrderedList.remove(removed);
+				}
+			}
+		}
+		ADDED_PRECASS_IDS.clear();
 	}
 
 	// =========================================================================
@@ -629,5 +722,38 @@ public final class EuropaSaveRecipeController {
 			}
 		}
 		ADDED_CHEM_IDS.clear();
+	}
+
+	@SuppressWarnings("unchecked")
+	private static void hideVanillaIntakeRecipes() {
+		if(com.hbm.blocks.ModBlocks.machine_intake == null) return;
+		Item targetItem = Item.getItemFromBlock(com.hbm.blocks.ModBlocks.machine_intake);
+		if(targetItem == null) return;
+		List<IRecipe> list = CraftingManager.getInstance().getRecipeList();
+		if(list == null) return;
+		Iterator<IRecipe> it = list.iterator();
+		while(it.hasNext()) {
+			IRecipe rec = it.next();
+			if(rec == null) continue;
+			ItemStack out = rec.getRecipeOutput();
+			if(out != null && out.getItem() == targetItem) {
+				HIDDEN_VANILLA_RECIPES.add(rec);
+				it.remove();
+			}
+		}
+	}
+
+	@SuppressWarnings("unchecked")
+	private static void restoreVanillaIntakeRecipes() {
+		if(HIDDEN_VANILLA_RECIPES.isEmpty()) return;
+		List<IRecipe> list = CraftingManager.getInstance().getRecipeList();
+		if(list != null) {
+			for(IRecipe rec : HIDDEN_VANILLA_RECIPES) {
+				if(rec != null && !list.contains(rec)) {
+					list.add(rec);
+				}
+			}
+		}
+		HIDDEN_VANILLA_RECIPES.clear();
 	}
 }
