@@ -86,14 +86,15 @@ public class RenderEuropaFlier extends RenderLiving {
 		float savedLightX = OpenGlHelper.lastBrightnessX;
 		float savedLightY = OpenGlHelper.lastBrightnessY;
 
-		GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT | GL11.GL_POLYGON_BIT | GL11.GL_FOG_BIT);
+		GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT | GL11.GL_POLYGON_BIT);
 		try {
 			this.bindTexture(this.glowTexture);
-			// 加色混合 (GL_ONE, GL_ONE) 必须将雾色设为纯黑 (0,0,0,0)，否则背景黑像素会被雾色染亮并叠加成 2x 发光白影
-			GL11.glFog(GL11.GL_FOG_COLOR, BLACK_FOG_COLOR);
+			// 透明底发光贴图 + Alpha Test 硬件剔除非发光像素 + 常规 Alpha 混合配合场景雾：
+			// 彻底杜绝 Angelica/OptiFine/雾效下非发光躯体被加色混合成 2× 雾色亮边/白影
+			GL11.glEnable(GL11.GL_ALPHA_TEST);
+			GL11.glAlphaFunc(GL11.GL_GREATER, 0.05F);
 			GL11.glEnable(GL11.GL_BLEND);
-			GL11.glDisable(GL11.GL_ALPHA_TEST);
-			GL11.glBlendFunc(GL11.GL_ONE, GL11.GL_ONE);
+			GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
 			GL11.glDepthMask(false);
 			GL11.glDisable(GL11.GL_LIGHTING);
 			GL11.glEnable(GL11.GL_POLYGON_OFFSET_FILL);

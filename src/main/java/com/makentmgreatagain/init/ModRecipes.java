@@ -285,6 +285,18 @@ public class ModRecipes {
 					'R', "ingotRubber",
 					'T', ModItems.tank_rubber));
 		}
+		// 可调节通风口（对照航天版通风口，采用橡胶锭与橡胶罐，0~100 mB/t 无限制调节排放）
+		if(ModBlocks.machine_adjustable_vent != null && ModItems.tank_rubber != null) {
+			GameRegistry.addRecipe(new ShapedOreRecipe(
+					new ItemStack(ModBlocks.machine_adjustable_vent, 1),
+					"IGI",
+					"ICI",
+					"IDI",
+					'I', "ingotRubber",
+					'G', Blocks.iron_bars,
+					'C', ModItems.tank_rubber,
+					'D', Blocks.dispenser));
+		}
 		// 欧罗巴失联：PLSS 个人生命支持系统（仅在未检测到航天版原生 hbm:item.oxy_plss 时注册配方，避免配方撞车）
 		if(ModItems.europa_plss != null && !com.makentmgreatagain.europa.ItemEuropaPLSS.hasNativeSpacePlss()) {
 			GameRegistry.addRecipe(new ShapedOreRecipe(

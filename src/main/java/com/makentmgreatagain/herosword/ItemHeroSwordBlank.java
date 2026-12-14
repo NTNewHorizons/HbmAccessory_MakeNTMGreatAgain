@@ -30,6 +30,7 @@ public class ItemHeroSwordBlank extends Item {
 		this.glowIntensity = glowIntensity;
 		this.rarity = rarity;
 		this.setMaxStackSize(1);
+		this.setFull3D();
 	}
 
 	@Override

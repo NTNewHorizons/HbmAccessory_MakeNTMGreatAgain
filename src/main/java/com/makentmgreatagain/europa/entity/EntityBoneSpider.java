@@ -2,6 +2,8 @@ package com.makentmgreatagain.europa.entity;
 
 import java.util.List;
 
+import com.makentmgreatagain.europa.EuropaLostMode;
+import com.makentmgreatagain.europa.EuropaSpaceCompat;
 import com.makentmgreatagain.init.ModItems;
 
 import net.minecraft.block.Block;
@@ -59,7 +61,10 @@ public class EntityBoneSpider extends EntityMob {
 	// ---- 服务端战斗与 3D 表面运动状态 ----
 	private int pounceCooldown = 30;
 	private int meleeCooldown = 0;
+	private int lungeTicks = 0;
 	private boolean shedTriggered = false;
+	private double savedSurfaceVelY = 0.0D;
+	private boolean hasSavedSurfaceVelY = false;
 
 	private double srvNormX = 0.0D, srvNormY = 1.0D, srvNormZ = 0.0D;
 	private double srvFwdX = 0.0D, srvFwdY = 0.0D, srvFwdZ = 1.0D;
@@ -314,19 +319,32 @@ public class EntityBoneSpider extends EntityMob {
 		if(this.getHealth() > 0.0F && !this.isInWater() && !this.handleLavaMovement()) {
 			if(!this.worldObj.isRemote) {
 				if(isAttachedToSurface() && !isLunging()) {
+					// 抵消 HBM Space 低重力 LivingUpdateEvent 在帧间注入的向上浮力，保证贴壁/平地爬行不被抬飞
+					if(this.hasSavedSurfaceVelY && this.hurtTime <= 0) {
+						this.motionY = this.savedSurfaceVelY;
+					}
 					// 贴附 3D 表面态：取消重力，直接按 3D 切向速度 + 法向吸附力移动
 					this.moveEntity(this.motionX, this.motionY, this.motionZ);
 					this.motionX *= 0.78D;
 					this.motionY *= 0.78D;
 					this.motionZ *= 0.78D;
+					this.savedSurfaceVelY = this.motionY;
 					this.fallDistance = 0.0F;
 				} else {
-					// 跃扑/悬空跌落态：正常重力抛物线运动
-					this.motionY -= 0.075D;
+					this.hasSavedSurfaceVelY = false;
+					// 跃扑/悬空跌落态：严格遵循原版末尾重力契约，并在航天版欧罗巴低重力下压制飞扑漂浮，防止一扑上天
+					boolean lowGravEuropa = EuropaSpaceCompat.isSpaceModLoaded()
+							&& EuropaLostMode.isEuropaWorld(this.worldObj);
+					if(isLunging() && lowGravEuropa) {
+						this.motionY -= 0.055D;
+					}
 					if(this.motionY < -0.90D) this.motionY = -0.90D;
 					this.moveEntity(this.motionX, this.motionY, this.motionZ);
-					this.motionX *= 0.94D;
-					this.motionZ *= 0.94D;
+					this.motionY -= 0.08D;
+					this.motionY *= 0.9800000190734863D;
+					if(this.motionY < -0.90D) this.motionY = -0.90D;
+					this.motionX *= 0.92D;
+					this.motionZ *= 0.92D;
 				}
 			}
 			this.prevLimbSwingAmount = this.limbSwingAmount;
@@ -339,6 +357,7 @@ public class EntityBoneSpider extends EntityMob {
 			this.limbSwing += this.limbSwingAmount;
 			return;
 		}
+		this.hasSavedSurfaceVelY = false;
 		super.moveEntityWithHeading(strafe, forward);
 	}
 
@@ -458,12 +477,25 @@ public class EntityBoneSpider extends EntityMob {
 		}
 
 		boolean hasSurface = (totalW > 0.05D) && (this.detachGraceTicks <= 0);
+		// 脚踏非整块地面（如钢格栅、半砖、玻璃、平台等）时若已着地，兜底视为水平可行走表面，绝不原地瘫痪发呆
+		if(!hasSurface && this.onGround && this.detachGraceTicks <= 0) {
+			hasSurface = true;
+			sumX = 0.0D;
+			sumY = 1.0D;
+			sumZ = 0.0D;
+			totalW = 1.0D;
+		}
 		if(isLunging()) {
-			if(this.onGround || this.isCollidedHorizontally || (hasSurface && this.motionY < 0.05D && this.detachGraceTicks <= 0)) {
+			this.lungeTicks++;
+			if(this.onGround || this.isCollidedHorizontally || this.lungeTicks >= 26
+					|| (hasSurface && this.motionY < 0.05D && this.detachGraceTicks <= 0)) {
 				setFlag(FLAG_LUNGING, false);
+				this.lungeTicks = 0;
 			} else {
 				hasSurface = false;
 			}
+		} else {
+			this.lungeTicks = 0;
 		}
 
 		setFlag(FLAG_ATTACHED, hasSurface);
@@ -527,11 +559,12 @@ public class EntityBoneSpider extends EntityMob {
 			wantFace = true;
 
 			// 近身撕咬判定：必须用嘴（躯干正前方 F）正对目标且口器进入咬合距离才可发动攻击
-			if(this.meleeCooldown <= 0 && canMouthBiteTarget(target)) {
+			boolean inBiteArc = canMouthBiteTarget(target);
+			if(this.meleeCooldown <= 0 && inBiteArc) {
 				this.attackEntityAsMob(target);
 			}
 
-			if(distSq > 2.5D) {
+			if(distSq > 2.2D || !inBiteArc) {
 				wantMove = true;
 			}
 		} else {
@@ -602,7 +635,10 @@ public class EntityBoneSpider extends EntityMob {
 			this.motionX += (targetVX - this.motionX) * 0.56D;
 			this.motionY += (targetVY - this.motionY) * 0.56D;
 			this.motionZ += (targetVZ - this.motionZ) * 0.56D;
+			this.savedSurfaceVelY = this.motionY;
+			this.hasSavedSurfaceVelY = true;
 		} else {
+			this.hasSavedSurfaceVelY = false;
 			if(wantFace && target != null) {
 				slewServerForward(desX, 0.0D, desZ, 0.38D);
 			} else {
@@ -835,8 +871,12 @@ public class EntityBoneSpider extends EntityMob {
 	private boolean isClimbableBlock(int x, int y, int z) {
 		if(y < 0 || y > 255 || !this.worldObj.blockExists(x, y, z)) return false;
 		Block block = this.worldObj.getBlock(x, y, z);
-		return block != null && block.getMaterial().blocksMovement() && !block.getMaterial().isLiquid()
-				&& block.renderAsNormalBlock();
+		if(block == null || !block.getMaterial().blocksMovement() || block.getMaterial().isLiquid()) {
+			return false;
+		}
+		if(block.renderAsNormalBlock()) return true;
+		// 兼容钢格栅、玻璃、半砖、楼梯等有实心碰撞体积的建筑方块，避免酸蛛踩上格栅/甲板后丧失表面附着而原地停摆
+		return block.getCollisionBoundingBoxFromPool(this.worldObj, x, y, z) != null;
 	}
 
 	// =========================================================================
@@ -1174,7 +1214,7 @@ public class EntityBoneSpider extends EntityMob {
 		double mdz = tz - mouthZ;
 		if(mdx * mdx + mdy * mdy + mdz * mdz > 2.25D * 2.25D) return false;
 
-		return isMouthAlignedWithTarget(dx, dy, dz, 0.88D, 0.70D);
+		return isMouthAlignedWithTarget(dx, dy, dz, 0.80D, 0.55D);
 	}
 
 	/** 判断蜘蛛前向 F（口器朝向）是否正对目标向量 (dx, dy, dz)。 */
@@ -1214,14 +1254,19 @@ public class EntityBoneSpider extends EntityMob {
 			}
 			double horiz = Math.sqrt(dx * dx + dz * dz);
 			if(horiz > 0.1D) {
-				double power = enraged ? 1.48D : 1.24D;
-				this.motionX = (dx / horiz) * power + this.srvNormX * 0.24D;
-				this.motionZ = (dz / horiz) * power + this.srvNormZ * 0.24D;
-				this.motionY = MathHelper.clamp_double(0.46D + dy * 0.045D, 0.28D, 0.62D);
+				// 按目标水平距离自适应弹道初速，避免近距离一扑直接飞过头顶冲上高空
+				double basePower = MathHelper.clamp_double(horiz / 7.5D, 0.62D, 1.05D);
+				double power = enraged ? Math.min(1.18D, basePower * 1.12D) : basePower;
+				double wallPush = (this.srvNormY < 0.70D) ? 0.18D : 0.0D;
+				this.motionX = (dx / horiz) * power + this.srvNormX * wallPush;
+				this.motionZ = (dz / horiz) * power + this.srvNormZ * wallPush;
+				this.motionY = MathHelper.clamp_double(0.32D + dy * 0.05D, 0.24D, 0.44D);
 				setFlag(FLAG_ATTACHED, false);
 				setFlag(FLAG_LUNGING, true);
-				this.detachGraceTicks = 12;
-				this.pounceCooldown = enraged ? 38 : 55;
+				this.hasSavedSurfaceVelY = false;
+				this.lungeTicks = 0;
+				this.detachGraceTicks = 6;
+				this.pounceCooldown = enraged ? 42 : 60;
 				this.worldObj.playSoundAtEntity(this, "mob.spider.say", 1.15F, 0.55F);
 			}
 		}

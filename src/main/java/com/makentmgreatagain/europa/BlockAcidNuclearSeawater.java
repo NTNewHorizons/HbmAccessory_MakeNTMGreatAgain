@@ -55,8 +55,17 @@ public class BlockAcidNuclearSeawater extends BlockFluidClassic {
 	public BlockAcidNuclearSeawater(Fluid fluid) {
 		super(fluid, Material.water);
 		setBlockName("acid_nuclear_seawater");
-		setLightOpacity(3);
+		// 降低光学衰减使阳光可穿透至深海床，配合 Pass 1 半透明渲染让水面与水下清晰看见海底生物
+		setLightOpacity(1);
 		setQuantaPerBlock(5);
+	}
+
+	@Override
+	@SideOnly(Side.CLIENT)
+	public int getRenderBlockPass() {
+		// BlockFluidClassic 默认返回 0（不透明通道且关闭混合），会彻底遮挡水下实体与海床；
+		// 改为 Pass 1（与原版水一致的半透明渲染通道），确保透过海面可见海底地形与海洋生物。
+		return 1;
 	}
 
 	@Override
@@ -119,8 +128,9 @@ public class BlockAcidNuclearSeawater extends BlockFluidClassic {
 		// 组合至 [0.0, 1.0]，大洋流占 65%、中涡流占 35%
 		double blend = n1 * 0.65D + n2 * 0.35D;
 
-		// 深海轻度压暗，浅层略透亮
-		double depthFactor = (y < EuropaLostMode.SEA_LEVEL - 4) ? 0.92D : 1.0D;
+		// 平滑按深度轻度压暗（避免在 y = SEA_LEVEL - 4 处出现生硬的块状亮度跳变）
+		double depth = Math.max(0.0D, Math.min(12.0D, (double) (EuropaLostMode.SEA_LEVEL - y)));
+		double depthFactor = 1.0D - (depth / 12.0D) * 0.08D;
 
 		// R: 0.83..1.00, G: 0.88..1.00, B: 0.76..0.95 —— 暗部偏深橄榄绿，亮部偏酸黄绿
 		int r = clampByte((int) Math.round((212.0D + blend * 43.0D) * depthFactor));

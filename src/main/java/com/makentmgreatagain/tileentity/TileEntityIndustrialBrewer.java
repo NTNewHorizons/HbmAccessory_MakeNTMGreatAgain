@@ -15,6 +15,10 @@ import com.hbm.sound.AudioWrapper;
 import com.hbm.tileentity.IBufPacketReceiver;
 import com.hbm.tileentity.TileEntityMachineBase;
 import com.hbm.tileentity.TilePort.PortDef;
+import com.makentmgreatagain.alchemy_sword.AlchemySwordGrowth;
+import com.makentmgreatagain.alchemy_sword.ItemAlchemySword;
+import com.makentmgreatagain.alchemy_sword.SwordInfusionData;
+import com.makentmgreatagain.alchemy_sword.SwordInfusionEngine;
 import com.makentmgreatagain.blocks.BlockIndustrialBrewer;
 import com.makentmgreatagain.brew.BrewData;
 import com.makentmgreatagain.brew.BrewEngine;
@@ -181,7 +185,12 @@ public class TileEntityIndustrialBrewer extends TileEntityMachineBase
 		appendSlotSig(sb, slots[SLOT_ING_1]).append('|');
 		appendSlotSig(sb, slots[SLOT_ING_2]).append('|');
 		appendSlotSig(sb, slots[SLOT_ING_3]).append('|');
-		appendSlotSig(sb, slots[SLOT_CATALYST]);
+		appendSlotSig(sb, slots[SLOT_CATALYST]).append('|');
+		if(isAlchemySwordInput(slots[SLOT_BOTTLE_IN])) {
+			sb.append("SWORD:").append(AlchemySwordGrowth.getStage(slots[SLOT_BOTTLE_IN]));
+		} else {
+			sb.append("BOTTLE");
+		}
 		return sb.toString();
 	}
 
@@ -207,23 +216,39 @@ public class TileEntityIndustrialBrewer extends TileEntityMachineBase
 		return st.getItem() instanceof ItemIndustrialBottle && st.getItemDamage() == ItemIndustrialBottle.META_EMPTY;
 	}
 
+	private boolean isAlchemySwordInput(ItemStack st) {
+		return st != null && st.stackSize > 0 && st.getItem() instanceof ItemAlchemySword;
+	}
+
 	private boolean hasAnyIngredient() {
 		return (slots[SLOT_ING_1] != null && slots[SLOT_ING_1].stackSize > 0)
 				|| (slots[SLOT_ING_2] != null && slots[SLOT_ING_2].stackSize > 0)
 				|| (slots[SLOT_ING_3] != null && slots[SLOT_ING_3].stackSize > 0);
 	}
 
-	/** 判断当前是否具备自动酿造条件（缺电、缺液、缺空瓶、输出槽满或纯水无配料时自动待机）。 */
+	/** 判断当前是否具备自动酿造或剑淬炼条件（剑淬炼静默按剑自身阶段门控，不在 GUI 中报错）。 */
 	public boolean canBrewNow() {
 		if(!com.makentmgreatagain.hook.EuropaMachineEnvHook.canOperatePrecisionOrChem(this)) return false;
 		if(power < POWER_PER_TICK) return false;
 		if(tanks[0].getFill() < FLUID_PER_BOTTLE) return false;
+		if(slots[SLOT_BOTTLE_OUT] != null) return false;
+
+		if(isAlchemySwordInput(slots[SLOT_BOTTLE_IN])) {
+			FluidType base = tanks[0].getTankType();
+			if(base == null || base == Fluids.NONE) return false;
+			int swordStage = AlchemySwordGrowth.getStage(slots[SLOT_BOTTLE_IN]);
+			if(swordStage < AlchemySwordGrowth.STAGE_FLUID_UNLOCK) return false;
+			if(swordStage < AlchemySwordGrowth.STAGE_FULL_UNLOCK) {
+				// 5 <= stage < 10：仅当配料槽全空时才启动纯基底流体淬炼，有配料则静默待机
+				return !hasAnyIngredient();
+			}
+			// stage >= 10：允许基底流体 + 0~3 格配料 + 催陈槽 + 三联旋钮完整淬炼
+			return true;
+		}
+
 		if(!isEmptyBottleInput(slots[SLOT_BOTTLE_IN])) return false;
 		// 纯水至少需要放 1 样配料；乙醇/重水/经验液等特色流体支持纯流体精馏或特调
 		if(tanks[0].getTankType() == Fluids.WATER && !hasAnyIngredient()) return false;
-
-		// 每瓶具有独立批次号与发酵随机风味，成品槽非空时自动待机等待取出或管道抽走，避免卡在 99% 空耗电
-		if(slots[SLOT_BOTTLE_OUT] != null) return false;
 		return true;
 	}
 
@@ -324,6 +349,10 @@ public class TileEntityIndustrialBrewer extends TileEntityMachineBase
 	}
 
 	private void completeOneBottle() {
+		if(isAlchemySwordInput(slots[SLOT_BOTTLE_IN])) {
+			completeSwordInfusion();
+			return;
+		}
 		ItemStack[] ingSnaps = new ItemStack[3];
 		for(int i = 0; i < 3; i++) {
 			if(slots[SLOT_ING_1 + i] != null && slots[SLOT_ING_1 + i].stackSize > 0) {
@@ -429,6 +458,75 @@ public class TileEntityIndustrialBrewer extends TileEntityMachineBase
 		}
 
 		this.lastBrewed = result;
+		resetBrewProgressKeepTemp();
+		this.activeBrewSignature = computeBrewSignature();
+		markDirty();
+	}
+
+	/** 完成一次淬炼魔剑工业酿造淬炼：仅覆盖特调属性组，永久保留剑身阶段（stage）与经验（xp）。 */
+	private void completeSwordInfusion() {
+		ItemStack swordIn = slots[SLOT_BOTTLE_IN];
+		if(!isAlchemySwordInput(swordIn)) {
+			resetBrewProgressKeepTemp();
+			return;
+		}
+		if(slots[SLOT_BOTTLE_OUT] != null) {
+			progress = maxProgress - 1;
+			return;
+		}
+
+		int swordStage = AlchemySwordGrowth.getStage(swordIn);
+		if(swordStage < AlchemySwordGrowth.STAGE_FLUID_UNLOCK
+				|| (swordStage < AlchemySwordGrowth.STAGE_FULL_UNLOCK && hasAnyIngredient())) {
+			resetBrewProgressKeepTemp();
+			return;
+		}
+
+		boolean full = swordStage >= AlchemySwordGrowth.STAGE_FULL_UNLOCK;
+		ItemStack[] ingSnaps = new ItemStack[3];
+		if(full) {
+			for(int i = 0; i < 3; i++) {
+				if(slots[SLOT_ING_1 + i] != null && slots[SLOT_ING_1 + i].stackSize > 0) {
+					ingSnaps[i] = slots[SLOT_ING_1 + i].copy();
+					ingSnaps[i].stackSize = 1;
+				}
+			}
+		}
+		ItemStack catSnap = (full && slots[SLOT_CATALYST] != null) ? slots[SLOT_CATALYST].copy() : null;
+
+		SwordInfusionData infused = SwordInfusionEngine.evaluate(
+				swordStage, tanks[0].getTankType(), ingSnaps, catSnap,
+				routeId, tempTier, agingTier);
+
+		ItemStack swordOut = swordIn.copy();
+		swordOut.stackSize = 1;
+		infused.writeToStack(swordOut);
+
+		slots[SLOT_BOTTLE_OUT] = swordOut;
+		slots[SLOT_BOTTLE_IN].stackSize--;
+		if(slots[SLOT_BOTTLE_IN].stackSize <= 0) {
+			slots[SLOT_BOTTLE_IN] = null;
+		}
+
+		batchCounter++;
+		tanks[0].setFill(Math.max(0, tanks[0].getFill() - FLUID_PER_BOTTLE));
+
+		if(full) {
+			for(int i = 0; i < 3; i++) {
+				ItemStack st = slots[SLOT_ING_1 + i];
+				if(st != null && st.stackSize > 0) {
+					st.stackSize--;
+					if(st.stackSize <= 0) slots[SLOT_ING_1 + i] = null;
+				}
+			}
+			if(slots[SLOT_CATALYST] != null
+					&& BrewRegistry.getVesselType(slots[SLOT_CATALYST]) != BrewRegistry.VESSEL_NONE
+					&& !BrewRegistry.isVesselReusable(slots[SLOT_CATALYST])) {
+				slots[SLOT_CATALYST].stackSize--;
+				if(slots[SLOT_CATALYST].stackSize <= 0) slots[SLOT_CATALYST] = null;
+			}
+		}
+
 		resetBrewProgressKeepTemp();
 		this.activeBrewSignature = computeBrewSignature();
 		markDirty();
@@ -677,9 +775,10 @@ public class TileEntityIndustrialBrewer extends TileEntityMachineBase
 		if(stack == null || ItemIndustrialBottle.isBlind(stack)) return false;
 		if(slot == SLOT_BOTTLE_OUT || slot == SLOT_BYPRODUCT) return false;
 		if(slot == SLOT_FLUID_ID) return stack.getItem() instanceof IItemFluidIdentifier;
-		if(slot == SLOT_BOTTLE_IN) return isEmptyBottleInput(stack);
+		if(slot == SLOT_BOTTLE_IN) return isEmptyBottleInput(stack) || isAlchemySwordInput(stack);
+		if(slot == SLOT_CATALYST) return !isAlchemySwordInput(stack);
 		if(slot >= SLOT_ING_1 && slot <= SLOT_ING_3) {
-			if(isEmptyBottleInput(stack)) return false;
+			if(isEmptyBottleInput(stack) || isAlchemySwordInput(stack)) return false;
 			return BrewRegistry.isAllowedIngredient(stack);
 		}
 		return true;

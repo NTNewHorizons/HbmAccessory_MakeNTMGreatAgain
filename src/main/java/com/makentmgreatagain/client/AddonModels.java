@@ -804,6 +804,40 @@ public class AddonModels {
 		return selectiveIntake;
 	}
 
+	/** 英雄剑系列 5 套递进 3D 核能骑士圣剑 VBO 模型（1~2 残剑 / 3~7 重铸 / 8~12 核炼展翼 / 13~15 星能 / 16 终极英雄钢剑） */
+	private static final IModelCustom[] HERO_SWORD_MODELS = new IModelCustom[5];
+	private static final ResourceLocation[] HERO_SWORD_3D_TEX = new ResourceLocation[16];
+	private static final Map<String, ResourceLocation> HERO_BLANK_3D_TEX = new HashMap<String, ResourceLocation>();
+
+	public static IModelCustom heroSwordModel(int tier) {
+		int idx = Math.max(0, Math.min(4, tier - 1));
+		if(HERO_SWORD_MODELS[idx] == null) {
+			HERO_SWORD_MODELS[idx] = FastObjModel.load(new ResourceLocation(
+					MakeNTMGreatAgain.MODID, "models/weapons/hero_sword_t" + (idx + 1) + ".obj"));
+		}
+		return HERO_SWORD_MODELS[idx];
+	}
+
+	public static ResourceLocation heroSwordStageTexture(int stage) {
+		int idx = Math.max(0, Math.min(15, stage - 1));
+		if(HERO_SWORD_3D_TEX[idx] == null) {
+			String num = (idx + 1 < 10) ? ("0" + (idx + 1)) : Integer.toString(idx + 1);
+			HERO_SWORD_3D_TEX[idx] = new ResourceLocation(
+					MakeNTMGreatAgain.MODID, "textures/models/weapons/hero_sword_3d_" + num + ".png");
+		}
+		return HERO_SWORD_3D_TEX[idx];
+	}
+
+	public static ResourceLocation heroBlankTexture(String key) {
+		ResourceLocation loc = HERO_BLANK_3D_TEX.get(key);
+		if(loc == null) {
+			loc = new ResourceLocation(
+					MakeNTMGreatAgain.MODID, "textures/models/weapons/" + key + ".png");
+			HERO_BLANK_3D_TEX.put(key, loc);
+		}
+		return loc;
+	}
+
 	/** 后台线程异步预解析重型机器 OBJ 的 CPU 网格数据，消除首次打开机器创造栏时的卡顿。 */
 	public static void preparseHeavyModelsCpu() {
 		FastObjModel.preparseAsync(
@@ -839,7 +873,12 @@ public class AddonModels {
 				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/industrial_fermenter.obj"),
 				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/industrial_brewer.obj"),
 				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/air_scrubber.obj"),
-				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/selective_intake.obj")
+				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/selective_intake.obj"),
+				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/weapons/hero_sword_t1.obj"),
+				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/weapons/hero_sword_t2.obj"),
+				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/weapons/hero_sword_t3.obj"),
+				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/weapons/hero_sword_t4.obj"),
+				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/weapons/hero_sword_t5.obj")
 		);
 	}
 }

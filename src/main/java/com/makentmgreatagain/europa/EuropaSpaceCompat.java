@@ -97,6 +97,10 @@ public final class EuropaSpaceCompat {
 	private static Method mBlobHasPressure = null;
 	private static Method mBlobConsume = null;
 	private static Method mFtGaseousCapture = null;
+	private static Method mCelestialEmitGas = null;
+	private static Field fCbtAtmoFluids = null;
+	private static Field fAtmoEntryFluid = null;
+	private static Field fAtmoEntryPressure = null;
 	private static Class<?> cIAtmosphereProvider = null;
 	private static FluidType cachedSpaceEarthAir = null;
 
@@ -992,6 +996,16 @@ public final class EuropaSpaceCompat {
 				mProviderFluidPressure = cIAtmosphereProvider.getMethod("getFluidPressure");
 				Class<?> cFtGas = Class.forName("com.hbm.inventory.fluid.trait.FT_Gaseous");
 				mFtGaseousCapture = cFtGas.getMethod("capture", World.class, FluidType.class, double.class);
+				try {
+					Class<?> cBody = Class.forName("com.hbm.dim.CelestialBody");
+					mCelestialEmitGas = cBody.getMethod("emitGas", World.class, FluidType.class, double.class);
+				} catch(Throwable ignored) {}
+				try {
+					fCbtAtmoFluids = cAtmo.getField("fluids");
+					Class<?> cEntry = Class.forName("com.hbm.dim.trait.CBT_Atmosphere$FluidEntry");
+					fAtmoEntryFluid = cEntry.getField("fluid");
+					fAtmoEntryPressure = cEntry.getField("pressure");
+				} catch(Throwable ignored) {}
 			}
 		} catch(Throwable ignored) {
 			chunkAtmoProxy = null;
@@ -1008,6 +1022,10 @@ public final class EuropaSpaceCompat {
 			mProviderFluidType = null;
 			mProviderFluidPressure = null;
 			mFtGaseousCapture = null;
+			mCelestialEmitGas = null;
+			fCbtAtmoFluids = null;
+			fAtmoEntryFluid = null;
+			fAtmoEntryPressure = null;
 			cIAtmosphereProvider = null;
 		}
 	}
@@ -1070,6 +1088,57 @@ public final class EuropaSpaceCompat {
 			return true;
 		} catch(Throwable ignored) {}
 		return false;
+	}
+
+	/** 航天版室外行星大气排放：无流体类型限制地将指定 mB 流体注入当前维度的 {@code CBT_Atmosphere}。 */
+	public static boolean emitGasToSpaceAtmosphere(World world, FluidType type, double amountMb) {
+		if(world == null || world.isRemote || type == null || type == Fluids.NONE || amountMb <= 0.0D || !isSpaceModLoaded()) {
+			return false;
+		}
+		ensureAtmosphereReflection();
+		if(mCelestialEmitGas == null) return false;
+		try {
+			mCelestialEmitGas.invoke(null, world, type, Double.valueOf(amountMb));
+			return true;
+		} catch(Throwable ignored) {
+			return false;
+		}
+	}
+
+	/** 读取航天版指定坐标处的 {@code CBT_Atmosphere} 各气体分压表（流体名 -> atm），供可调节通风口 HUD 展示。 */
+	public static Map<String, Double> readSpaceAtmosphereEntries(World world, int x, int y, int z) {
+		if(world == null || !isSpaceModLoaded()) return null;
+		ensureAtmosphereReflection();
+		if(chunkAtmoProxy == null || mGetAtmoCoords == null || fCbtAtmoFluids == null
+				|| fAtmoEntryFluid == null || fAtmoEntryPressure == null) {
+			return null;
+		}
+		try {
+			Object atmo = mGetAtmoCoords.invoke(chunkAtmoProxy, world,
+					Integer.valueOf(x), Integer.valueOf(y), Integer.valueOf(z));
+			if(atmo == null) return null;
+			Object rawList = fCbtAtmoFluids.get(atmo);
+			if(!(rawList instanceof java.util.List<?>)) return null;
+			java.util.List<?> entries = (java.util.List<?>) rawList;
+			Map<String, Double> out = new java.util.LinkedHashMap<String, Double>();
+			for(int i = 0; i < entries.size(); i++) {
+				Object entry = entries.get(i);
+				if(entry == null) continue;
+				Object fObj = fAtmoEntryFluid.get(entry);
+				Object pObj = fAtmoEntryPressure.get(entry);
+				if(!(fObj instanceof FluidType) || !(pObj instanceof Number)) continue;
+				double p = ((Number) pObj).doubleValue();
+				if(p <= 0.0001D) continue;
+				FluidType ft = (FluidType) fObj;
+				String name = ft.getName();
+				if(name == null || name.isEmpty()) continue;
+				Double prev = out.get(name);
+				out.put(name, Double.valueOf((prev != null ? prev.doubleValue() : 0.0D) + p));
+			}
+			return out;
+		} catch(Throwable ignored) {
+			return null;
+		}
 	}
 
 	/**

@@ -39,27 +39,10 @@ public class RenderSeabedCentipede extends Render {
 		return TEX_BASE;
 	}
 
-	private static boolean isCentipedeHiddenUnderAcidSea(EntitySeabedCentipede cent, float partialTicks) {
-		if(cent == null || cent.worldObj == null || ModBlocks.acid_nuclear_seawater == null) return false;
-		if(RenderEuropaFish.isCameraInAcidSea(partialTicks)) return false;
-		int segCount = cent.getSegmentCount();
-		for(int i = 0; i < segCount; i++) {
-			int bx = MathHelper.floor_double(cent.segX[i]);
-			int by = MathHelper.floor_double(cent.segY[i] + 0.55D);
-			int bz = MathHelper.floor_double(cent.segZ[i]);
-			if(cent.worldObj.getBlock(bx, by, bz) != ModBlocks.acid_nuclear_seawater) {
-				// 只要任意体节探出液面（例如爬岸/爬墙），立即完整渲染
-				return false;
-			}
-		}
-		return true;
-	}
-
 	@Override
 	public void doRender(Entity entity, double x, double y, double z, float entityYaw, float partialTicks) {
 		if(!(entity instanceof EntitySeabedCentipede)) return;
 		EntitySeabedCentipede cent = (EntitySeabedCentipede) entity;
-		if(isCentipedeHiddenUnderAcidSea(cent, partialTicks)) return;
 
 		int segCount = cent.getSegmentCount();
 		double ex = cent.lastTickPosX + (cent.posX - cent.lastTickPosX) * partialTicks;
@@ -90,19 +73,20 @@ public class RenderSeabedCentipede extends Render {
 		if(!cent.isInvisible()) {
 			float savedLightX = OpenGlHelper.lastBrightnessX;
 			float savedLightY = OpenGlHelper.lastBrightnessY;
-			GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT | GL11.GL_POLYGON_BIT | GL11.GL_FOG_BIT);
+			GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT | GL11.GL_POLYGON_BIT);
 			try {
 				this.bindTexture(TEX_GLOW);
-				GL11.glFog(GL11.GL_FOG_COLOR, RenderEuropaFlier.BLACK_FOG_COLOR);
+				GL11.glEnable(GL11.GL_ALPHA_TEST);
+				GL11.glAlphaFunc(GL11.GL_GREATER, 0.05F);
 				GL11.glEnable(GL11.GL_BLEND);
-				GL11.glDisable(GL11.GL_ALPHA_TEST);
-				GL11.glBlendFunc(GL11.GL_ONE, GL11.GL_ONE);
+				GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
 				GL11.glDepthMask(false);
 				GL11.glDisable(GL11.GL_LIGHTING);
 				GL11.glEnable(GL11.GL_POLYGON_OFFSET_FILL);
 				GL11.glPolygonOffset(-1.0F, -1.0F);
 				OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, 240.0F, 240.0F);
-				GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+				float glowIntensity = (!RenderEuropaFish.isCameraInAcidSea(partialTicks) && RenderEuropaFish.isEntityInAcidSea(cent)) ? 0.55F : 1.0F;
+				GL11.glColor4f(1.0F, 1.0F, 1.0F, glowIntensity);
 
 				GL11.glPushMatrix();
 				renderAllSegments(cent, segCount, x, y, z, ex, ey, ez, walkPhase, biting, ageInTicks, partialTicks, scale);
@@ -117,10 +101,6 @@ public class RenderSeabedCentipede extends Render {
 
 	@Override
 	public void doRenderShadowAndFire(Entity entity, double x, double y, double z, float yaw, float partialTicks) {
-		if(entity instanceof EntitySeabedCentipede
-				&& isCentipedeHiddenUnderAcidSea((EntitySeabedCentipede) entity, partialTicks)) {
-			return;
-		}
 		super.doRenderShadowAndFire(entity, x, y, z, yaw, partialTicks);
 	}
 

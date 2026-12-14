@@ -726,9 +726,22 @@ public final class EuropaSaveRecipeController {
 
 	@SuppressWarnings("unchecked")
 	private static void hideVanillaIntakeRecipes() {
-		if(com.hbm.blocks.ModBlocks.machine_intake == null) return;
-		Item targetItem = Item.getItemFromBlock(com.hbm.blocks.ModBlocks.machine_intake);
-		if(targetItem == null) return;
+		Set<Item> hiddenItems = new HashSet<Item>();
+		if(com.hbm.blocks.ModBlocks.machine_intake != null) {
+			Item intakeItem = Item.getItemFromBlock(com.hbm.blocks.ModBlocks.machine_intake);
+			if(intakeItem != null) hiddenItems.add(intakeItem);
+		}
+		// 航天版模式下同步禁用原版通风口 (ModBlocks.air_vent) 配方，统一改用附属「可调节通风口」
+		try {
+			Field fAirVent = com.hbm.blocks.ModBlocks.class.getField("air_vent");
+			Object val = fAirVent.get(null);
+			if(val instanceof net.minecraft.block.Block) {
+				Item ventItem = Item.getItemFromBlock((net.minecraft.block.Block) val);
+				if(ventItem != null) hiddenItems.add(ventItem);
+			}
+		} catch(Throwable ignored) {}
+
+		if(hiddenItems.isEmpty()) return;
 		List<IRecipe> list = CraftingManager.getInstance().getRecipeList();
 		if(list == null) return;
 		Iterator<IRecipe> it = list.iterator();
@@ -736,7 +749,7 @@ public final class EuropaSaveRecipeController {
 			IRecipe rec = it.next();
 			if(rec == null) continue;
 			ItemStack out = rec.getRecipeOutput();
-			if(out != null && out.getItem() == targetItem) {
+			if(out != null && hiddenItems.contains(out.getItem())) {
 				HIDDEN_VANILLA_RECIPES.add(rec);
 				it.remove();
 			}

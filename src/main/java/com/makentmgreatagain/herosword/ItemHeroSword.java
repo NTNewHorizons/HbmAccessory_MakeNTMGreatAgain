@@ -161,6 +161,26 @@ public class ItemHeroSword extends ItemSwordAbility {
 		HeroSwordGrowth.syncPlayerAndStack((EntityPlayer) entity, stack);
 	}
 
+	/* ===================== 挥剑手感音效反馈 ===================== */
+
+	@Override
+	public boolean onEntitySwing(EntityLivingBase entityLiving, ItemStack stack) {
+		if(entityLiving != null && entityLiving.worldObj != null && !entityLiving.worldObj.isRemote
+				&& !entityLiving.isSwingInProgress && this.stage >= 3) {
+			if(this.stage >= 13) {
+				entityLiving.worldObj.playSoundAtEntity(entityLiving, "random.bow", 0.28F, 0.92F + entityLiving.getRNG().nextFloat() * 0.14F);
+				if(this.stage == 16) {
+					entityLiving.worldObj.playSoundAtEntity(entityLiving, "random.orb", 0.12F, 1.75F + entityLiving.getRNG().nextFloat() * 0.20F);
+				}
+			} else if(this.stage >= 8) {
+				entityLiving.worldObj.playSoundAtEntity(entityLiving, "random.bow", 0.24F, 1.15F + entityLiving.getRNG().nextFloat() * 0.14F);
+			} else {
+				entityLiving.worldObj.playSoundAtEntity(entityLiving, "random.bow", 0.18F, 1.42F + entityLiving.getRNG().nextFloat() * 0.16F);
+			}
+		}
+		return super.onEntitySwing(entityLiving, stack);
+	}
+
 	/* ===================== 近战命中（无限耐久 + HBM 词条）===================== */
 
 	@Override

@@ -516,7 +516,8 @@ public final class EuropaStormManager {
 			if(ent instanceof EntityPlayer) {
 				EntityPlayer p = (EntityPlayer) ent;
 				if(p.capabilities.isCreativeMode && p.capabilities.isFlying) continue;
-				if(p.ridingEntity instanceof EntityAcidHoverboat) continue;
+				if(p.ridingEntity instanceof EntityAcidHoverboat
+						|| p.ridingEntity instanceof com.makentmgreatagain.europa.entity.EntityAcidPitcher) continue;
 			}
 
 			int ex = MathHelper.floor_double(ent.posX);
@@ -588,8 +589,9 @@ public final class EuropaStormManager {
 			if(!world.blockExists(cx, cy, cz)) continue;
 			Block blk = world.getBlock(cx, cy, cz);
 			if(!isStormVulnerableMachine(world, te, blk, cx, cy, cz)) continue;
-			// 所有防御炮塔在暴风中免疫风蚀损毁（但露天酸雨仍会正常腐蚀）
+			// 所有防御炮塔与多用途大气采集机在暴风中免疫风蚀损毁（但露天酸雨仍会正常腐蚀）
 			if(isTurretMachine(te, blk)) continue;
+			if(te instanceof com.makentmgreatagain.tileentity.TileEntitySelectiveIntake) continue;
 
 			// 正压洁净室内完全受墙体与气压保护
 			if(EuropaCleanRoomManager.getAtmosphereHaze(world, cx, cy, cz) < 0.35F) continue;

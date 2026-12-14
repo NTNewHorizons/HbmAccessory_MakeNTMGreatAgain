@@ -21,6 +21,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.potion.Potion;
 import net.minecraft.potion.PotionEffect;
+import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.util.DamageSource;
 import net.minecraft.util.EnumChatFormatting;
@@ -305,7 +306,7 @@ public class EntityAcidPitcher extends EntityMob {
 
 	@Override
 	public void onDeath(DamageSource cause) {
-		if(!this.worldObj.isRemote && this.trappedEntityId != -1) {
+		if(!this.worldObj.isRemote && (this.trappedEntityId != -1 || this.riddenByEntity != null)) {
 			spitOutTrappedTarget(false);
 		}
 		super.onDeath(cause);
@@ -313,10 +314,43 @@ public class EntityAcidPitcher extends EntityMob {
 
 	@Override
 	public void setDead() {
-		if(!this.worldObj.isRemote && this.trappedEntityId != -1) {
+		if(!this.worldObj.isRemote && (this.trappedEntityId != -1 || this.riddenByEntity != null)) {
 			spitOutTrappedTarget(false);
 		}
 		super.setDead();
+	}
+
+	@Override
+	public double getMountedYOffset() {
+		// EntityPlayer.getYOffset() = yOffset - 0.5F，+0.55D 使双端玩家脚底精确落在 posY + 0.05D 囊腔内
+		return 0.55D;
+	}
+
+	@Override
+	public void updateRiderPosition() {
+		if(this.riddenByEntity != null) {
+			this.riddenByEntity.setPosition(
+					this.posX,
+					this.posY + this.getMountedYOffset() + this.riddenByEntity.getYOffset(),
+					this.posZ);
+			this.riddenByEntity.fallDistance = 0.0F;
+		}
+	}
+
+	@Override
+	public boolean canRiderInteract() {
+		// 允许被吞玩家在囊腔内直接挥砍捕酸笼本体以打满挣脱伤害阈值
+		return true;
+	}
+
+	@Override
+	public boolean shouldRiderSit() {
+		return false;
+	}
+
+	@Override
+	public boolean shouldDismountInWater(Entity rider) {
+		return false;
 	}
 
 	@Override
@@ -367,7 +401,7 @@ public class EntityAcidPitcher extends EntityMob {
 
 	private void tickServerBehavior() {
 		if(this.getHealth() <= 0.0F) {
-			if(this.trappedEntityId != -1) spitOutTrappedTarget(false);
+			if(this.trappedEntityId != -1 || this.riddenByEntity != null) spitOutTrappedTarget(false);
 			return;
 		}
 
@@ -379,6 +413,9 @@ public class EntityAcidPitcher extends EntityMob {
 		}
 
 		byte state = getPitcherState();
+		if(state != STATE_SNAP && state != STATE_ENGULF && this.riddenByEntity != null) {
+			this.riddenByEntity.mountEntity(null);
+		}
 		if(state == STATE_IDLE) {
 			if(this.grabCooldown <= 0 && (this.ticksExisted % 3) == 0) {
 				if(isTamed()) {
@@ -422,6 +459,14 @@ public class EntityAcidPitcher extends EntityMob {
 		setTrappedEntityId(target.getEntityId());
 		this.engulfDamageTaken = 0.0F;
 		setPitcherState(STATE_SNAP);
+		if(target instanceof EntityPlayer) {
+			// 多人服下改用原生骑乘通道约束玩家，彻底避免每 tick 改写 pos / 刷 S08PacketPlayerPosLook 引发 hasMoved 锁死与假丢包
+			target.fallDistance = 0.0F;
+			target.motionX = 0.0D;
+			target.motionY = 0.0D;
+			target.motionZ = 0.0D;
+			target.mountEntity(this);
+		}
 		this.worldObj.playSoundAtEntity(this, "mob.slime.big", 1.15F, 0.72F);
 	}
 
@@ -505,15 +550,28 @@ public class EntityAcidPitcher extends EntityMob {
 			releaseClean();
 			return;
 		}
-		double t = Math.min(1.0D, this.stateTicks / 6.0D);
-		double tx = target.posX + (this.posX - target.posX) * Math.min(1.0D, 0.45D + t * 0.55D);
-		double ty = target.posY + ((this.posY + 0.04D) - target.posY) * Math.min(1.0D, 0.45D + t * 0.55D);
-		double tz = target.posZ + (this.posZ - target.posZ) * Math.min(1.0D, 0.45D + t * 0.55D);
-		holdTargetAt(target, tx, ty, tz, this.stateTicks == 1 || this.stateTicks >= 6);
+		if(target instanceof EntityPlayer) {
+			if(target.ridingEntity != this) {
+				if(target.getDistanceSqToEntity(this) > 36.0D) {
+					releaseClean();
+					return;
+				}
+				target.mountEntity(this);
+			}
+			target.fallDistance = 0.0F;
+		} else {
+			double t = Math.min(1.0D, this.stateTicks / 6.0D);
+			double tx = target.posX + (this.posX - target.posX) * Math.min(1.0D, 0.45D + t * 0.55D);
+			double ty = target.posY + ((this.posY + 0.04D) - target.posY) * Math.min(1.0D, 0.45D + t * 0.55D);
+			double tz = target.posZ + (this.posZ - target.posZ) * Math.min(1.0D, 0.45D + t * 0.55D);
+			holdMobAt(target, tx, ty, tz);
+		}
 
 		if(this.stateTicks >= 6) {
 			setPitcherState(STATE_ENGULF);
-			holdTargetAt(target, this.posX, this.posY + 0.04D, this.posZ, true);
+			if(!(target instanceof EntityPlayer)) {
+				holdMobAt(target, this.posX, this.posY + 0.04D, this.posZ);
+			}
 			this.worldObj.playSoundAtEntity(this, "mob.zombie.wood", 0.95F, 0.62F);
 		}
 	}
@@ -521,6 +579,9 @@ public class EntityAcidPitcher extends EntityMob {
 	private void tickServerEngulf() {
 		EntityLivingBase target = getTrappedLiving();
 		if(target == null) {
+			if(this.riddenByEntity != null) {
+				this.riddenByEntity.mountEntity(null);
+			}
 			// 被吞的敌对怪/酸鸦消化死亡 → 蓄酸 + 回血 + 产生的工业化肥存入体内待玩家右键领取
 			if(isTamed()) {
 				setAcidLevel(this.acidCharge + 35);
@@ -541,14 +602,12 @@ public class EntityAcidPitcher extends EntityMob {
 			return;
 		}
 
-		double dxC = target.posX - this.posX;
-		double dyC = target.posY - (this.posY + 0.04D);
-		double dzC = target.posZ - this.posZ;
-		boolean needNetSnap = (dxC * dxC + dzC * dzC > 0.55D * 0.55D) || Math.abs(dyC) > 0.65D;
-		holdTargetAt(target, this.posX, this.posY + 0.04D, this.posZ, needNetSnap);
-
 		if(target instanceof EntityPlayer) {
 			EntityPlayer p = (EntityPlayer) target;
+			if(p.ridingEntity != this) {
+				p.mountEntity(this);
+			}
+			p.fallDistance = 0.0F;
 			if((this.stateTicks % 15) == 5) {
 				float dmg = computeDigestDamage(p);
 				p.attackEntityFrom(DMG_ACID_PITCHER, dmg);
@@ -562,6 +621,7 @@ public class EntityAcidPitcher extends EntityMob {
 				spitOutTrappedTarget(true);
 			}
 		} else {
+			holdMobAt(target, this.posX, this.posY + 0.04D, this.posZ);
 			if((this.stateTicks % 12) == 4) {
 				target.hurtResistantTime = 0;
 				target.attackEntityFrom(DMG_ACID_PITCHER, 10.0F);
@@ -712,18 +772,40 @@ public class EntityAcidPitcher extends EntityMob {
 		return living;
 	}
 
-	private void holdTargetAt(EntityLivingBase target, double x, double y, double z, boolean syncNet) {
+	private void holdMobAt(EntityLivingBase target, double x, double y, double z) {
 		target.motionX = 0.0D;
 		target.motionY = 0.0D;
 		target.motionZ = 0.0D;
 		target.fallDistance = 0.0F;
 		target.setPosition(x, y, z);
-		if(syncNet && target instanceof EntityPlayerMP) {
-			EntityPlayerMP mp = (EntityPlayerMP) target;
-			if(mp.playerNetServerHandler != null) {
-				mp.playerNetServerHandler.setPlayerLocation(x, y, z, target.rotationYaw, target.rotationPitch);
+	}
+
+	private double[] findSafeSpitOutPos(EntityLivingBase target) {
+		double hw = Math.max(0.3D, target.width * 0.5D);
+		double h = Math.max(1.8D, target.height);
+		double baseAngle = Math.atan2(this.spitDirZ, this.spitDirX);
+		double[] dists = new double[] { 2.65D, 2.25D, 1.85D };
+		double[] angleOffsets = new double[] {
+				0.0D, 0.5236D, -0.5236D, 1.0472D, -1.0472D, 1.5708D, -1.5708D, 2.0944D, -2.0944D, 3.1416D
+		};
+		for(int ai = 0; ai < angleOffsets.length; ai++) {
+			double ang = baseAngle + angleOffsets[ai];
+			double cos = Math.cos(ang);
+			double sin = Math.sin(ang);
+			for(int di = 0; di < dists.length; di++) {
+				double cx = this.posX + cos * dists[di];
+				double cz = this.posZ + sin * dists[di];
+				for(int dy = 0; dy <= 2; dy++) {
+					double cy = this.posY + 0.55D + dy * 0.85D;
+					AxisAlignedBB box = AxisAlignedBB.getBoundingBox(
+							cx - hw, cy, cz - hw, cx + hw, cy + h, cz + hw);
+					if(this.worldObj.getCollidingBoundingBoxes(target, box).isEmpty()) {
+						return new double[] { cx, cy, cz };
+					}
+				}
 			}
 		}
+		return new double[] { this.posX, this.posY + 3.15D, this.posZ };
 	}
 
 	private float computeDigestDamage(EntityPlayer p) {
@@ -738,24 +820,45 @@ public class EntityAcidPitcher extends EntityMob {
 
 	private void spitOutTrappedTarget(boolean enterSpitAnim) {
 		EntityLivingBase target = getTrappedLiving();
+		Entity rider = this.riddenByEntity;
+		if(target == null && rider instanceof EntityLivingBase) {
+			target = (EntityLivingBase) rider;
+		}
 		setTrappedEntityId(-1);
 		setTongueTick(0);
 		this.engulfDamageTaken = 0.0F;
 		this.grabCooldown = isTamed() ? 45 : 130;
 
-		if(target != null) {
-			double outX = this.posX + this.spitDirX * 2.75D;
-			double outY = this.posY + 0.75D;
-			double outZ = this.posZ + this.spitDirZ * 2.75D;
-			target.setPosition(outX, outY, outZ);
-			target.motionX = this.spitDirX * 0.65D;
-			target.motionY = 0.45D;
-			target.motionZ = this.spitDirZ * 0.65D;
-			target.velocityChanged = true;
-			if(target instanceof EntityPlayerMP && ((EntityPlayerMP) target).playerNetServerHandler != null) {
-				((EntityPlayerMP) target).playerNetServerHandler.setPlayerLocation(
-						outX, outY, outZ, target.rotationYaw, target.rotationPitch);
+		if(rider != null) {
+			rider.mountEntity(null);
+		}
+
+		if(target != null && target.isEntityAlive()) {
+			double[] out = findSafeSpitOutPos(target);
+			double outX = out[0];
+			double outY = out[1];
+			double outZ = out[2];
+			double dirX = outX - this.posX;
+			double dirZ = outZ - this.posZ;
+			double dLen = Math.sqrt(dirX * dirX + dirZ * dirZ);
+			if(dLen > 0.05D) {
+				dirX /= dLen;
+				dirZ /= dLen;
+			} else {
+				dirX = this.spitDirX;
+				dirZ = this.spitDirZ;
 			}
+			target.fallDistance = 0.0F;
+			if(target instanceof EntityPlayerMP && ((EntityPlayerMP) target).playerNetServerHandler != null) {
+				EntityPlayerMP mp = (EntityPlayerMP) target;
+				mp.playerNetServerHandler.setPlayerLocation(outX, outY, outZ, mp.rotationYaw, mp.rotationPitch);
+			} else {
+				target.setPosition(outX, outY, outZ);
+			}
+			target.motionX = dirX * 0.55D;
+			target.motionY = 0.42D;
+			target.motionZ = dirZ * 0.55D;
+			target.velocityChanged = true;
 		}
 		this.worldObj.playSoundAtEntity(this, "mob.slime.big", 1.2F, 1.15F);
 		this.worldObj.playSoundAtEntity(this, "random.fizz", 0.9F, 0.85F);
@@ -767,6 +870,9 @@ public class EntityAcidPitcher extends EntityMob {
 	}
 
 	private void releaseClean() {
+		if(this.riddenByEntity != null) {
+			this.riddenByEntity.mountEntity(null);
+		}
 		setTrappedEntityId(-1);
 		setTongueTick(0);
 		this.engulfDamageTaken = 0.0F;
@@ -951,24 +1057,6 @@ public class EntityAcidPitcher extends EntityMob {
 		this.lidOpen += (targetLid - this.lidOpen) * (st == STATE_SNAP || st == STATE_SPIT || st == STATE_TONGUE ? 0.48F : 0.18F);
 		this.bellyBulge += (targetBulge - this.bellyBulge) * 0.24F;
 		this.recoilBlend += (targetRecoil - this.recoilBlend) * 0.28F;
-
-		if(st == STATE_ENGULF || st == STATE_SNAP) {
-			int tid = getTrappedEntityId();
-			if(tid != -1) {
-				Entity trapped = this.worldObj.getEntityByID(tid);
-				if(trapped instanceof EntityPlayer && trapped.isEntityAlive()
-						&& !((EntityPlayer) trapped).capabilities.isCreativeMode) {
-					trapped.motionX = 0.0D;
-					trapped.motionZ = 0.0D;
-					if(trapped.motionY > 0.0D) trapped.motionY = 0.0D;
-					double dx = this.posX - trapped.posX;
-					double dz = this.posZ - trapped.posZ;
-					if(dx * dx + dz * dz > 0.04D && dx * dx + dz * dz < 16.0D) {
-						trapped.setPosition(trapped.posX + dx * 0.45D, trapped.posY, trapped.posZ + dz * 0.45D);
-					}
-				}
-			}
-		}
 
 		int acid = getAcidLevel();
 		if(st == STATE_TONGUE && (this.ticksExisted % 2 == 0)) {

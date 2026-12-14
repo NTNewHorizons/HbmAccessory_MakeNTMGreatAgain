@@ -39,7 +39,7 @@ public class EuropaFishSpawner {
 	private static final int CENTIPEDE_FRENZY_MAX_TICKS = 3600;
 	/** 酸蜈暴怒潮单只间隔：~10 只/min = 6 秒 (120 ticks) */
 	private static final int CENTIPEDE_FRENZY_SPAWN_INTERVAL = 120;
-	private static final int MAX_FRENZY_CENTIPEDES_ALIVE = 24;
+	private static final int MAX_FRENZY_CENTIPEDES_ALIVE = 12;
 	private static final double SCAN_RADIUS = 72.0D;
 
 	private static final int MAX_FLUOROFIN = 12;
@@ -288,20 +288,38 @@ public class EuropaFishSpawner {
 
 	/**
 	 * 高污染渊底酸蜈暴怒潮触发判定（每 5 分钟判定一次）：
-	 * 当周边污染大于高污染阈值时，45% 概率触发一次持续 2~3 分钟（最多 3 分钟）的海底暴怒。
+	 * 当周边污染大于高污染阈值时，25% 概率触发一次持续 2~3 分钟（最多 3 分钟）的海底暴怒，
+	 * 同基地 128 格内多名玩家共享同一波，避免多人叠加刷爆海床。
 	 */
+	@SuppressWarnings("unchecked")
+	private static boolean hasActiveCentipedeFrenzyNear(World world, EntityPlayer self, double radius) {
+		if(CENTIPEDE_FRENZIES.isEmpty()) return false;
+		double rSq = radius * radius;
+		List<EntityPlayer> players = world.playerEntities;
+		if(players == null) return false;
+		for(int i = 0; i < players.size(); i++) {
+			EntityPlayer other = players.get(i);
+			if(other == null || other == self || !other.isEntityAlive()) continue;
+			if(CENTIPEDE_FRENZIES.containsKey(other.getUniqueID()) && self.getDistanceSqToEntity(other) <= rSq) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	private static void tryStartCentipedeFrenzy(World world, EntityPlayer player, Random rand) {
 		if(player.capabilities.isCreativeMode) return;
 		UUID uid = player.getUniqueID();
 		if(CENTIPEDE_FRENZIES.containsKey(uid)) return;
+		if(hasActiveCentipedeFrenzyNear(world, player, 128.0D)) return;
 
 		int px = MathHelper.floor_double(player.posX);
 		int py = MathHelper.floor_double(player.posY);
 		int pz = MathHelper.floor_double(player.posZ);
 		if(!EuropaPollutionHelper.isHighPollution(world, px, py, pz)) return;
 
-		// 45% 触发概率
-		if(rand.nextFloat() >= 0.45F) return;
+		// 25% 触发概率（温和收敛，避免多人同基地频繁堆怪）
+		if(rand.nextFloat() >= 0.25F) return;
 
 		// 持续 2 ~ 3 分钟（最多 3 分钟 = 3600 ticks）
 		int duration = 2400 + rand.nextInt(CENTIPEDE_FRENZY_MAX_TICKS - 2400 + 1);
@@ -336,10 +354,10 @@ public class EuropaFishSpawner {
 		// 约 10 只/分钟（120 ticks ± 20 ticks 轻微自然抖动，逐只涌出）
 		st.nextSpawnCooldown = CENTIPEDE_FRENZY_SPAWN_INTERVAL - 20 + rand.nextInt(41);
 
-		// 保护服务器性能：96 格内同时存活上限
+		// 保护服务器性能：128 格内同时存活上限（与自然刷没半径一致，避免走出 96 格绕开上限）
 		AxisAlignedBB capBox = AxisAlignedBB.getBoundingBox(
-				player.posX - 96.0D, 1.0D, player.posZ - 96.0D,
-				player.posX + 96.0D, 160.0D, player.posZ + 96.0D);
+				player.posX - 128.0D, 1.0D, player.posZ - 128.0D,
+				player.posX + 128.0D, 160.0D, player.posZ + 128.0D);
 		List<EntitySeabedCentipede> existing = world.getEntitiesWithinAABB(EntitySeabedCentipede.class, capBox);
 		if(existing != null && existing.size() >= MAX_FRENZY_CENTIPEDES_ALIVE) return;
 

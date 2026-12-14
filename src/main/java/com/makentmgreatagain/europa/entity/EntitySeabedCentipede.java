@@ -92,6 +92,7 @@ public class EntitySeabedCentipede extends EntityCreature implements IEntityMult
 	private int biteAnimTicks = 0;
 	private boolean pollutionEnraged = false;
 	private boolean frenzyRaider = false;
+	private int frenzyRemainTicks = 0;
 	private int provokedTimer = 0;
 	private EntityPlayer huntTarget = null;
 
@@ -169,9 +170,10 @@ public class EntitySeabedCentipede extends EntityCreature implements IEntityMult
 		return this.worldObj;
 	}
 
-	/** 由污染暴怒潮召唤时调用：将本只渊底酸蜈置为暴怒追猎态，从海底爬出四面八方围攻玩家。 */
+	/** 由污染暴怒潮召唤时调用：将本只渊底酸蜈置为暴怒追猎态，从海底爬出四面八方围攻玩家（最长持续 4 分钟后自动平息）。 */
 	public void setPollutionFrenzyTarget(EntityPlayer player) {
 		this.frenzyRaider = true;
+		this.frenzyRemainTicks = 4800;
 		this.pollutionEnraged = true;
 		setStateFlag(2, true);
 		this.idlePauseTimer = 0;
@@ -352,6 +354,36 @@ public class EntitySeabedCentipede extends EntityCreature implements IEntityMult
 			this.provokedTimer--;
 			if(this.provokedTimer == 0 && !this.frenzyRaider) {
 				this.huntTarget = null;
+			}
+		}
+
+		// 暴怒潮个体超时后自动退怒并允许自然刷没，避免旧怪永久驻留海床
+		if(this.frenzyRaider) {
+			if(this.frenzyRemainTicks > 0) {
+				this.frenzyRemainTicks--;
+			}
+			if(this.frenzyRemainTicks <= 0) {
+				this.frenzyRaider = false;
+				this.pollutionEnraged = false;
+				setStateFlag(2, false);
+				if(this.provokedTimer <= 0) {
+					this.huntTarget = null;
+				}
+			}
+		}
+
+		// 过密自清理：兼容旧存档已堆积的酸蜈群（非命名、非持久化、未受激怒且 48 格内 > 14 只时逐步回收多余个体）
+		if((slot % 100) == 0 && this.ticksExisted > 200 && this.provokedTimer <= 0
+				&& !this.isNoDespawnRequired() && !this.hasCustomNameTag()) {
+			AxisAlignedBB crowdBox = AxisAlignedBB.getBoundingBox(
+					this.posX - 48.0D, 1.0D, this.posZ - 48.0D,
+					this.posX + 48.0D, 140.0D, this.posZ + 48.0D);
+			@SuppressWarnings("unchecked")
+			List<EntitySeabedCentipede> nearby = this.worldObj.getEntitiesWithinAABB(EntitySeabedCentipede.class, crowdBox);
+			int cap = this.frenzyRaider ? 16 : 12;
+			if(nearby != null && nearby.size() > cap) {
+				this.setDead();
+				return;
 			}
 		}
 
@@ -1274,7 +1306,11 @@ public class EntitySeabedCentipede extends EntityCreature implements IEntityMult
 	}
 
 	@Override
-	protected void updateEntityActionState() {}
+	protected void updateEntityActionState() {
+		// 禁用原版地面 EntityCreature 漫游，但必须保留 entityAge 计数与 despawnEntity()，否则 canDespawn() 永不触发
+		++this.entityAge;
+		this.despawnEntity();
+	}
 
 	@Override
 	protected boolean canDespawn() {

@@ -52,50 +52,30 @@ public class RenderEuropaFish extends RenderLiving {
 		return viewBlock == acidSea;
 	}
 
-	/**
-	 * 相机在酸腐核海水液面上方空气中时，隐藏浸没在浑浊酸海中的生物（含贴近海面 1 格处游动的水生生物），
-	 * 避免 Pass 0 实体的空气雾剪影与自发光穿透半透明液面形成“透视白影”；潜入水下后恢复正常可见。
-	 */
-	public static boolean isHiddenUnderAcidSea(Entity entity, float partialTicks) {
+	/** 判断实体当前是否浸没在酸腐核海水中（仅用于水上俯视时适当克制自发光亮度，不再隐藏水下生物）。 */
+	public static boolean isEntityInAcidSea(Entity entity) {
 		if(entity == null || entity.worldObj == null || ModBlocks.acid_nuclear_seawater == null) return false;
-		if(isCameraInAcidSea(partialTicks)) return false;
 		Block sea = ModBlocks.acid_nuclear_seawater;
 		int bx = MathHelper.floor_double(entity.posX);
 		int bz = MathHelper.floor_double(entity.posZ);
 		double minY = (entity.boundingBox != null) ? entity.boundingBox.minY : entity.posY;
 		double maxY = (entity.boundingBox != null) ? entity.boundingBox.maxY : (entity.posY + Math.max(0.4D, entity.height));
-		int byFeet = MathHelper.floor_double(minY + 0.08D);
-		int byMid  = MathHelper.floor_double((minY + maxY) * 0.5D);
-		int byTop  = MathHelper.floor_double(maxY - 0.05D);
+		int byMid = MathHelper.floor_double((minY + maxY) * 0.5D);
+		return entity.worldObj.getBlock(bx, byMid, bz) == sea;
+	}
 
-		// 原生海生生物只要身处酸海中（哪怕紧贴表层 1 格导致头顶略微触及空气），在岸上俯视时一律隐藏
-		if(entity instanceof EntityEuropaFish
-				|| entity instanceof com.makentmgreatagain.europa.entity.EntitySeabedCentipede) {
-			if(entity.worldObj.getBlock(bx, byFeet, bz) == sea
-					|| entity.worldObj.getBlock(bx, byMid, bz) == sea
-					|| entity.worldObj.getBlock(bx, byTop, bz) == sea) {
-				return true;
-			}
-			return entity.isInWater() && entity.worldObj.getBlock(bx, byFeet - 1, bz) == sea;
-		}
-		// 其余非水生生物：只有顶部也完全没入酸海液面之下时才隐藏，避免浮水上下起伏时躯干中点跨过海面边界导致闪烁消失
-		double visualTopY = (entity instanceof com.makentmgreatagain.europa.entity.EntityBoneSpider)
-				? (minY + 2.35D)
-				: (maxY - 0.05D);
-		int byVisualTop = MathHelper.floor_double(visualTopY);
-		return entity.worldObj.getBlock(bx, byMid, bz) == sea
-				&& entity.worldObj.getBlock(bx, byVisualTop, bz) == sea;
+	/** 兼容保留签名：现已允许透过欧罗巴半透明海面直接看到海底生物，不再隐藏任何水下实体。 */
+	public static boolean isHiddenUnderAcidSea(Entity entity, float partialTicks) {
+		return false;
 	}
 
 	@Override
 	public void doRender(EntityLiving entity, double x, double y, double z, float entityYaw, float partialTicks) {
-		if(isHiddenUnderAcidSea(entity, partialTicks)) return;
 		super.doRender(entity, x, y, z, entityYaw, partialTicks);
 	}
 
 	@Override
 	public void doRenderShadowAndFire(Entity entity, double x, double y, double z, float yaw, float partialTicks) {
-		if(isHiddenUnderAcidSea(entity, partialTicks)) return;
 		super.doRenderShadowAndFire(entity, x, y, z, yaw, partialTicks);
 	}
 
@@ -141,19 +121,20 @@ public class RenderEuropaFish extends RenderLiving {
 		float savedLightX = OpenGlHelper.lastBrightnessX;
 		float savedLightY = OpenGlHelper.lastBrightnessY;
 
-		GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT | GL11.GL_POLYGON_BIT | GL11.GL_FOG_BIT);
+		GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT | GL11.GL_POLYGON_BIT);
 		try {
 			this.bindTexture(this.glowTexture);
-			GL11.glFog(GL11.GL_FOG_COLOR, RenderEuropaFlier.BLACK_FOG_COLOR);
+			GL11.glEnable(GL11.GL_ALPHA_TEST);
+			GL11.glAlphaFunc(GL11.GL_GREATER, 0.05F);
 			GL11.glEnable(GL11.GL_BLEND);
-			GL11.glDisable(GL11.GL_ALPHA_TEST);
-			GL11.glBlendFunc(GL11.GL_ONE, GL11.GL_ONE);
+			GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
 			GL11.glDepthMask(false);
 			GL11.glDisable(GL11.GL_LIGHTING);
 			GL11.glEnable(GL11.GL_POLYGON_OFFSET_FILL);
 			GL11.glPolygonOffset(-1.0F, -1.0F);
 			OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, 240.0F, 240.0F);
-			GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+			float glowIntensity = (!isCameraInAcidSea(0.5F) && isEntityInAcidSea(entity)) ? 0.55F : 1.0F;
+			GL11.glColor4f(1.0F, 1.0F, 1.0F, glowIntensity);
 
 			this.mainModel.render(entity, limbSwing, limbSwingAmount, ageInTicks, netHeadYaw, headPitch, scale);
 		} finally {

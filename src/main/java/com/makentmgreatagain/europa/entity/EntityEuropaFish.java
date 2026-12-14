@@ -540,7 +540,9 @@ public abstract class EntityEuropaFish extends EntityWaterMob {
 
 	@Override
 	protected void updateEntityActionState() {
-		// 禁用原版地面 EntityCreature 漫游逻辑，完全由三维水生 Steering 驱动
+		// 禁用原版地面 EntityCreature 漫游逻辑，完全由三维水生 Steering 驱动；保留自然刷没计数与清理
+		++this.entityAge;
+		this.despawnEntity();
 	}
 
 	@SuppressWarnings("unchecked")

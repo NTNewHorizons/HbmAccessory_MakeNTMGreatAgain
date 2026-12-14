@@ -685,8 +685,27 @@ public class EuropaLostEventHandler {
 	/** 定期校正服务端世界难度、巡检普通水泵（仅环境地下泵可抽酸腐核海水，其余一工作立即化为掉落物）以及室外植物枯落。 */
 	@SubscribeEvent
 	public void onWorldTickDifficultyLock(TickEvent.WorldTickEvent event) {
-		if(event == null || event.phase != TickEvent.Phase.END || event.world == null || event.world.isRemote) return;
+		if(event == null || event.world == null || event.world.isRemote) return;
 		World world = event.world;
+		if(event.phase == TickEvent.Phase.START) {
+			// 在 world.updateEntities() -> EntityPlayer.updateRidden() 之前清除被捕酸笼吞入玩家的潜行标志，
+			// 防止按 Shift 直接下马脱困，同时完全走原生骑乘同步而不触发服务端假丢包
+			List players = world.playerEntities;
+			if(players != null && !players.isEmpty()) {
+				for(int i = 0; i < players.size(); i++) {
+					Object o = players.get(i);
+					if(o instanceof EntityPlayer) {
+						EntityPlayer p = (EntityPlayer) o;
+						if(p.ridingEntity instanceof com.makentmgreatagain.europa.entity.EntityAcidPitcher
+								&& p.isSneaking()) {
+							p.setSneaking(false);
+						}
+					}
+				}
+			}
+			return;
+		}
+		if(event.phase != TickEvent.Phase.END) return;
 		if(EuropaLostMode.isEuropaWorld(world)) {
 			guardNonEnvironmentPumps(world);
 			EuropaStormManager.tickWorld(world);

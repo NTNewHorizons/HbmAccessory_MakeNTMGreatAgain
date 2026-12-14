@@ -332,6 +332,7 @@ public class ModBlocks {
 	public static Block eeloo_cobblestone_wall;
 	public static Block positive_air_scrubber;
 	public static Block machine_selective_intake;
+	public static Block machine_adjustable_vent;
 	public static Block acid_glowstick;
 
 	public static void init() {
@@ -1337,6 +1338,13 @@ public class ModBlocks {
 		GameRegistry.registerTileEntity(
 				com.makentmgreatagain.tileentity.TileEntitySelectiveIntake.class,
 				"makentmgreatagain.machine_selective_intake");
+
+		machine_adjustable_vent = new com.makentmgreatagain.blocks.BlockAdjustableVent();
+		machine_adjustable_vent.setHarvestLevel("pickaxe", 1);
+		GameRegistry.registerBlock(machine_adjustable_vent, ItemBlockBase.class, "machine_adjustable_vent");
+		GameRegistry.registerTileEntity(
+				com.makentmgreatagain.tileentity.TileEntityAdjustableVent.class,
+				"makentmgreatagain.machine_adjustable_vent");
 
 		acid_glowstick = new com.makentmgreatagain.europa.BlockAcidGlowstick();
 		GameRegistry.registerBlock(acid_glowstick, ItemBlockBase.class, "acid_glowstick");

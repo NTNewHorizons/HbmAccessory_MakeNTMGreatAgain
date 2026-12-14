@@ -267,7 +267,9 @@ public abstract class EntityEuropaFlier extends EntityFlying {
 
 	@Override
 	protected void updateEntityActionState() {
-		// 完全由自定义三维飞行状态机驱动
+		// 完全由自定义三维飞行状态机驱动；保留自然刷没计数与清理（已驯服海鸥由 canDespawn() 豁免）
+		++this.entityAge;
+		this.despawnEntity();
 	}
 
 	@Override

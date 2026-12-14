@@ -744,7 +744,7 @@ public class ClientProxy extends CommonProxy {
 
 			new ItemRenderTransformer(rtp, ttp_high, stp, rfp, tfp, sfp, rir, tir, sir));
 
-        // 英雄剑 16 阶成长武器 + 7 款中间剑坯：定制 GUI 底晕/扫光/冷却条 + 手持缩放与挥砍/技能动画
+        // 英雄剑 16 阶成长武器 + 7 款中间剑坯：原版星辉剑同款 32×32 像素挤出渲染
         com.makentmgreatagain.herosword.ItemRendererHeroSword heroSwordRenderer =
                 new com.makentmgreatagain.herosword.ItemRendererHeroSword();
         for(com.makentmgreatagain.herosword.ItemHeroSword sw : com.makentmgreatagain.herosword.HeroSwordItems.getAllSwords()) {
@@ -752,6 +752,13 @@ public class ClientProxy extends CommonProxy {
         }
         for(com.makentmgreatagain.herosword.ItemHeroSwordBlank bl : com.makentmgreatagain.herosword.HeroSwordItems.getAllBlanks()) {
             MinecraftForgeClient.registerItemRenderer(bl, heroSwordRenderer);
+        }
+
+        // 淬炼魔剑：与 HBM 原版星辉剑一致的 32×32 像素握持渲染
+        if(com.makentmgreatagain.alchemy_sword.AlchemySwordItems.alchemy_sword != null) {
+            MinecraftForgeClient.registerItemRenderer(
+                    com.makentmgreatagain.alchemy_sword.AlchemySwordItems.alchemy_sword,
+                    new ItemRenderTransformer(rtp, ttp_high, stp, rfp, tfp, sfp, rir, tir, sir));
         }
 
         // 高级管锚（25m）：

@@ -618,6 +618,41 @@ public final class EuropaRoomAtmosphere {
 		return false;
 	}
 
+	/**
+	 * 可调节通风口专用无限制气体注入：不限流体类型、不设容积倍数上限，
+	 * 只要有流体输入并开启流量就会直接按 1:1 mB 增加对应室内气体数量。
+	 */
+	public synchronized boolean injectVentGasUnlimited(FluidType type, float amountMb) {
+		if(type == null || type == Fluids.NONE || amountMb <= 0.0F) return false;
+
+		if(type == Fluids.OXYGEN) {
+			oxygenMb += amountMb;
+			return true;
+		}
+		if(type == Fluids.CARBONDIOXIDE) {
+			co2Mb += amountMb;
+			return true;
+		}
+		if(isRawEelooAirFluid(type)) {
+			rawEelooAirMb += amountMb;
+			return true;
+		}
+		if(isSteamFluid(type)) {
+			steamMb += amountMb;
+			return true;
+		}
+		if(type == Fluids.SMOKE) {
+			smokeMb += amountMb;
+			return true;
+		}
+
+		String key = type.getName();
+		if(key == null || key.isEmpty()) return false;
+		Float existing = otherGases.get(key);
+		otherGases.put(key, Float.valueOf((existing != null ? existing.floatValue() : 0.0F) + amountMb));
+		return true;
+	}
+
 	/** 室内产生的原版污染（SOOT/HEAVYMETAL/POISON）分流进入气池。 */
 	public synchronized void injectIndoorPollution(PollutionType type, float amount) {
 		if(type == null || amount <= 0.0F) return;

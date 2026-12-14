@@ -134,6 +134,12 @@ public final class EuropaCleanRoomManager {
 		final long[] visitedBits = new long[(GRID_SIZE + 63) >>> 6];
 		final int[] queue = new int[MAX_SEALED_VOLUME + 64];
 		final int[] parent = new int[MAX_SEALED_VOLUME + 64];
+		final short[] colTopBarrierY = new short[MAX_GRID_XZ * MAX_GRID_XZ];
+		final int[] touchedCols = new int[MAX_GRID_XZ * MAX_GRID_XZ];
+
+		BfsScratch() {
+			java.util.Arrays.fill(colTopBarrierY, Short.MIN_VALUE);
+		}
 	}
 
 	private static final ThreadLocal<BfsScratch> SCRATCH = new ThreadLocal<BfsScratch>() {
@@ -1089,6 +1095,9 @@ public final class EuropaCleanRoomManager {
 		long[] vis = sc.visitedBits;
 		int[] queue = sc.queue;
 		int[] parent = sc.parent;
+		short[] colTopBarrierY = sc.colTopBarrierY;
+		int[] touchedCols = sc.touchedCols;
+		int touchedColCount = 0;
 
 		int boundMinX = bodyMinX - RANGE_RADIUS;
 		int boundMinY = bodyMinY - RANGE_RADIUS;
@@ -1163,6 +1172,7 @@ public final class EuropaCleanRoomManager {
 				long mask = 1L << (bitIdx & 63);
 				if((vis[bitIdx >>> 6] & mask) != 0L) continue;
 				vis[bitIdx >>> 6] |= mask;
+				int seedIdx = tail;
 				parent[tail] = -1;
 				queue[tail++] = (rdx) | (rdy << 7) | (rdz << 14);
 				if(sx < minX) minX = sx;
@@ -1171,6 +1181,20 @@ public final class EuropaCleanRoomManager {
 				if(sy > maxY) maxY = sy;
 				if(sz < minZ) minZ = sz;
 				if(sz > maxZ) maxZ = sz;
+
+				int colIdx = rdz * gridDimX + rdx;
+				short topB = colTopBarrierY[colIdx];
+				if(topB == Short.MIN_VALUE) {
+					topB = computeColumnTopAirtightY(world, sx, sz, chunkRef, chunkPos);
+					colTopBarrierY[colIdx] = topB;
+					touchedCols[touchedColCount++] = colIdx;
+				}
+				if(topB == -2) {
+					unloadedHit = true;
+				} else if(sy > topB) {
+					return buildBreachAtSkyCell(world, queue, parent, -1, sx, sy, sz,
+							boundMinX, boundMinY, boundMinZ, chunkRef, chunkPos);
+				}
 			}
 
 			while(head < tail) {
@@ -1222,6 +1246,24 @@ public final class EuropaCleanRoomManager {
 					if(nState == CELL_UNLOADED) {
 						unloadedHit = true;
 						continue;
+					}
+
+					// 关键优化与精准定位：一旦触及首个头顶无任何气密遮挡的直通天空格，立即停止泛洪并沿最短路径精确标出破口，
+					// 彻底杜绝 BFS 漫出到室外屋顶/外墙后把随机室外拐角或室内无关角落误标为缺口！
+					int colIdx = ndz * gridDimX + ndx;
+					short topB = colTopBarrierY[colIdx];
+					if(topB == Short.MIN_VALUE) {
+						topB = computeColumnTopAirtightY(world, nx, nz, chunkRef, chunkPos);
+						colTopBarrierY[colIdx] = topB;
+						touchedCols[touchedColCount++] = colIdx;
+					}
+					if(topB == -2) {
+						unloadedHit = true;
+						continue;
+					}
+					if(ny > topB) {
+						return buildBreachAtSkyCell(world, queue, parent, curIdx, nx, ny, nz,
+								boundMinX, boundMinY, boundMinZ, chunkRef, chunkPos);
 					}
 
 					vis[bitIdx >>> 6] |= mask;
@@ -1301,7 +1343,7 @@ public final class EuropaCleanRoomManager {
 			CleanCellVolume vol = new CleanCellVolume(boxMinX, boxMinY, boxMinZ, sizeX, sizeY, sizeZ, tightBits, totalCount);
 			return new SealResult(true, vol, anchorX, anchorY, anchorZ);
 		} finally {
-			// 仅清零本次 BFS 触碰的位图槽，耗时与房间格数线性相关
+			// 仅清零本次 BFS 触碰的位图槽与列高度缓存，耗时与房间格数线性相关
 			for(int i = 0; i < tail; i++) {
 				int p = queue[i];
 				int rdx = p & 0x7F;
@@ -1310,7 +1352,158 @@ public final class EuropaCleanRoomManager {
 				int bitIdx = (rdy * gridDimZ + rdz) * gridDimX + rdx;
 				vis[bitIdx >>> 6] = 0L;
 			}
+			for(int i = 0; i < touchedColCount; i++) {
+				colTopBarrierY[touchedCols[i]] = Short.MIN_VALUE;
+			}
 		}
+	}
+
+	/** 计算列 (x, z) 中最高气密方块的 Y 坐标（-1 表示整列无气密方块，-2 表示区块未加载）。 */
+	private static short computeColumnTopAirtightY(World world, int x, int z, Chunk[] chunkRef, int[] chunkPos) {
+		Chunk ch = getLoadedChunkCached(world, x, z, chunkRef, chunkPos);
+		if(ch == null) return -2;
+		int lx = x & 15;
+		int lz = z & 15;
+		int topY = Math.min(254, ch.getTopFilledSegment() + 15);
+		for(int yy = topY; yy >= 0; yy--) {
+			Block b = ch.getBlock(lx, yy, lz);
+			if(b != null && isBlockAirtight(world, ch, x, yy, z, b)) {
+				return (short) yy;
+			}
+		}
+		return -1;
+	}
+
+	/**
+	 * 从 BFS 首次触及的直通天空格 {@code (skyX, skyY, skyZ)} 精准定位唯一真实的顶洞或墙/门窗破口：
+	 * <ul>
+	 *   <li>先沿 {@code (skyX, skyY..top, skyZ)} 垂直向上检查是否存在屋顶缺口（四侧水平紧贴气密顶板，{@code horizAdj >= 2}）；</li>
+	 *   <li>否则沿最短 BFS 路径从出口向室内回溯，优先命中紧邻出口处穿墙框体（如 1×1 墙洞 {@code frameAdj=4}、1×2 门洞 {@code frameAdj=3}、破窗 {@code frameAdj=2}）。</li>
+	 * </ul>
+	 */
+	private static SealResult buildBreachAtSkyCell(World world,
+			int[] queue, int[] parent, int parentIdx, int skyX, int skyY, int skyZ,
+			int boundMinX, int boundMinY, int boundMinZ,
+			Chunk[] chunkRef, int[] chunkPos) {
+		// 1) 检查正上方是否存在屋顶破洞（BFS 走到顶洞正下方时立即触发直通天空）
+		int bestCeilY = -1;
+		int bestCeilAdj = 0;
+		int maxScanY = Math.min(253, skyY + MAX_ROOM_SPAN);
+		for(int ty = skyY; ty <= maxScanY; ty++) {
+			if(checkCellCached(world, skyX, ty, skyZ, chunkRef, chunkPos) != CELL_OPEN) break;
+			int horizAdj = 0;
+			if(checkCellCached(world, skyX + 1, ty, skyZ, chunkRef, chunkPos) == CELL_BARRIER) horizAdj++;
+			if(checkCellCached(world, skyX - 1, ty, skyZ, chunkRef, chunkPos) == CELL_BARRIER) horizAdj++;
+			if(checkCellCached(world, skyX, ty, skyZ + 1, chunkRef, chunkPos) == CELL_BARRIER) horizAdj++;
+			if(checkCellCached(world, skyX, ty, skyZ - 1, chunkRef, chunkPos) == CELL_BARRIER) horizAdj++;
+			if(horizAdj >= 2 && horizAdj > bestCeilAdj) {
+				bestCeilAdj = horizAdj;
+				bestCeilY = ty;
+				if(horizAdj == 4) break;
+			}
+		}
+
+		// 若在 skyY 正上方发现了屋顶洞（ty > skyY 且四周有顶板围合），直接标定该屋顶洞
+		if(bestCeilY > skyY && bestCeilAdj >= 2) {
+			return expandBreachInPlane(world, skyX, bestCeilY, skyZ, 0, 1, 0, chunkRef, chunkPos);
+		}
+
+		// 2) 回溯从洗涤机到首个天空格的最短路径（不含室外漫游段）
+		int depth = 1;
+		int walk = parentIdx;
+		while(walk >= 0 && depth < 1024) {
+			depth++;
+			walk = parent[walk];
+		}
+		int[] px = new int[depth];
+		int[] py = new int[depth];
+		int[] pz = new int[depth];
+		px[depth - 1] = skyX;
+		py[depth - 1] = skyY;
+		pz[depth - 1] = skyZ;
+		walk = parentIdx;
+		for(int i = depth - 2; i >= 0 && walk >= 0; i--) {
+			int p = queue[walk];
+			px[i] = boundMinX + (p & 0x7F);
+			py[i] = boundMinY + ((p >>> 7) & 0x7F);
+			pz[i] = boundMinZ + ((p >>> 14) & 0x7F);
+			walk = parent[walk];
+		}
+
+		if(depth <= 1) {
+			if(bestCeilY == skyY && bestCeilAdj >= 2) {
+				return expandBreachInPlane(world, skyX, skyY, skyZ, 0, 1, 0, chunkRef, chunkPos);
+			}
+			return new SealResult(false, SealResult.FAIL_LEAK, CleanCellVolume.EMPTY,
+					skyX, skyY, skyZ, new int[] { skyX, skyY, skyZ });
+		}
+
+		int[] frameAdjArr = new int[depth];
+		for(int i = 1; i < depth; i++) {
+			int sdx = px[i] - px[i - 1];
+			int sdy = py[i] - py[i - 1];
+			int sdz = pz[i] - pz[i - 1];
+			int fa = 0;
+			for(int d = 0; d < 6; d++) {
+				int ddx = DIRS[d][0], ddy = DIRS[d][1], ddz = DIRS[d][2];
+				if(ddx * sdx + ddy * sdy + ddz * sdz != 0) continue;
+				if(checkCellCached(world, px[i] + ddx, py[i] + ddy, pz[i] + ddz, chunkRef, chunkPos) == CELL_BARRIER) {
+					fa++;
+				}
+			}
+			frameAdjArr[i] = fa;
+		}
+
+		// 在临近天空出口的窗口内（最多回看 6 步，覆盖 1~4 格屋檐外挑）优先取最紧的穿墙框体（frameAdj 最高，同值取离出口最近）
+		int bestIdx = -1;
+		int bestScore = 0;
+		int windowStart = Math.max(1, depth - 6);
+		for(int i = depth - 1; i >= windowStart; i--) {
+			int fa = frameAdjArr[i];
+			if(fa < 2) continue;
+			boolean isExitDrop = (i == depth - 1) || (frameAdjArr[i + 1] < fa);
+			int score = fa * 10 + (isExitDrop ? 5 : 0);
+			// 若紧邻出口前 1 步 (depth-2) 明显比出口外侧空气 (depth-1) 更贴墙框，强制优先墙内洞口
+			if(i < depth - 1 && fa > frameAdjArr[depth - 1]) {
+				score += 4;
+			}
+			if(score > bestScore) {
+				bestScore = score;
+				bestIdx = i;
+			}
+		}
+
+		// 若近端窗口无墙框（例如超宽门廊/连廊），再向后找最近的穿墙收口
+		if(bestIdx < 0) {
+			for(int i = windowStart - 1; i >= 1; i--) {
+				if(frameAdjArr[i] >= 2 && (i + 1 >= depth || frameAdjArr[i + 1] < frameAdjArr[i])) {
+					bestIdx = i;
+					break;
+				}
+			}
+		}
+		if(bestIdx < 0) {
+			for(int i = depth - 1; i >= 1; i--) {
+				if(frameAdjArr[i] >= 2) {
+					bestIdx = i;
+					break;
+				}
+			}
+		}
+
+		if(bestIdx < 0) {
+			if(bestCeilY >= 0 && bestCeilAdj >= 2) {
+				return expandBreachInPlane(world, skyX, bestCeilY, skyZ, 0, 1, 0, chunkRef, chunkPos);
+			}
+			return new SealResult(false, SealResult.FAIL_LEAK, CleanCellVolume.EMPTY,
+					skyX, skyY, skyZ, new int[] { skyX, skyY, skyZ });
+		}
+
+		int bx = px[bestIdx], by = py[bestIdx], bz = pz[bestIdx];
+		int sdx = bx - px[bestIdx - 1];
+		int sdy = by - py[bestIdx - 1];
+		int sdz = bz - pz[bestIdx - 1];
+		return expandBreachInPlane(world, bx, by, bz, sdx, sdy, sdz, chunkRef, chunkPos);
 	}
 
 	/** 从直线射线逃逸路径构造真实缺口结果。 */
@@ -1438,18 +1631,24 @@ public final class EuropaCleanRoomManager {
 				}
 				prevSeesSky = seesSky;
 
-				if(frameAdj >= 2) {
-					lastStrongIdx = i;
-					if(artAdj > 0) {
-						lastBuiltFrameIdx = i;
-					}
-				} else if(frameAdj >= 1) {
-					lastWeakIdx = i;
-					if(artAdj > 0) {
-						lastBuiltWeakIdx = i;
+				if(firstSkyIdx < 0 || i <= firstSkyIdx || (sdy > 0 && i <= firstSkyIdx + 2)) {
+					if(frameAdj >= 2) {
+						lastStrongIdx = i;
+						if(artAdj > 0) {
+							lastBuiltFrameIdx = i;
+						}
+					} else if(frameAdj >= 1) {
+						lastWeakIdx = i;
+						if(artAdj > 0) {
+							lastBuiltWeakIdx = i;
+						}
 					}
 				}
 
+				if(firstSkyIdx >= 0 && i >= firstSkyIdx + 2 && (sdy <= 0 || frameAdj < 2)) {
+					effectiveLen = i + 1;
+					break;
+				}
 				if(seesSky && totalAdj == 0) {
 					openSkyStreak++;
 					if(openSkyStreak >= 3) {
@@ -1609,10 +1808,20 @@ public final class EuropaCleanRoomManager {
 			return new SealResult(false, SealResult.FAIL_LEAK, CleanCellVolume.EMPTY, bx, by, bz, new int[] { bx, by, bz });
 		}
 
-		// 在破口所处平面内扩展相连漏气方块（如 1×2 气密门、2×2 电动门、2×3 破窗、洞穴通口等），最多高亮 24 格
 		int sdx = bx - px[breachIdx - 1];
 		int sdy = by - py[breachIdx - 1];
 		int sdz = bz - pz[breachIdx - 1];
+		return expandBreachInPlane(world, bx, by, bz, sdx, sdy, sdz, chunkRef, chunkPos);
+	}
+
+	/**
+	 * 在破口所处平面内扩展相连漏气方块（如 1×2 气密门、2×2 电动门、2×3 破窗、屋顶缺口等），最多高亮 24 格：
+	 * 严格要求扩展格同时满足：(1) 自身开放；(2) 穿越方向 {@code ±step} 两侧均为开放空间（真穿墙/穿顶）；
+	 * (3) 仅在缺口所在平面 4 邻格内至少紧贴 1 个气密框体（彻底杜绝沿实心屋顶或外墙拉出一条假红带）。
+	 */
+	private static SealResult expandBreachInPlane(World world,
+			int bx, int by, int bz, int sdx, int sdy, int sdz,
+			Chunk[] chunkRef, int[] chunkPos) {
 		int[][] planeDirs = new int[4][3];
 		int pdCount = 0;
 		for(int d = 0; d < 6; d++) {
@@ -1642,14 +1851,18 @@ public final class EuropaCleanRoomManager {
 				long pk = packPos(vx, vy, vz);
 				if(seen.contains(Long.valueOf(pk))) continue;
 				if(checkCellCached(world, vx, vy, vz, chunkRef, chunkPos) != CELL_OPEN) continue;
-				// 要求相邻缺口块依然贴合墙体/门框（至少有 1 个气密邻块，或距主缺口 1 格且同侧有气密墙体延展）
-				int pAdj = 0;
-				for(int d = 0; d < 6; d++) {
-					if(checkCellCached(world, vx + DIRS[d][0], vy + DIRS[d][1], vz + DIRS[d][2], chunkRef, chunkPos) == CELL_BARRIER) {
-						pAdj++;
+				// 要求穿越方向两侧均非实心墙体，确保该格确实是穿透墙面/屋顶的洞口而非贴在墙外的空气
+				if(checkCellCached(world, vx - sdx, vy - sdy, vz - sdz, chunkRef, chunkPos) != CELL_OPEN) continue;
+				if(checkCellCached(world, vx + sdx, vy + sdy, vz + sdz, chunkRef, chunkPos) != CELL_OPEN) continue;
+				// 仅在缺口平面 4 邻格中统计框体接触数，防止沿屋顶/墙面平行方向无限蔓延
+				int inPlaneAdj = 0;
+				for(int q = 0; q < pdCount; q++) {
+					if(checkCellCached(world, vx + planeDirs[q][0], vy + planeDirs[q][1], vz + planeDirs[q][2],
+							chunkRef, chunkPos) == CELL_BARRIER) {
+						inPlaneAdj++;
 					}
 				}
-				if(pAdj < 1) continue;
+				if(inPlaneAdj < 1) continue;
 				seen.add(Long.valueOf(pk));
 				cxArr[cTail] = vx;
 				cyArr[cTail] = vy;

@@ -1698,6 +1698,9 @@ public class ModItems {
         // 英雄剑 16 阶成长武器 + 7 款多段锻造半成品剑坯
         com.makentmgreatagain.herosword.HeroSwordItems.init();
 
+        // 淬炼魔剑（经验晋升阶段 + 工业酿造机自由淬炼纯近战武器）
+        com.makentmgreatagain.alchemy_sword.AlchemySwordItems.init();
+
         net.minecraftforge.oredict.OreDictionary.registerOre("feather", acid_feather);
         net.minecraftforge.oredict.OreDictionary.registerOre("feather", acid_black_feather);
 

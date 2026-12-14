@@ -533,13 +533,13 @@ public final class EuropaClientHandler {
 
 		if(isAcidSeaBlock(event.block)) {
 			boolean enhanced = hasEnhancedUnderseaVision(event.entity);
-			float fogStart = enhanced ? 2.5F : 1.2F;
-			float fogEnd = enhanced ? 21.0F : 11.0F;
+			float fogStart = enhanced ? 4.0F : 2.0F;
+			float fogEnd = enhanced ? 28.0F : 16.0F;
 
 			GL11.glFogi(GL11.GL_FOG_MODE, GL11.GL_LINEAR);
 			GL11.glFogf(GL11.GL_FOG_START, fogStart);
 			GL11.glFogf(GL11.GL_FOG_END, fogEnd);
-			event.density = enhanced ? 0.045F : 0.085F;
+			event.density = enhanced ? 0.032F : 0.062F;
 			event.setCanceled(true);
 			return;
 		}
@@ -691,14 +691,6 @@ public final class EuropaClientHandler {
 		if(mc == null || mc.theWorld == null || !EuropaLostMode.isEuropaWorld(mc.theWorld)) return;
 		GL11.glDisable(GL11.GL_FOG);
 		GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
-	}
-
-	@SubscribeEvent(priority = EventPriority.HIGHEST)
-	public void onRenderLivingPre(net.minecraftforge.client.event.RenderLivingEvent.Pre event) {
-		if(event.entity == null || event.entity instanceof net.minecraft.entity.player.EntityPlayer) return;
-		if(com.makentmgreatagain.client.RenderEuropaFish.isHiddenUnderAcidSea(event.entity, 0.5F)) {
-			event.setCanceled(true);
-		}
 	}
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
