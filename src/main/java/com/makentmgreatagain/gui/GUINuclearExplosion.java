@@ -219,7 +219,7 @@ public class GUINuclearExplosion extends GuiContainer {
 				} else {
 					lines.add(I18n.format("gui.nuclear_explosion.need_flux", recipe.reqFlux));
 					lines.add(I18n.format("gui.nuclear_explosion.min_flux", recipe.minFlux));
-					lines.add(I18n.format("gui.nuclear_explosion.output", recipe.output.getDisplayName()));
+					lines.add(I18n.format("gui.nuclear_explosion.output", recipe.getOutputDisplayName()));
 				}
 			}
 
@@ -278,8 +278,7 @@ public class GUINuclearExplosion extends GuiContainer {
 		if(breedItem == null) return null;
 		for(NukeGeneratorData.Breeding candidate : NukeGeneratorData.getRecipes()) {
 			if(candidate.reqFlux <= 0) continue;
-			String name = net.minecraft.item.Item.itemRegistry.getNameForObject(candidate.input.getItem());
-			if(name != null && name.equals(breedItem)) return candidate;
+			if(breedItem.equals(candidate.getProgressKey())) return candidate;
 		}
 		return null;
 	}
@@ -304,7 +303,7 @@ public class GUINuclearExplosion extends GuiContainer {
 		int percent = (int) Math.min(100L, current * 100L / required);
 		lines.add(I18n.format("gui.nuclear_explosion.flux", String.format(Locale.ROOT, "%,d", current),
 				String.format(Locale.ROOT, "%,d", required), percent));
-		lines.add(I18n.format("gui.nuclear_explosion.output", recipe.output.getDisplayName()));
+		lines.add(I18n.format("gui.nuclear_explosion.output", recipe.getOutputDisplayName()));
 		if(current >= required && this.te.isBreedingOutputBlocked(recipe)) {
 			lines.add(EnumChatFormatting.RED + I18n.format("gui.nuclear_explosion.flux_blocked"));
 		}

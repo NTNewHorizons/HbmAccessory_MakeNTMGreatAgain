@@ -6,6 +6,7 @@ import com.hbm.inventory.recipes.ElectrolyserFluidRecipes;
 import com.hbm.inventory.recipes.FusionRecipe;
 import com.hbm.inventory.recipes.FusionRecipes;
 import com.hbm.items.machine.ItemBatteryPack;
+import com.hbm.items.machine.ItemFluidIcon;
 import com.hbm.util.Tuple.Pair;
 import com.hbm.inventory.recipes.SolidificationRecipes;
 
@@ -5392,6 +5393,11 @@ public class ModRecipes {
 		step("silicaCarapaceArc",          ModRecipes::addSilicaCarapaceArcRecipe);
 		step("europaFishArc",              ModRecipes::addEuropaFishArcRecipes);
 		step("europaFishPress",            ModRecipes::addEuropaFishPressRecipes);
+		step("europaFishXPJuiceChem",      ModRecipes::addEuropaFishXPJuiceChemicalRecipes);
+		step("europaFishXPJuiceMixer",     ModRecipes::addEuropaFishXPJuiceMixerRecipes);
+		step("lapisOutgasser",             ModRecipes::addLapisOutgasserRecipes);
+		step("seabedHydrometShredder",     ModRecipes::addSeabedHydrometShredderRecipe);
+		step("seabedHydrometChemical",     ModRecipes::addSeabedHydrometChemicalRecipes);
 
 		MakeNTMGreatAgain.LOG.info("postInit 兜底注入完成（若 config/hbmRecipes 存在玩家版配置，本次注入即为生效来源）");
 	}
@@ -7369,6 +7375,161 @@ public class ModRecipes {
 					.outputFluids(
 							new FluidStack(Fluids.SULFURIC_ACID, 500),
 							new FluidStack(Fluids.PEROXIDE, 250)));
+		}
+	}
+
+	/** 欧罗巴四种电叉整鱼化工厂萃取经验汁：1 整鱼 + 1000 mB 氢氟酸 → 100 mB 经验汁 */
+	public static void addEuropaFishXPJuiceChemicalRecipes() {
+		if(ChemicalPlantRecipes.INSTANCE == null || Fluids.XPJUICE == null) return;
+		FluidType hf = addonFluid(ModFluids.HYDROFLUORIC_ACID);
+		if(hf == Fluids.NONE) return;
+
+		Item[] fishItems = new Item[] {
+				ModItems.europa_whole_fluorofin,
+				ModItems.europa_whole_sulfur_ray,
+				ModItems.europa_whole_nitrosyl_eel,
+				ModItems.europa_whole_vent_chimera
+		};
+		String[] recipeNames = new String[] {
+				"makentmgreatagain.chem.xpjuice.fluorofin",
+				"makentmgreatagain.chem.xpjuice.sulfur_ray",
+				"makentmgreatagain.chem.xpjuice.nitrosyl_eel",
+				"makentmgreatagain.chem.xpjuice.vent_chimera"
+		};
+		for(int i = 0; i < fishItems.length; i++) {
+			Item fish = fishItems[i];
+			String name = recipeNames[i];
+			if(fish == null || hasChemRecipe(name)) continue;
+			RecipeRegistrar.add(ChemicalPlantRecipes.INSTANCE, new GenericRecipe(name)
+					.setup(80, 200L)
+					.setIcon(ItemFluidIcon.make(Fluids.XPJUICE, 100))
+					.inputItems(new ComparableStack(fish, 1))
+					.inputFluids(new FluidStack(hf, 1_000))
+					.outputFluids(new FluidStack(Fluids.XPJUICE, 100)));
+		}
+	}
+
+	/** 欧罗巴四种电叉整鱼搅拌机萃取经验汁：1 整鱼 + 1000 mB 氢氟酸 → 100 mB 经验汁（追加合并，不覆盖已有配方） */
+	public static void addEuropaFishXPJuiceMixerRecipes() {
+		if(Fluids.XPJUICE == null) return;
+		FluidType hf = addonFluid(ModFluids.HYDROFLUORIC_ACID);
+		if(hf == Fluids.NONE) return;
+
+		Item[] fishItems = new Item[] {
+				ModItems.europa_whole_fluorofin,
+				ModItems.europa_whole_sulfur_ray,
+				ModItems.europa_whole_nitrosyl_eel,
+				ModItems.europa_whole_vent_chimera
+		};
+		for(Item fish : fishItems) {
+			if(fish == null) continue;
+			AddonMixerRecipe recipe = new AddonMixerRecipe(100, 80);
+			recipe.input1 = new FluidStack(hf, 1_000);
+			recipe.solidInput = new ComparableStack(fish, 1);
+			appendMixerRecipe(Fluids.XPJUICE, recipe);
+		}
+	}
+
+	/** 青金石矿辞中子通量增殖经验汁（RBMK 辐照通道 / 聚变增殖舱共用 OutgasserRecipes，containsKey 判重） */
+	public static void addLapisOutgasserRecipes() {
+		if(Fluids.XPJUICE == null || OutgasserRecipes.recipes == null) return;
+
+		OreDictStack dustLapis = new OreDictStack("dustLapis");
+		if(!OutgasserRecipes.recipes.containsKey(dustLapis)) {
+			OutgasserRecipes.recipes.put(dustLapis, new OutgasserRecipes.OutgasserRecipe(
+					null, new FluidStack(Fluids.XPJUICE, 500)));
+		}
+		OreDictStack gemLapis = new OreDictStack("gemLapis");
+		if(!OutgasserRecipes.recipes.containsKey(gemLapis)) {
+			OutgasserRecipes.recipes.put(gemLapis, new OutgasserRecipes.OutgasserRecipe(
+					null, new FluidStack(Fluids.XPJUICE, 500)));
+		}
+		OreDictStack blockLapis = new OreDictStack("blockLapis");
+		if(!OutgasserRecipes.recipes.containsKey(blockLapis)) {
+			OutgasserRecipes.recipes.put(blockLapis, new OutgasserRecipes.OutgasserRecipe(
+					null, new FluidStack(Fluids.XPJUICE, 4_500)));
+		}
+	}
+
+	/** 核蚀海床岩提锶线 第1步：粉碎机（1 × 核蚀海床岩 → 2 × 核蚀海床岩粉） */
+	public static void addSeabedHydrometShredderRecipe() {
+		if(ModBlocks.corroded_seabed_rock == null || ModItems.corroded_seabed_powder == null
+				|| ShredderRecipes.shredderRecipes == null) return;
+		ComparableStack key = new ComparableStack(ModBlocks.corroded_seabed_rock);
+		if(!ShredderRecipes.shredderRecipes.containsKey(key)) {
+			ShredderRecipes.setRecipe(ModBlocks.corroded_seabed_rock, new ItemStack(ModItems.corroded_seabed_powder, 2));
+			ShredderRecipes.neiShredderRecipes = null;
+		}
+	}
+
+	/** 核蚀海床岩提锶与伴生核素/稀土线 第2~3步：氢氟酸浸出 + 碱液/硝酸/高阶双萃取剂三条分选支线 */
+	public static void addSeabedHydrometChemicalRecipes() {
+		FluidType hf = addonFluid(ModFluids.HYDROFLUORIC_ACID);
+		FluidType leach = addonFluid(ModFluids.SEABED_LEACH_LIQUOR);
+		FluidType fluoroExt = addonFluid(ModFluids.FLUOROCARBON_EXTRACTANT);
+		FluidType tbpKero = addonFluid(ModFluids.TBP_KERO);
+		if(hf == Fluids.NONE || leach == Fluids.NONE) return;
+		if(ModItems.corroded_seabed_powder == null || ModItems.gypsum == null || ModItems.celestite == null) return;
+
+		if(ChemicalPlantRecipes.INSTANCE != null) {
+			// 第2步：氢氟酸浸出（4 核蚀海床岩粉 + 1000 mB 氢氟酸 → 1000 mB 核蚀浸出母液 + 2 石膏）
+			if(!hasChemRecipe("makentmgreatagain.chem.seabed_hf_leach")) {
+				RecipeRegistrar.add(ChemicalPlantRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.chem.seabed_hf_leach")
+						.setupNamed(120, 400L)
+						.setIcon(ItemFluidIcon.make(leach, 1_000))
+						.inputItems(new ComparableStack(ModItems.corroded_seabed_powder, 4))
+						.inputFluids(new FluidStack(hf, 1_000))
+						.outputItems(new ItemStack(ModItems.gypsum, 2))
+						.outputFluids(new FluidStack(leach, 1_000)));
+			}
+
+			// 第3步 支线 A：碱液提锶/锂/硼主线（1000 mB 母液 + 400 mB 碱液 → 2 天青石 + 1 锂粉 + 1 硼粉）
+			if(com.hbm.items.ModItems.powder_lithium != null && com.hbm.items.ModItems.powder_boron != null
+					&& !hasChemRecipe("makentmgreatagain.chem.seabed_lye_branch")) {
+				RecipeRegistrar.add(ChemicalPlantRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.chem.seabed_lye_branch")
+						.setupNamed(120, 450L)
+						.setIcon(ModItems.celestite)
+						.inputFluids(new FluidStack(leach, 1_000), new FluidStack(Fluids.LYE, 400))
+						.outputItems(
+								new ItemStack(ModItems.celestite, 2),
+								new ItemStack(com.hbm.items.ModItems.powder_lithium, 1),
+								new ItemStack(com.hbm.items.ModItems.powder_boron, 1)));
+			}
+
+			// 第3步 支线 B：硝酸提铀/钕/锶支线（1000 mB 母液 + 500 mB 硝酸 → 2 铀粉 + 2 小撮钕粉 + 1 天青石）
+			if(com.hbm.items.ModItems.powder_uranium != null && com.hbm.items.ModItems.powder_neodymium_tiny != null
+					&& !hasChemRecipe("makentmgreatagain.chem.seabed_nitric_branch")) {
+				RecipeRegistrar.add(ChemicalPlantRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.chem.seabed_nitric_branch")
+						.setupNamed(140, 500L)
+						.setIcon(com.hbm.items.ModItems.powder_uranium)
+						.inputFluids(new FluidStack(leach, 1_000), new FluidStack(Fluids.NITRIC_ACID, 500))
+						.outputItems(
+								new ItemStack(com.hbm.items.ModItems.powder_uranium, 2),
+								new ItemStack(com.hbm.items.ModItems.powder_neodymium_tiny, 2),
+								new ItemStack(ModItems.celestite, 1)));
+			}
+		}
+
+		// 第3步 支线 C：大型催化化工厂专属高阶双萃取剂提铀/钕/锶支线（3 流体输入 → 4 固体输出）
+		if(fluoroExt != Fluids.NONE && tbpKero != Fluids.NONE
+				&& com.hbm.items.ModItems.nugget_u238 != null
+				&& com.hbm.items.ModItems.nugget_u235 != null
+				&& com.hbm.items.ModItems.powder_neodymium_tiny != null
+				&& !LargeChemicalFactoryRecipes.hasExclusive("makentmgreatagain.large.seabed_double_extract")) {
+			LargeChemicalFactoryRecipes.registerExclusive(
+					new HeatChemicalRecipe("makentmgreatagain.large.seabed_double_extract", 250_000, 1)
+							.setupNamed(180, 1_200L)
+							.setIcon(com.hbm.items.ModItems.nugget_u235)
+							.inputFluids(
+									new FluidStack(leach, 1_000),
+									new FluidStack(fluoroExt, 500),
+									new FluidStack(tbpKero, 500))
+							.outputItems(
+									new ItemStack(com.hbm.items.ModItems.nugget_u238, 9),
+									new ItemStack(com.hbm.items.ModItems.nugget_u235, 3),
+									new ItemStack(com.hbm.items.ModItems.powder_neodymium_tiny, 6),
+									new ItemStack(ModItems.celestite, 2)));
+			LargeChemicalFactoryRecipes.invalidate();
 		}
 	}
 }

@@ -77,7 +77,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 
     public static final String MODID = "makentmgreatagain";
     public static final String NAME = "Make NTM Great Again";
-    public static final String VERSION = "1.0.453_5894-5853H261";
+    public static final String VERSION = "1.0.454_5894-5853H261";
 
     /** 统一用这个 logger 打日志，输出会带上模组名，比 System.out.println 好排查。 */
     public static final Logger LOG = LogManager.getLogger(NAME);
@@ -498,6 +498,8 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 					ModRecipes.addSyntheticSugarAndLeatherRecipes();// 全局化学制糖与合成皮革（对齐航天版 chem.synleather）
 					ModRecipes.addEuropaExclusiveChemicalRecipes();// 欧罗巴独占矿物湿法高产：蓝石棉矿粉碱洗 / 烧绿石粉硫酸与氢氟酸浸出
 					ModRecipes.addEuropaWildlifeProcessingRecipes();// 欧罗巴原生生物掉落物加工链（含硅晶甲片化工厂精炼）
+					ModRecipes.addEuropaFishXPJuiceChemicalRecipes();// 欧罗巴四鱼氢氟酸萃取经验汁（化工厂）
+					ModRecipes.addSeabedHydrometChemicalRecipes();// 核蚀海床岩 4 步湿法冶金提锶与伴生核素/稀土线
 					com.makentmgreatagain.recipes.VolcanicSinterRecipes.addChemicalPlantRecipes();// 火山凝晶矿多段湿法闭环
 
 					// 等本体表和附属配方都补齐后，再重建大型机的配方表
@@ -544,6 +546,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 					ModRecipes.addLimestoneMixerRecipes();// 石灰石下游：盐酸制氯化钙液 / 水调钙溶液
 					ModRecipes.addWoodMashMixerRecipe();// 木质浆料
 					ModRecipes.addCoreLineVanillaRecipes();// 地核线：原浆+盐酸→钴料液（幂等put）
+					ModRecipes.addEuropaFishXPJuiceMixerRecipes();// 欧罗巴四鱼氢氟酸萃取经验汁（搅拌机，追加合并）
 					com.makentmgreatagain.europa.EuropaSaveRecipeController.onRecipesReloaded(recipeClassName);
 				}
 				if(recipeClassName.equals("CrystallizerRecipes")) {
@@ -567,6 +570,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 					com.makentmgreatagain.recipes.VolcanicSinterRecipes.addShredderRecipes();// 火山凝晶矿粉
 					com.makentmgreatagain.recipes.StoneBrickRecipeCompat.patchShredderRecipes();// Eeloo 石砖/岩石/圆石 → 沙砾
 					ModRecipes.addEuropaWildlifeProcessingRecipes();
+					ModRecipes.addSeabedHydrometShredderRecipe();// 核蚀海床岩粉碎 → 核蚀海床岩粉×2
 					com.makentmgreatagain.europa.EuropaSaveRecipeController.onRecipesReloaded(recipeClassName);
 				}
 				if(recipeClassName.equals("PressRecipes")) {
@@ -663,6 +667,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 				if(recipeClassName.equals("OutgasserRecipes")) {
 					ModRecipes.removeThoriumFuelOutgasserRecipes(); // 钍232→钍燃料棒已按用户要求删除
 					ModRecipes.addErbiumTargetOutgasserRecipes(); // 铒中子靶 RBMK 辐照通道活化
+					ModRecipes.addLapisOutgasserRecipes(); // 青金石矿辞中子通量增殖经验汁
 				}
 				if(recipeClassName.equals("ExposureChamberRecipes")) {
 					ModRecipes.addErbiumTargetExposureRecipes(); // 铒中子靶辐照舱批量活化（1胶囊→8靶）

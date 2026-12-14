@@ -1446,6 +1446,16 @@ public final class ModFluids {
             .canister(0x5CC89C)
             .tankTexture("tank_ACID_RAIN_HALIDE");
 
+    /** 核蚀浸出母液：核蚀海床岩粉氢氟酸浸出所得，富含锶、锂、硼与伴生铀钕。 */
+    public static final FluidDef SEABED_LEACH_LIQUOR = def("SEABED_LEACH_LIQUOR", 2119, 0x4A6042, "seabed_leach_liquor")
+            .liquid()
+            .temp(35)
+            .hazard(2, 0, 1, EnumSymbol.ACID)
+            .corrosive(30)
+            .trait(new FT_Poison(true, 1))
+            .canister(0x4A6042)
+            .tankTexture("tank_SEABED_LEACH_LIQUOR");
+
     /**
      * 最简示例（复制这一行改参数即可）：
      * 一种可燃烧的燃料，每桶 120,000 热量，燃烧值 300,000，MEDIUM 级。

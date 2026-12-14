@@ -460,6 +460,23 @@ public final class IndustrialFermenterRecipes {
 					new FluidStack(ModFluids.FRUIT_MUST.type, 1000), new FluidStack(Fluids.CARBONDIOXIDE, 200),
 					180, 120L);
 		}
+
+		// ==================== 欧罗巴四鱼氢氟酸萃取经验汁 ====================
+		if(ModFluids.HYDROFLUORIC_ACID.type != null && Fluids.XPJUICE != null) {
+			net.minecraft.item.Item[] europaFish = new net.minecraft.item.Item[] {
+					com.makentmgreatagain.init.ModItems.europa_whole_fluorofin,
+					com.makentmgreatagain.init.ModItems.europa_whole_sulfur_ray,
+					com.makentmgreatagain.init.ModItems.europa_whole_nitrosyl_eel,
+					com.makentmgreatagain.init.ModItems.europa_whole_vent_chimera
+			};
+			for(net.minecraft.item.Item fish : europaFish) {
+				if(fish == null) continue;
+				add(new ItemStack(fish, 1), new FluidStack(ModFluids.HYDROFLUORIC_ACID.type, 500),
+						null, null,
+						new FluidStack(Fluids.XPJUICE, 200), null,
+						200, 150L);
+			}
+		}
 	}
 
 	public static void add(ItemStack solidIn, FluidStack fluidIn,

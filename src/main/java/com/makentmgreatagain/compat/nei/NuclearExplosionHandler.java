@@ -11,6 +11,7 @@ import com.makentmgreatagain.init.ModBlocks;
 import com.makentmgreatagain.recipes.NukeGeneratorData;
 import com.makentmgreatagain.recipes.NukeGeneratorData.Breeding;
 
+import codechicken.nei.NEIServerUtils;
 import codechicken.nei.PositionedStack;
 import codechicken.nei.recipe.TemplateRecipeHandler;
 import net.minecraft.client.Minecraft;
@@ -51,7 +52,8 @@ public class NuclearExplosionHandler extends TemplateRecipeHandler {
 		public BreedRecipe(Breeding recipe) {
 			this.machine = new PositionedStack(
 					new ItemStack(ModBlocks.machine_nuclear_explosion_generator), MACHINE_X, MACHINE_Y);
-			this.input = new PositionedStack(recipe.input, INPUT_X, SLOT_Y);
+			List<ItemStack> ins = recipe.getDisplayInputs();
+			this.input = new PositionedStack(ins.toArray(new ItemStack[ins.size()]), INPUT_X, SLOT_Y);
 			this.output = new PositionedStack(recipe.output, OUTPUT_X, SLOT_Y);
 			this.minFlux = recipe.minFlux;
 			this.reqFlux = recipe.reqFlux;
@@ -77,7 +79,7 @@ public class NuclearExplosionHandler extends TemplateRecipeHandler {
 	private void buildAll() {
 		arecipes.clear();
 		for(Breeding recipe : NukeGeneratorData.getRecipes()) {
-			arecipes.add(new BreedRecipe(recipe));
+			if(!recipe.getDisplayInputs().isEmpty()) arecipes.add(new BreedRecipe(recipe));
 		}
 	}
 
@@ -85,7 +87,10 @@ public class NuclearExplosionHandler extends TemplateRecipeHandler {
 		arecipes.clear();
 		if(result == null) return;
 		for(Breeding recipe : NukeGeneratorData.getRecipes()) {
-			if(recipe.output.getItem() == result.getItem()) arecipes.add(new BreedRecipe(recipe));
+			if(!recipe.getDisplayInputs().isEmpty()
+					&& NEIServerUtils.areStacksSameTypeCrafting(recipe.output, result)) {
+				arecipes.add(new BreedRecipe(recipe));
+			}
 		}
 	}
 
@@ -93,7 +98,9 @@ public class NuclearExplosionHandler extends TemplateRecipeHandler {
 		arecipes.clear();
 		if(ingredient == null) return;
 		for(Breeding recipe : NukeGeneratorData.getRecipes()) {
-			if(recipe.input.getItem() == ingredient.getItem()) arecipes.add(new BreedRecipe(recipe));
+			if(!recipe.getDisplayInputs().isEmpty() && recipe.matches(ingredient)) {
+				arecipes.add(new BreedRecipe(recipe));
+			}
 		}
 	}
 

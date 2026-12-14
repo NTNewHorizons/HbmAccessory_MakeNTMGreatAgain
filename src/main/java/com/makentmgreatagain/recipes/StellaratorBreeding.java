@@ -202,6 +202,13 @@ public final class StellaratorBreeding {
                     new ItemStack(com.makentmgreatagain.init.ModItems.ingot_condensed_neutronium),
                     null, 60_000);
         }
+
+        /* ---------- 固相：青金石矿辞中子通量增殖经验汁 ---------- */
+        if(Fluids.XPJUICE != null) {
+            item(new OreDictStack("dustLapis"), null, new FluidStack(Fluids.XPJUICE, 500), 2_000);
+            item(new OreDictStack("gemLapis"), null, new FluidStack(Fluids.XPJUICE, 500), 2_000);
+            item(new OreDictStack("blockLapis"), null, new FluidStack(Fluids.XPJUICE, 4_500), 18_000);
+        }
     }
 
     /** 增殖棒单/双/四联注册，通量按原版 ×1/×2/×3 缩放后钳进 50~4000 */

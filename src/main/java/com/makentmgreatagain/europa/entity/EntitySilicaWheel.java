@@ -16,8 +16,13 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.potion.Potion;
 import net.minecraft.potion.PotionEffect;
+import net.minecraft.util.ChatComponentText;
+import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.util.DamageSource;
+import net.minecraft.util.IChatComponent;
 import net.minecraft.util.MathHelper;
+import net.minecraft.util.MovingObjectPosition;
+import net.minecraft.util.Vec3;
 import net.minecraft.world.World;
 
 /**
@@ -53,6 +58,7 @@ public class EntitySilicaWheel extends EntityMob {
 	private int stateTicks = 0;
 	private int chargeCooldown = 45;
 	private int hitCooldown = 0;
+	private int lostSightTicks = 0;
 	private boolean overloadTriggered = false;
 	private boolean bloomPulseFired = false;
 
@@ -230,6 +236,46 @@ public class EntitySilicaWheel extends EntityMob {
 		}
 	}
 
+	@Override
+	public IChatComponent func_145748_c_() {
+		if(this.hasCustomNameTag()) {
+			return new ChatComponentText(this.getCustomNameTag());
+		}
+		return new ChatComponentTranslation("entity.makentmgreatagain.mnga_silica_wheel.name");
+	}
+
+	private boolean isTargetInOrOnSea(EntityLivingBase target) {
+		if(target == null) return false;
+		if(target.isInWater()) return true;
+		int bx = MathHelper.floor_double(target.posX);
+		int by = MathHelper.floor_double(target.posY + 0.1D);
+		int bz = MathHelper.floor_double(target.posZ);
+		if(this.worldObj.blockExists(bx, by, bz) && EntityEuropaFish.isSwimmableLiquid(this.worldObj.getBlock(bx, by, bz))) {
+			return true;
+		}
+		// 兼容海面驾驶气垫船（船底紧贴水面）
+		if(target.ridingEntity != null && target.posY <= EuropaLostMode.SEA_LEVEL + 2.0D) {
+			int wy = MathHelper.floor_double(target.posY - 0.6D);
+			if(this.worldObj.blockExists(bx, wy, bz) && EntityEuropaFish.isSwimmableLiquid(this.worldObj.getBlock(bx, wy, bz))) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** 严禁穿墙/隔地板锁敌与造成伤害：从球体中心向目标中心做方块遮挡射线判定 */
+	private boolean hasClearLineOfSight(EntityLivingBase target) {
+		if(target == null) return false;
+		Vec3 from = Vec3.createVectorHelper(this.posX, this.posY + this.height * 0.5D, this.posZ);
+		Vec3 to = Vec3.createVectorHelper(target.posX, target.posY + target.height * 0.5D, target.posZ);
+		MovingObjectPosition hit = this.worldObj.func_147447_a(from, to, false, true, false);
+		if(hit == null) return true;
+		// 若仅擦到自身中心偏下，再补测球顶到目标眼睛一次（避免海床边缘误挡水下视线）
+		Vec3 fromTop = Vec3.createVectorHelper(this.posX, this.posY + this.height * 0.85D, this.posZ);
+		Vec3 toEye = Vec3.createVectorHelper(target.posX, target.posY + target.getEyeHeight(), target.posZ);
+		return this.worldObj.func_147447_a(fromTop, toEye, false, true, false) == null;
+	}
+
 	private boolean isInSwimmableFluid() {
 		if(this.isInWater()) return true;
 		int bx = MathHelper.floor_double(this.posX);
@@ -265,21 +311,31 @@ public class EntitySilicaWheel extends EntityMob {
 			triggerOverloadPhase();
 		}
 
-		// 索敌：主动搜索 38 格内玩家（水中或临海 44 格内均锁定；离开水太远且超过 48 格则放弃）
+		// 索敌：仅锁定处于水域/海面且无实心方块遮挡的玩家，严禁隔墙或隔基地地板索敌
 		EntityLivingBase target = this.getAttackTarget();
 		if(target != null) {
+			boolean seen = hasClearLineOfSight(target);
+			boolean inSea = isTargetInOrOnSea(target);
+			if(!seen || !inSea) {
+				this.lostSightTicks++;
+			} else {
+				this.lostSightTicks = 0;
+			}
 			if(!target.isEntityAlive()
 					|| (target instanceof EntityPlayer && ((EntityPlayer) target).capabilities.isCreativeMode)
-					|| this.getDistanceSqToEntity(target) > 50.0D * 50.0D
-					|| target.posY > EuropaLostMode.SEA_LEVEL + 16.0D) {
+					|| this.getDistanceSqToEntity(target) > 48.0D * 48.0D
+					|| target.posY > EuropaLostMode.SEA_LEVEL + 6.0D
+					|| this.lostSightTicks > 50) {
 				this.setAttackTarget(null);
+				this.lostSightTicks = 0;
 				target = null;
 			}
 		}
 		if(target == null && (this.ticksExisted % 10 == 0)) {
 			EntityPlayer p = this.worldObj.getClosestVulnerablePlayerToEntity(this, 36.0D);
-			if(p != null && p.posY <= EuropaLostMode.SEA_LEVEL + 10.0D) {
+			if(p != null && isTargetInOrOnSea(p) && hasClearLineOfSight(p)) {
 				this.setAttackTarget(p);
+				this.lostSightTicks = 0;
 				target = p;
 			}
 		}
@@ -350,17 +406,18 @@ public class EntitySilicaWheel extends EntityMob {
 		this.motionZ += (tz - this.motionZ) * 0.18D;
 		faceVelocity(dx, dz, 14.0F);
 
-		// 近身碾压接触伤害
-		if(this.hitCooldown <= 0 && distSq < 3.1D * 3.1D) {
+		// 近身碾压接触伤害（必须无实心墙体阻挡）
+		boolean canSeeTarget = hasClearLineOfSight(target);
+		if(this.hitCooldown <= 0 && distSq < 3.1D * 3.1D && canSeeTarget) {
 			dealWheelSliceDamage(target, over ? 11.0F : 9.0F, 0.55D);
 		}
 
 		// 进入中距离且冷却就绪：竖起巨轮蓄力冲锋！
-		if(this.chargeCooldown <= 0 && distSq >= 20.0D && distSq <= 900.0D && this.canEntityBeSeen(target)) {
+		if(this.chargeCooldown <= 0 && distSq >= 20.0D && distSq <= 900.0D && canSeeTarget) {
 			setWheelState(STATE_WINDUP);
 			this.worldObj.playSoundAtEntity(this, "mob.irongolem.throw", 1.35F, 0.48F);
 			this.worldObj.playSoundAtEntity(this, "random.fizz", 0.90F, 0.55F);
-		} else if(this.chargeCooldown <= 0 && distSq < 20.0D) {
+		} else if(this.chargeCooldown <= 0 && distSq < 20.0D && canSeeTarget) {
 			// 玩家一直贴脸周旋：直接展成晶球裂壳放震波逼退并给出弱点窗
 			setWheelState(STATE_BLOOM);
 			this.worldObj.playSoundAtEntity(this, "mob.endermen.portal", 0.85F, 0.75F);
@@ -409,7 +466,7 @@ public class EntitySilicaWheel extends EntityMob {
 			if(hits != null) {
 				for(int i = 0; i < hits.size(); i++) {
 					EntityLivingBase v = hits.get(i);
-					if(!isValidCombatVictim(v)) continue;
+					if(!isValidCombatVictim(v) || !hasClearLineOfSight(v)) continue;
 					dealWheelSliceDamage(v, over ? 16.0F : 13.5F, 1.15D);
 				}
 			}
@@ -465,6 +522,7 @@ public class EntitySilicaWheel extends EntityMob {
 				double dz = v.posZ - cz;
 				double dSq = dx * dx + dy * dy + dz * dz;
 				if(dSq > radius * radius) continue;
+				if(!hasClearLineOfSight(v)) continue;
 				v.attackEntityFrom(DamageSource.causeMobDamage(this), over ? 11.0F : 9.0F);
 				v.addPotionEffect(new PotionEffect(Potion.moveSlowdown.id, 60, 0));
 				double d = Math.max(0.2D, Math.sqrt(dx * dx + dz * dz));

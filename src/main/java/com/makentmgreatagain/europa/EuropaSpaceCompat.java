@@ -76,7 +76,11 @@ public final class EuropaSpaceCompat {
 	private static int eelooBodyOrdinal = 0;
 
 	private static Constructor<?> ctorCbtAtmo = null;
+	private static Constructor<?> ctorCbtAtmoEmpty = null;
 	private static Method mCbtAtmoAnd = null;
+	private static Method mCbtAtmoAdd = null;
+	private static Method mCbtAtmoGetPressure = null;
+	private static Method mCbtAtmoHasFluid = null;
 
 	private static boolean atmoReflInit = false;
 	private static Object chunkAtmoProxy = null;
@@ -89,6 +93,10 @@ public final class EuropaSpaceCompat {
 	private static Field fBlobHandler = null;
 	private static Method mProviderFluidType = null;
 	private static Method mProviderFluidPressure = null;
+	private static Method mBlobHasFluid = null;
+	private static Method mBlobHasPressure = null;
+	private static Method mBlobConsume = null;
+	private static Method mFtGaseousCapture = null;
 	private static Class<?> cIAtmosphereProvider = null;
 	private static FluidType cachedSpaceEarthAir = null;
 
@@ -357,7 +365,11 @@ public final class EuropaSpaceCompat {
 		try {
 			Class<?> cAtmo = Class.forName("com.hbm.dim.trait.CBT_Atmosphere");
 			ctorCbtAtmo = cAtmo.getConstructor(FluidType.class, double.class);
+			ctorCbtAtmoEmpty = cAtmo.getConstructor();
 			mCbtAtmoAnd = cAtmo.getMethod("and", FluidType.class, double.class);
+			mCbtAtmoAdd = cAtmo.getMethod("add", FluidType.class, double.class);
+			mCbtAtmoGetPressure = cAtmo.getMethod("getPressure");
+			mCbtAtmoHasFluid = cAtmo.getMethod("hasFluid", FluidType.class, double.class);
 
 			String proxyName = "com.makentmgreatagain.europa.EuropaChunkAtmosphereProxy";
 			Class<?> proxyCls;
@@ -521,19 +533,43 @@ public final class EuropaSpaceCompat {
 				|| entity instanceof com.makentmgreatagain.europa.entity.EntityAcidPitcher;
 	}
 
-	/** 欧罗巴/Eeloo 洁净室内气体覆写：纯 0.75 二氧化碳 + 0.25 液氧（不含富氧空气与 Eeloo大气）。 */
+	/** 欧罗巴/Eeloo 洁净室内气体覆写：按房间气池现存气体实时换算各组分 atm 分压并动态组装为 CBT_Atmosphere。 */
 	public static Object getEuropaIndoorAtmosphereOverride(World world, int x, int y, int z) {
 		if(world == null || !EuropaLostMode.isEuropaWorld(world)) return null;
-		if(EuropaCleanRoomManager.getAtmosphereHaze(world, x, y, z) >= 0.35F) return null;
-		if(ctorCbtAtmo == null || mCbtAtmoAnd == null) return null;
+		EuropaRoomAtmosphere room = EuropaCleanRoomManager.getRoomAtmosphereAt(world, x, y, z);
+		if(room == null || room.getRawAirRatio() >= 0.35F) return null;
+		ensureAtmosphereReflection();
+		if(ctorCbtAtmoEmpty == null || mCbtAtmoAdd == null) return null;
 		try {
-			FluidType co2 = Fluids.CARBONDIOXIDE != null ? Fluids.CARBONDIOXIDE : Fluids.AIR;
-			FluidType o2 = Fluids.OXYGEN != null ? Fluids.OXYGEN : Fluids.AIR;
-			Object atmo = ctorCbtAtmo.newInstance(co2, Double.valueOf(0.75D));
-			mCbtAtmoAnd.invoke(atmo, o2, Double.valueOf(0.25D));
+			double denom = Math.max(1000.0D, room.getVolume() * 1000.0D);
+			Object atmo = ctorCbtAtmoEmpty.newInstance();
+
+			FluidType eelooAir = (ModFluids.EELOO_AIR != null && ModFluids.EELOO_AIR.type != null && ModFluids.EELOO_AIR.type != Fluids.NONE)
+					? ModFluids.EELOO_AIR.type : Fluids.CARBONDIOXIDE;
+
+			addAtmoComponent(atmo, Fluids.OXYGEN, room.getOxygenMb() / denom);
+			addAtmoComponent(atmo, Fluids.CARBONDIOXIDE, room.getCo2Mb() / denom);
+			addAtmoComponent(atmo, eelooAir, room.getRawEelooAirMb() / denom);
+			addAtmoComponent(atmo, Fluids.STEAM, room.getSteamMb() / denom);
+			addAtmoComponent(atmo, Fluids.SMOKE, room.getSmokeMb() / denom);
+
+			Map<String, Float> others = room.snapshotOtherGases();
+			if(others != null && !others.isEmpty()) {
+				for(Map.Entry<String, Float> entry : others.entrySet()) {
+					if(entry.getValue() == null || entry.getValue().floatValue() <= 0.0F) continue;
+					FluidType ft = Fluids.fromName(entry.getKey());
+					if(ft == null || ft == Fluids.NONE) continue;
+					addAtmoComponent(atmo, ft, entry.getValue().floatValue() / denom);
+				}
+			}
 			return atmo;
 		} catch(Throwable ignored) {}
 		return null;
+	}
+
+	private static void addAtmoComponent(Object atmo, FluidType type, double partialPressureAtm) throws Exception {
+		if(type == null || type == Fluids.NONE || partialPressureAtm < 0.0001D) return;
+		mCbtAtmoAdd.invoke(atmo, type, Double.valueOf(partialPressureAtm));
 	}
 
 	/** 自动探测当前运行环境（MCP 开发环境 vs SRG 混淆生产环境）的方法名，确保 ASM 子类双环境通吃。 */
@@ -936,6 +972,10 @@ public final class EuropaSpaceCompat {
 			chunkAtmoProxy = fProxy.get(null);
 			if(chunkAtmoProxy != null) {
 				Class<?> cAtmo = Class.forName("com.hbm.dim.trait.CBT_Atmosphere");
+				if(ctorCbtAtmoEmpty == null) ctorCbtAtmoEmpty = cAtmo.getConstructor();
+				if(mCbtAtmoAdd == null) mCbtAtmoAdd = cAtmo.getMethod("add", FluidType.class, double.class);
+				if(mCbtAtmoGetPressure == null) mCbtAtmoGetPressure = cAtmo.getMethod("getPressure");
+				if(mCbtAtmoHasFluid == null) mCbtAtmoHasFluid = cAtmo.getMethod("hasFluid", FluidType.class, double.class);
 				mCanBreatheLiving = chunkAtmoProxy.getClass().getMethod("canBreathe", EntityLivingBase.class);
 				mCanBreatheAtmo = chunkAtmoProxy.getClass().getMethod("canBreathe", cAtmo);
 				mGetAtmoCoords = chunkAtmoProxy.getClass().getMethod("getAtmosphere", World.class, int.class, int.class, int.class);
@@ -945,8 +985,13 @@ public final class EuropaSpaceCompat {
 				Class<?> cBlob = Class.forName("com.hbm.handler.atmosphere.AtmosphereBlob");
 				fBlobHandler = cBlob.getDeclaredField("handler");
 				fBlobHandler.setAccessible(true);
+				mBlobHasFluid = cBlob.getMethod("hasFluid", FluidType.class, double.class);
+				mBlobHasPressure = cBlob.getMethod("hasPressure", double.class);
+				mBlobConsume = cBlob.getMethod("consume", int.class);
 				mProviderFluidType = cIAtmosphereProvider.getMethod("getFluidType");
 				mProviderFluidPressure = cIAtmosphereProvider.getMethod("getFluidPressure");
+				Class<?> cFtGas = Class.forName("com.hbm.inventory.fluid.trait.FT_Gaseous");
+				mFtGaseousCapture = cFtGas.getMethod("capture", World.class, FluidType.class, double.class);
 			}
 		} catch(Throwable ignored) {
 			chunkAtmoProxy = null;
@@ -957,10 +1002,74 @@ public final class EuropaSpaceCompat {
 			mRegisterAtmosphere = null;
 			mUnregisterAtmosphere = null;
 			fBlobHandler = null;
+			mBlobHasFluid = null;
+			mBlobHasPressure = null;
+			mBlobConsume = null;
 			mProviderFluidType = null;
 			mProviderFluidPressure = null;
+			mFtGaseousCapture = null;
 			cIAtmosphereProvider = null;
 		}
+	}
+
+	/**
+	 * 航天版进气机环境检查与气体消耗：
+	 * 检查坐标处是否存在目标流体（{@code Fluids.AIR} 兼容航天版默认富氮氧大气 {@code EARTHAIR}），
+	 * 并按航天版原生逻辑扣除室外大气（{@code FT_Gaseous.capture}）或密闭 {@code AtmosphereBlob} 储量。
+	 */
+	public static boolean tryConsumeSpaceAtmosphere(World world, int x, int y, int z, FluidType target, int requestedMb) {
+		if(world == null || target == null || target == Fluids.NONE || !isSpaceModLoaded()) return false;
+		ensureAtmosphereReflection();
+		if(chunkAtmoProxy == null || mGetAtmoCoords == null || mCbtAtmoGetPressure == null || mCbtAtmoHasFluid == null) {
+			return false;
+		}
+		try {
+			Object atmo = mGetAtmoCoords.invoke(chunkAtmoProxy, world,
+					Integer.valueOf(x), Integer.valueOf(y), Integer.valueOf(z));
+			if(atmo == null) return false;
+			double totalPressure = ((Number) mCbtAtmoGetPressure.invoke(atmo)).doubleValue();
+			if(totalPressure <= 0.01D) return false;
+
+			FluidType consumeFluid = null;
+			if(((Boolean) mCbtAtmoHasFluid.invoke(atmo, target, Double.valueOf(0.01D))).booleanValue()) {
+				consumeFluid = target;
+			} else if(target == Fluids.AIR) {
+				FluidType earthAir = getSpaceEarthAirFluid();
+				if(earthAir != null && earthAir != Fluids.NONE
+						&& ((Boolean) mCbtAtmoHasFluid.invoke(atmo, earthAir, Double.valueOf(0.01D))).booleanValue()) {
+					consumeFluid = earthAir;
+				}
+			}
+			if(consumeFluid == null) return false;
+
+			if(requestedMb <= 0) return true;
+			int consumption = Math.max(1, requestedMb / 100);
+
+			if(mGetBlobs != null && mBlobHasFluid != null && mBlobHasPressure != null && mBlobConsume != null) {
+				Object rawBlobs = mGetBlobs.invoke(chunkAtmoProxy, world,
+						Integer.valueOf(x), Integer.valueOf(y), Integer.valueOf(z));
+				if(rawBlobs instanceof java.util.List<?>) {
+					java.util.List<?> blobs = (java.util.List<?>) rawBlobs;
+					if(!blobs.isEmpty()) {
+						for(int i = 0; i < blobs.size(); i++) {
+							Object blob = blobs.get(i);
+							if(blob == null) continue;
+							boolean blobMatch = ((Boolean) mBlobHasFluid.invoke(blob, consumeFluid, Double.valueOf(0.01D))).booleanValue();
+							if(blobMatch && ((Boolean) mBlobHasPressure.invoke(blob, Double.valueOf(0.01D))).booleanValue()) {
+								mBlobConsume.invoke(blob, Integer.valueOf(consumption));
+								return true;
+							}
+						}
+					}
+				}
+			}
+
+			if(mFtGaseousCapture != null) {
+				mFtGaseousCapture.invoke(null, world, consumeFluid, Double.valueOf((double) consumption));
+			}
+			return true;
+		} catch(Throwable ignored) {}
+		return false;
 	}
 
 	/**

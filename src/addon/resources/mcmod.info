@@ -3,7 +3,7 @@
   "modid": "makentmgreatagain",
   "name": "Make NTM Great Again",
   "description": "An addon for Hbm's Nuclear Tech Mod. Adds the seawater/chlor-alkali line, lead-zinc smelting (ISP process, cadmium) and thiosulfate cyanide-free gold leaching, together with their machines, ores, items and fluids. REQUIRED: Hbm's Nuclear Tech Mod (modid: hbm) - without it this mod crashes during loading instead of showing a readable error. Beta build, feedback: QQ group 1108764612.",
-  "version": "1.0.453_5894-5853H261",
+  "version": "1.0.454_5894-5853H261",
   "mcversion": "1.7.10",
   "url": "",
   "updateUrl": "",

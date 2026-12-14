@@ -212,6 +212,12 @@ public final class EuropaRoomAtmosphere {
 		return steamMb;
 	}
 
+	/** 返回室内所有顽固杂气的线程安全快照（流体注册名 -> 当前 mB），供航天版 atm 分压换算读取。 */
+	public synchronized Map<String, Float> snapshotOtherGases() {
+		if(otherGases.isEmpty()) return Collections.emptyMap();
+		return new HashMap<String, Float>(otherGases);
+	}
+
 	public synchronized int getStatus() {
 		return status;
 	}
@@ -367,6 +373,93 @@ public final class EuropaRoomAtmosphere {
 		co2Mb -= removed;
 		if(co2Mb < baselineCo2) co2Mb = baselineCo2;
 		return removed;
+	}
+
+	/** 判断给定流体是否属于进气机禁止抽取的烟雾或污染气体。 */
+	public static boolean isSmokeOrPollutingFluid(FluidType type) {
+		if(type == null || type == Fluids.NONE) return false;
+		if(type == Fluids.SMOKE || type == Fluids.SMOKE_POISON || type == Fluids.SMOKE_LEADED) {
+			return true;
+		}
+		if(type == Fluids.OXYGEN || type == Fluids.CARBONDIOXIDE) {
+			return false;
+		}
+		return type.hasTrait(FT_Polluting.class);
+	}
+
+	/** 判断给定流体是否属于腐蚀度超过 50 的强腐蚀气体（进气机不可抽取）。 */
+	public static boolean isHighCorrosiveFluid(FluidType type) {
+		if(type == null || type == Fluids.NONE) return false;
+		FT_Corrosive corr = type.getTrait(FT_Corrosive.class);
+		return corr != null && corr.getRating() > 50;
+	}
+
+	/** 判断给定流体是否为原始未净化的欧罗巴大气（EELOO_AIR）。 */
+	public static boolean isRawEelooAirFluid(FluidType type) {
+		if(type == null || type == Fluids.NONE) return false;
+		if(com.makentmgreatagain.init.ModFluids.EELOO_AIR != null
+				&& com.makentmgreatagain.init.ModFluids.EELOO_AIR.type != null
+				&& com.makentmgreatagain.init.ModFluids.EELOO_AIR.type != Fluids.NONE) {
+			return type == com.makentmgreatagain.init.ModFluids.EELOO_AIR.type;
+		}
+		return "eeloo_air".equalsIgnoreCase(type.getName());
+	}
+
+	/** 判断达标正压洁净室内是否允许进气机抽取指定气体并仍有可用储量。 */
+	public synchronized boolean canExtractFluid(FluidType target) {
+		if(target == null || target == Fluids.NONE) return false;
+		if(isHighCorrosiveFluid(target)) return false;
+		if(target == Fluids.OXYGEN) return oxygenMb >= 1.0F;
+		if(target == Fluids.CARBONDIOXIDE) return co2Mb >= 1.0F;
+		if(isSmokeOrPollutingFluid(target) || isRawEelooAirFluid(target)) return false;
+		if(target == Fluids.STEAM) return steamMb >= 1.0F;
+		Float amt = otherGases.get(target.getName());
+		return amt != null && amt.floatValue() >= 1.0F;
+	}
+
+	/**
+	 * 按 1:1 真实扣除洁净室气池中指定流体的 mB 储量（抽完为止，杂气归零后从表移除）。
+	 * @return 实际扣除并抽出的 mB 数量（0 表示不允许或无储量）
+	 */
+	public synchronized int extractFluidExact(FluidType target, int requestedMb) {
+		if(requestedMb <= 0 || !canExtractFluid(target)) return 0;
+
+		if(target == Fluids.OXYGEN) {
+			int avail = (int) Math.floor(oxygenMb);
+			int taken = Math.min(requestedMb, avail);
+			oxygenMb = Math.max(0.0F, oxygenMb - taken);
+			if(oxygenMb < 1.0F) oxygenMb = 0.0F;
+			return taken;
+		}
+		if(target == Fluids.CARBONDIOXIDE) {
+			int avail = (int) Math.floor(co2Mb);
+			int taken = Math.min(requestedMb, avail);
+			co2Mb = Math.max(0.0F, co2Mb - taken);
+			if(co2Mb < 1.0F) co2Mb = 0.0F;
+			return taken;
+		}
+		if(target == Fluids.STEAM) {
+			int avail = (int) Math.floor(steamMb);
+			int taken = Math.min(requestedMb, avail);
+			steamMb = Math.max(0.0F, steamMb - taken);
+			if(steamMb < 1.0F) steamMb = 0.0F;
+			return taken;
+		}
+		String key = target.getName();
+		Float curObj = otherGases.get(key);
+		if(curObj == null || curObj.floatValue() < 1.0F) {
+			otherGases.remove(key);
+			return 0;
+		}
+		int avail = (int) Math.floor(curObj.floatValue());
+		int taken = Math.min(requestedMb, avail);
+		float rem = curObj.floatValue() - taken;
+		if(rem < 1.0F) {
+			otherGases.remove(key);
+		} else {
+			otherGases.put(key, Float.valueOf(rem));
+		}
+		return taken;
 	}
 
 	/** 停电但仍密封时的每秒被动结算（仅自然衰减水蒸气，不转化氧气也不漏气）。 */

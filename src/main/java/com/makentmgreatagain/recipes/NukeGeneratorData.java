@@ -5,12 +5,17 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.hbm.inventory.RecipesCommon.AStack;
+import com.hbm.inventory.RecipesCommon.ComparableStack;
+import com.hbm.inventory.RecipesCommon.OreDictStack;
 import com.hbm.items.ModItems;
 import com.makentmgreatagain.init.ModNukeCores;
 
+import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
+import net.minecraftforge.oredict.OreDictionary;
 
 /**
  * 次临界核爆发生器的数值表。
@@ -45,6 +50,7 @@ public final class NukeGeneratorData {
 	/** 一条增殖配方 */
 	public static final class Breeding {
 		public final ItemStack input;
+		public final AStack inputMatcher;
 		public final ItemStack output;
 		/** 最低中子通量，低于它这次爆轰对这一条无效 */
 		public final int minFlux;
@@ -52,10 +58,47 @@ public final class NukeGeneratorData {
 		public final int reqFlux;
 
 		Breeding(ItemStack input, ItemStack output, int minFlux, int reqFlux) {
-			this.input = input;
+			this(input, new ComparableStack(input), output, minFlux, reqFlux);
+		}
+
+		Breeding(ItemStack displayInput, AStack inputMatcher, ItemStack output, int minFlux, int reqFlux) {
+			this.input = displayInput;
+			this.inputMatcher = inputMatcher;
 			this.output = output;
 			this.minFlux = minFlux;
 			this.reqFlux = reqFlux;
+		}
+
+		public boolean matches(ItemStack stack) {
+			if(stack == null) return false;
+			if(this.inputMatcher != null) return this.inputMatcher.matchesRecipe(stack, true);
+			return this.input != null && this.input.getItem() == stack.getItem();
+		}
+
+		public List<ItemStack> getDisplayInputs() {
+			if(this.inputMatcher != null) {
+				List<ItemStack> list = this.inputMatcher.extractForNEI();
+				if(list != null && !list.isEmpty()) return list;
+			}
+			return this.input != null ? java.util.Collections.singletonList(this.input) : java.util.Collections.<ItemStack>emptyList();
+		}
+
+		public String getProgressKey() {
+			if(this.inputMatcher instanceof OreDictStack) {
+				return "ore:" + ((OreDictStack) this.inputMatcher).name;
+			}
+			if(this.input != null) {
+				String name = Item.itemRegistry.getNameForObject(this.input.getItem());
+				if(name != null) return name;
+			}
+			return "";
+		}
+
+		public String getOutputDisplayName() {
+			if(this.output == null) return "";
+			return this.output.stackSize > 1
+					? (this.output.stackSize + "x " + this.output.getDisplayName())
+					: this.output.getDisplayName();
 		}
 	}
 
@@ -156,6 +199,14 @@ public final class NukeGeneratorData {
 		// 英雄剑 12 阶增殖（breed 内部 ×0.5 → 实际最低通量 12,000，需求中子通量 50,000）
 		breed(com.makentmgreatagain.herosword.HeroSwordItems.hero_sword_11_platinum,
 				com.makentmgreatagain.herosword.HeroSwordItems.hero_sword_12_bred, 24_000, 100_000);
+
+		// 青金石矿辞中子通量增殖（次临界核爆发生器无流体产物罐，按 1 附魔之瓶 = 100 mB XPJUICE 折算固体产出）
+		breedOreExact("dustLapis", ModItems.powder_lapis != null ? new ItemStack(ModItems.powder_lapis) : null,
+				new ItemStack(Items.experience_bottle, 5), 0, 2_000);
+		breedOreExact("gemLapis", new ItemStack(Items.dye, 1, 4),
+				new ItemStack(Items.experience_bottle, 5), 0, 2_000);
+		breedOreExact("blockLapis", new ItemStack(Blocks.lapis_block),
+				new ItemStack(Items.experience_bottle, 45), 0, 18_000);
 	}
 
 	private static void core(String id, int power, int sodium, int flux) {
@@ -174,6 +225,21 @@ public final class NukeGeneratorData {
 		if(in == null || out == null) return;
 		// 全局平衡：所有增殖配方的两个通量数值统一 ×0.5（下面登记表里留的还是设计文档原值）
 		RECIPES.add(new Breeding(new ItemStack(in), new ItemStack(out), minFlux / 2, reqFlux / 2));
+	}
+
+	private static void breedOreExact(String oreName, ItemStack fallbackDisplay, ItemStack out, int minFlux, int reqFlux) {
+		if(oreName == null || oreName.isEmpty() || out == null) return;
+		ItemStack display = fallbackDisplay;
+		if(display == null) {
+			List<ItemStack> ores = OreDictionary.getOres(oreName);
+			if(ores != null && !ores.isEmpty() && ores.get(0) != null) {
+				ItemStack first = ores.get(0);
+				int meta = first.getItemDamage() == OreDictionary.WILDCARD_VALUE ? 0 : first.getItemDamage();
+				display = new ItemStack(first.getItem(), 1, meta);
+			}
+		}
+		if(display == null) return;
+		RECIPES.add(new Breeding(display, new OreDictStack(oreName), out, minFlux, reqFlux));
 	}
 
 	/** 这个核心的爆轰参数，没登记返回 null */
@@ -200,7 +266,7 @@ public final class NukeGeneratorData {
 		if(stack == null) return null;
 		ensureInit();
 		for(Breeding r : RECIPES) {
-			if(r.input.getItem() == stack.getItem()) return r;
+			if(r.matches(stack)) return r;
 		}
 		return null;
 	}

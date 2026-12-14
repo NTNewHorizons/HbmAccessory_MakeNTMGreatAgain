@@ -431,8 +431,8 @@ public class TileEntityNuclearExplosionGenerator extends TileEntityMachineBase
 	/** 当前物品注册名是不是这份中子通量进度的归属物品。 */
 	public boolean isBreedingItem(NukeGeneratorData.Breeding recipe) {
 		if(recipe == null || this.breedItem == null) return false;
-		String name = Item.itemRegistry.getNameForObject(recipe.input.getItem());
-		return name != null && name.equals(this.breedItem);
+		String key = recipe.getProgressKey();
+		return key != null && key.equals(this.breedItem);
 	}
 
 	/** 当前输入物品对应配方的累计通量；换输入物品后显示为零。 */
@@ -444,7 +444,7 @@ public class TileEntityNuclearExplosionGenerator extends TileEntityMachineBase
 	public int getBreedingProgress(NukeGeneratorData.Breeding recipe) {
 		if(!this.isBreedingItem(recipe)) return 0;
 		ItemStack input = this.slots[SLOT_INPUT];
-		if(input != null && input.getItem() != recipe.input.getItem()) return 0;
+		if(input != null && !recipe.matches(input)) return 0;
 		return Math.max(0, this.breedFlux);
 	}
 
@@ -455,7 +455,7 @@ public class TileEntityNuclearExplosionGenerator extends TileEntityMachineBase
 		if(output == null) return false;
 		return output.getItem() != recipe.output.getItem()
 				|| output.getItemDamage() != recipe.output.getItemDamage()
-				|| output.stackSize >= output.getMaxStackSize();
+				|| output.stackSize + recipe.output.stackSize > output.getMaxStackSize();
 	}
 
 	private void breed(int flux) {
@@ -468,7 +468,7 @@ public class TileEntityNuclearExplosionGenerator extends TileEntityMachineBase
 
 		int previousFlux = this.breedFlux;
 		String previousItem = this.breedItem;
-		String name = Item.itemRegistry.getNameForObject(recipe.input.getItem());
+		String name = recipe.getProgressKey();
 		if(this.breedItem == null || name == null || !this.breedItem.equals(name)) {
 			this.breedItem = name;
 			this.breedFlux = 0;
@@ -501,25 +501,25 @@ public class TileEntityNuclearExplosionGenerator extends TileEntityMachineBase
 		}
 	}
 
-	/** 消耗一个原料、产出一个产物；产物格塞不下就返回 false，什么都不做 */
+	/** 消耗一个原料、产出对应数量产物；产物格塞不下就返回 false，什么都不做 */
 	private boolean breedOne(NukeGeneratorData.Breeding recipe) {
 
 		ItemStack input = this.slots[SLOT_INPUT];
-		if(input == null || input.getItem() != recipe.input.getItem()) return false;
+		if(input == null || !recipe.matches(input)) return false;
 
 		ItemStack output = this.slots[SLOT_OUTPUT];
 
 		if(output != null) {
 			if(output.getItem() != recipe.output.getItem()
 					|| output.getItemDamage() != recipe.output.getItemDamage()) return false;
-			if(output.stackSize >= output.getMaxStackSize()) return false;
+			if(output.stackSize + recipe.output.stackSize > output.getMaxStackSize()) return false;
 		}
 
 		input.stackSize--;
 		if(input.stackSize <= 0) this.slots[SLOT_INPUT] = null;
 
 		if(output == null) this.slots[SLOT_OUTPUT] = recipe.output.copy();
-		else output.stackSize++;
+		else output.stackSize += recipe.output.stackSize;
 
 		return true;
 	}

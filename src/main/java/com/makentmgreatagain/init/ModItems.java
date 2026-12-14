@@ -343,6 +343,8 @@ public class ModItems {
 	public static Item atmosphere_detector;
 	/** 欧罗巴原生鱼类刷怪蛋（放入原版杂项创造标签栏） */
 	public static Item europa_spawn_egg;
+	/** 核蚀海床岩粉 */
+	public static Item corroded_seabed_powder;
 	/** 欧罗巴原生生物掉落物与生态饲料（14 项） */
 	public static Item acid_fish_raw;
 	public static Item acid_fish_cooked;
@@ -1576,6 +1578,8 @@ public class ModItems {
 
         europa_spawn_egg = new com.makentmgreatagain.europa.entity.ItemEuropaSpawnEgg();
         GameRegistry.registerItem(europa_spawn_egg, "europa_spawn_egg");
+
+        corroded_seabed_powder = makeSimpleResource("corroded_seabed_powder");
 
         // 欧罗巴失联：7 种原生生物掉落物与高级海鸥粮食
         acid_fish_raw = new net.minecraft.item.ItemFood(2, 0.2F, false)
