@@ -230,7 +230,7 @@ public class AchHandler {
                 ModAchievements.unlock(player, ModAchievements.arsenic_cake);
             }
 
-            if (stack.getItem() == ModItems.powder_zinc_isp) {
+            if (com.makentmgreatagain.init.HBMCompat.isZincDust(stack)) {
                 ModAchievements.unlock(player, ModAchievements.zinc);
             }
 

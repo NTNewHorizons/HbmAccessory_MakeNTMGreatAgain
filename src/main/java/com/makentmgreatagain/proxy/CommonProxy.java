@@ -93,7 +93,7 @@ public class CommonProxy {
                 "mnga_hero_sword_item", 15, MakeNTMGreatAgain.instance, 64, 5, true);
         cpw.mods.fml.common.registry.EntityRegistry.registerModEntity(
                 com.makentmgreatagain.herosword.EntityHeroSlashWave.class,
-                "mnga_hero_slash_wave", 16, MakeNTMGreatAgain.instance, 96, 1, true);
+                "mnga_hero_slash_wave", 16, MakeNTMGreatAgain.instance, 96, 20, false);
     }
 
     /** 主初始化：注册本模组自己的合成配方（原版工作台配方，不依赖 HBM）。 */
@@ -294,6 +294,7 @@ public class CommonProxy {
 		AnvilAssemblyTemplates.register();
 		com.makentmgreatagain.recipes.StoneBrickRecipeCompat.patchAllGenericRecipes();
 		com.makentmgreatagain.recipes.StoneBrickRecipeCompat.patchShredderRecipes();
+        com.makentmgreatagain.init.HBMCompat.patchSpaceZincRecipesPostInit();
         // ===== [坩埚/铸造] ③ 挂载点：铸造表刷新（必须是 postInit 的最后一件事）=====
         // 铸造表是懒加载 + 一次性缓存，若在本模组注册材质之前被别处触发过，
         // 三个新材质就永远进不了铸造页。这里清缓存重建，并打印每个材质的可铸形态。

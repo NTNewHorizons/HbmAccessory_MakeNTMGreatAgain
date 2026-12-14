@@ -5,7 +5,6 @@ import java.util.List;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
-import net.minecraft.entity.EnumCreatureAttribute;
 import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
@@ -13,24 +12,22 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.DamageSource;
 import net.minecraft.world.World;
-import net.minecraftforge.event.entity.living.LivingDeathEvent;
+import net.minecraftforge.event.entity.living.LivingFallEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
-import net.minecraftforge.event.entity.player.PlayerEvent;
 
 /**
  * 英雄剑世界与战斗事件中枢：
  * <ul>
  *   <li>10 阶真实核爆 0~10 格淬炼</li>
- *   <li>玩家历练击杀、四大战绩铭刻与开锋磨合结算</li>
- *   <li>四段战斗手感：1~4 阶四连破势重击、5~16 阶剑势叠层、9~16 阶瞬时弹反、13~16 阶英雄鸣锋</li>
- *   <li>玩家死亡/跨维保留欧罗巴共鸣与成长档案</li>
+ *   <li>9~16 阶潜行右键 0.5s 瞬时弹反与阶段防伤被动（9 阶抗爆酸、10/16 阶防火、15/16 阶防摔稳态、16 阶 30% 抗性）</li>
+ *   <li>阶段近战机制（2 阶灼烧增伤、3/4 阶三连顺劈与跳劈暴击、7 阶三连淬火必暴穿甲、8 阶破重甲、13~16 阶三连鸣锋双斩）</li>
  * </ul>
  */
 public class HeroSwordWorldEvents {
 
 	public static final double NUKE_QUENCH_RADIUS = 10.0D;
 
-	/** 防止技能伤/穿甲真伤/欧罗巴附加伤重入 LivingHurtEvent 造成二次倍率叠加 */
+	/** 防止技能伤/穿甲真伤重入 LivingHurtEvent 造成二次倍率叠加 */
 	private static final ThreadLocal<Integer> SUPPRESS_DEPTH = new ThreadLocal<Integer>();
 
 	public static void enterSuppressedDamage() {
@@ -87,17 +84,16 @@ public class HeroSwordWorldEvents {
 	}
 
 	@SubscribeEvent
-	public void onLivingDeath(LivingDeathEvent event) {
-		if(event.entityLiving == null || event.entityLiving.worldObj.isRemote) return;
-		if(event.source == null) return;
-		Entity src = event.source.getEntity();
-		if(!(src instanceof EntityPlayer)) return;
-
-		EntityPlayer player = (EntityPlayer) src;
+	public void onLivingFall(LivingFallEvent event) {
+		if(event == null || !(event.entityLiving instanceof EntityPlayer)) return;
+		EntityPlayer player = (EntityPlayer) event.entityLiving;
 		ItemStack held = player.getHeldItem();
-		if(held == null || !(held.getItem() instanceof ItemHeroSword)) return;
-
-		HeroSwordGrowth.recordKill(player, held, event.entityLiving);
+		if(held != null && held.getItem() instanceof ItemHeroSword) {
+			int st = ((ItemHeroSword) held.getItem()).stage;
+			if(st == 15 || st == 16) {
+				event.setCanceled(true);
+			}
+		}
 	}
 
 	@SubscribeEvent
@@ -106,14 +102,14 @@ public class HeroSwordWorldEvents {
 		if(isSuppressed()) return;
 		if(event.source == null || event.ammount <= 0.0F) return;
 
-		// ---- A. 玩家持剑受击：9~16 阶瞬时弹反 + 余烬行者铭刻 ----
+		// ---- A. 玩家持剑受击：9~16 阶弹反 + 各阶防御被动 ----
 		if(event.entityLiving instanceof EntityPlayer) {
 			EntityPlayer defender = (EntityPlayer) event.entityLiving;
 			ItemStack held = defender.getHeldItem();
 			if(held != null && held.getItem() instanceof ItemHeroSword) {
 				ItemHeroSword sword = (ItemHeroSword) held.getItem();
 
-				// 1. 瞬时弹反窗口（0.35s 内免伤震退、反击、返还 50% 主技能冷却、攒满剑势）
+				// 1. 9~16 阶瞬时弹反（0.5s 窗口）
 				if(sword.stage >= 9
 						&& HeroSwordGrowth.isParryActive(held, defender.worldObj)
 						&& !event.source.isDamageAbsolute()
@@ -124,14 +120,31 @@ public class HeroSwordWorldEvents {
 					return;
 				}
 
-				// 2. 余烬行者：承受烈焰/爆炸/辐射/酸蚀推进进度，解锁后减伤 20%
-				if(HeroSwordGrowth.onHazardHit(defender, held, event.source)) {
-					event.ammount *= 0.80F;
+				// 2. 10 阶核淬 / 16 阶英雄钢剑：免疫火焰与熔岩灼伤
+				if((sword.stage == 10 || sword.stage == 16) && event.source.isFireDamage()) {
+					defender.extinguish();
+					event.setCanceled(true);
+					return;
+				}
+
+				// 3. 15 阶凝核 / 16 阶英雄钢剑：免疫摔落
+				if((sword.stage == 15 || sword.stage == 16) && event.source == DamageSource.fall) {
+					event.setCanceled(true);
+					return;
+				}
+
+				// 4. 9 阶晶化（15%）/ 16 阶英雄钢剑（30%）：减免爆炸/酸蚀/辐射伤害
+				if(HeroSwordGrowth.isHazardDamage(event.source)) {
+					if(sword.stage == 16) {
+						event.ammount *= 0.70F;
+					} else if(sword.stage == 9) {
+						event.ammount *= 0.85F;
+					}
 				}
 			}
 		}
 
-		// ---- B. 玩家持剑攻击：历练倍率 + 开锋磨合 + 连击/剑势 + 战绩铭刻 ----
+		// ---- B. 玩家持剑近战攻击：分阶工艺机制 ----
 		Entity attacker = event.source.getEntity();
 		if(attacker instanceof EntityPlayer && "player".equals(event.source.getDamageType())) {
 			EntityPlayer player = (EntityPlayer) attacker;
@@ -139,45 +152,49 @@ public class HeroSwordWorldEvents {
 			if(held != null && held.getItem() instanceof ItemHeroSword) {
 				ItemHeroSword sword = (ItemHeroSword) held.getItem();
 				EntityLivingBase victim = event.entityLiving;
-				NBTTagCompound g = HeroSwordGrowth.getOrCreatePlayerGrowth(player);
+				World world = player.worldObj;
 
-				float mult = HeroSwordGrowth.getLevelDamageMultiplier(g)
-						* HeroSwordGrowth.getBreakInDamageMultiplier(g, sword.stage);
-
-				// 战绩铭刻·斩亡者：对亡灵 +25%
-				if(HeroSwordGrowth.hasMark(g, HeroSwordGrowth.MARK_UNDEAD)
-						&& victim.getCreatureAttribute() == EnumCreatureAttribute.UNDEAD) {
-					mult *= 1.25F;
-				}
-
-				// 战斗手感进化
-				if(sword.stage <= 4) {
-					// 1~4 阶：每 4 连击触发破势重击
-					if(HeroSwordGrowth.stepEarlyCombo(held, player.worldObj)) {
-						mult *= 1.45F;
-						player.worldObj.playSoundAtEntity(victim, "random.anvil_land", 0.45F, 1.85F);
+				switch(sword.stage) {
+				case 2:
+					// 破碎：灼烧目标 +20%
+					if(victim.isBurning()) {
+						event.ammount *= 1.20F;
 					}
-				} else {
-					// 5~16 阶：命中叠剑势（0~5 层，每层 +4%）
-					int mom = HeroSwordGrowth.addMomentum(held, player.worldObj, sword.stage, 1);
-					mult *= (1.0F + mom * 0.04F);
-					if(sword.stage >= 13 && mom == 5) {
-						player.worldObj.playSoundAtEntity(player, "random.orb", 0.50F, 1.75F);
+					break;
+				case 3:
+				case 4:
+					// 锻接 / 锻平：三连顺劈 1.45x（4 阶扩容且跳劈暴击额外 +25%）
+					if(sword.stage == 4 && player.fallDistance > 0.0F && !player.onGround && !player.isInWater()) {
+						event.ammount *= 1.25F;
 					}
-				}
-
-				event.ammount *= mult;
-
-				// 战绩铭刻·破重甲：附加 15% 穿甲真伤
-				if(HeroSwordGrowth.hasMark(g, HeroSwordGrowth.MARK_ARMOR) && victim.isEntityAlive()) {
-					float pierce = event.ammount * 0.15F;
-					enterSuppressedDamage();
-					try {
-						victim.hurtResistantTime = 0;
-						victim.attackEntityFrom(DamageSource.magic, pierce);
-					} finally {
-						exitSuppressedDamage();
+					if(HeroSwordGrowth.stepThreeHitCombo(held, world)) {
+						event.ammount *= 1.45F;
+						double cleaveR = (sword.stage == 4) ? 3.6D : 2.6D;
+						ItemHeroSword.triggerShockwave(world, victim, player, cleaveR, event.ammount * 0.70F, false, false);
+						world.playSoundAtEntity(victim, "random.anvil_land", 0.45F, 1.85F);
 					}
+					break;
+				case 7:
+					// 淬火：三连必暴 1.6x + 35% 穿甲真伤
+					if(HeroSwordGrowth.stepThreeHitCombo(held, world)) {
+						event.ammount *= 1.60F;
+						ItemHeroSword.dealBypassDamage(victim, player, event.ammount * 0.35F, false);
+						world.playSoundAtEntity(victim, "random.anvil_land", 0.55F, 1.95F);
+					}
+					break;
+				case 8:
+					// 钨钴：对重甲/强敌（护甲 >= 6 或最大生命 >= 50）+35%
+					if(victim.getTotalArmorValue() >= 6 || victim.getMaxHealth() >= 50.0F) {
+						event.ammount *= 1.35F;
+					}
+					break;
+				default:
+					// 13~16 阶：三连点亮鸣锋，下记剑波/圣斩化作双斩
+					if(sword.stage >= 13 && HeroSwordGrowth.stepThreeHitCombo(held, world)) {
+						HeroSwordGrowth.triggerHeroAwakenedState(held, world);
+						world.playSoundAtEntity(player, "random.orb", 0.55F, 1.75F);
+					}
+					break;
 				}
 			}
 		}
@@ -187,7 +204,6 @@ public class HeroSwordWorldEvents {
 		World world = defender.worldObj;
 		NBTTagCompound tag = held.getTagCompound();
 		if(tag != null) {
-			// 消耗本次弹反窗口
 			tag.setLong(HeroSwordGrowth.NBT_PARRY_UNTIL, 0L);
 
 			// 立刻返还 50% 剩余主技能冷却
@@ -199,17 +215,19 @@ public class HeroSwordWorldEvents {
 			}
 		}
 
-		// 弹反成功直接叠满 5 层剑势；13~16 阶立刻触发 6 秒英雄鸣锋
-		HeroSwordGrowth.addMomentum(held, world, sword.stage, 5);
+		// 13~16 阶弹反直接点亮鸣锋双斩；16 阶额外回血 2 HP
 		if(sword.stage >= 13) {
 			HeroSwordGrowth.triggerHeroAwakenedState(held, world);
+		}
+		if(sword.stage == 16) {
+			defender.heal(2.0F);
 		}
 
 		defender.swingItem();
 		world.playSoundAtEntity(defender, "random.anvil_land", 0.85F, 1.90F);
 		world.playSoundAtEntity(defender, "random.orb", 0.90F, 1.50F);
 
-		// 震退近战攻击者并反击 60% 剑伤
+		// 震退近战攻击者并反击 75% 剑伤
 		Entity attacker = source.getEntity();
 		if(attacker instanceof EntityLivingBase && attacker != defender && attacker.isEntityAlive()) {
 			EntityLivingBase living = (EntityLivingBase) attacker;
@@ -221,24 +239,8 @@ public class HeroSwordWorldEvents {
 			living.motionZ += (dz / dist) * 0.85D;
 			living.velocityChanged = true;
 
-			float counterDmg = sword.computeScaledSkillDamage(held, defender, 0.60F);
-			enterSuppressedDamage();
-			try {
-				living.hurtResistantTime = 0;
-				living.attackEntityFrom(DamageSource.causePlayerDamage(defender), counterDmg);
-			} finally {
-				exitSuppressedDamage();
-			}
-		}
-	}
-
-	@SubscribeEvent
-	public void onPlayerClone(PlayerEvent.Clone event) {
-		if(event.original == null || event.entityPlayer == null) return;
-		NBTTagCompound origPersist = event.original.getEntityData().getCompoundTag(EntityPlayer.PERSISTED_NBT_TAG);
-		if(origPersist.hasKey(HeroSwordGrowth.PLAYER_TAG)) {
-			NBTTagCompound copy = (NBTTagCompound) origPersist.getCompoundTag(HeroSwordGrowth.PLAYER_TAG).copy();
-			HeroSwordGrowth.savePlayerGrowth(event.entityPlayer, copy);
+			float counterDmg = sword.computeSkillDamage(0.75F);
+			ItemHeroSword.dealSourceDamage(living, DamageSource.causePlayerDamage(defender), counterDmg);
 		}
 	}
 }

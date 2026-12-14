@@ -754,13 +754,6 @@ public class ClientProxy extends CommonProxy {
             MinecraftForgeClient.registerItemRenderer(bl, heroSwordRenderer);
         }
 
-        // 淬炼魔剑：与 HBM 原版星辉剑一致的 32×32 像素握持渲染
-        if(com.makentmgreatagain.alchemy_sword.AlchemySwordItems.alchemy_sword != null) {
-            MinecraftForgeClient.registerItemRenderer(
-                    com.makentmgreatagain.alchemy_sword.AlchemySwordItems.alchemy_sword,
-                    new ItemRenderTransformer(rtp, ttp_high, stp, rfp, tfp, sfp, rir, tir, sir));
-        }
-
         // 高级管锚（25m）：
         RenderPipeAnchorAdvanced advancedAnchorRenderer = new RenderPipeAnchorAdvanced(
                 Item.getItemFromBlock(ModBlocks.pipe_anchor_advanced),

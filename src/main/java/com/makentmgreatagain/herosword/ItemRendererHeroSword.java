@@ -64,15 +64,6 @@ public class ItemRendererHeroSword implements IItemRenderer {
 		boolean parryActive = (sword != null && holder != null && holder.worldObj != null
 				&& HeroSwordGrowth.isParryActive(item, holder.worldObj));
 
-		float skillProgress = 0.0F;
-		if(holder != null && item.hasTagCompound() && holder.worldObj != null) {
-			long until = item.getTagCompound().getLong(ItemHeroSword.NBT_SKILL_ANIM_UNTIL);
-			long rem = until - holder.worldObj.getTotalWorldTime();
-			if(rem > 0L && rem <= 14L) {
-				skillProgress = (float) Math.sin((rem / 12.0D) * Math.PI);
-			}
-		}
-
 		GL11.glPushMatrix();
 		try {
 			switch(type) {
@@ -88,8 +79,6 @@ public class ItemRendererHeroSword implements IItemRenderer {
 				if(parryActive) {
 					GL11.glRotated(32.0D, 0.0D, 0.0D, 1.0D);
 					GL11.glRotated(-18.0D, 0.0D, 1.0D, 0.0D);
-				} else if(skillProgress > 0.01F) {
-					GL11.glRotated(22.0D * skillProgress, 0.0D, 0.0D, 1.0D);
 				}
 				GL11.glScaled(1.36D * 2.0D, 1.36D * 2.0D, 0.68D * 2.0D);
 				GL11.glTranslated(-0.5D, -0.5D, 0.25D);
