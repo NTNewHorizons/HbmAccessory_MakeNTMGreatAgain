@@ -524,6 +524,12 @@ public final class EuropaStormManager {
 			int ez = MathHelper.floor_double(ent.posZ);
 			if(ey < 2 || ey > 253) continue;
 
+			// 头顶有顶棚遮挡或身处海床地下（y < SEA_LEVEL 且不露天）→ 免受风推
+			if(world.blockExists(ex, ey, ez)) {
+				if(world.getPrecipitationHeight(ex, ez) > ey + 1) continue;
+				if(ey < EuropaLostMode.SEA_LEVEL && !world.canBlockSeeTheSky(ex, ey + 1, ez)) continue;
+			}
+
 			// 洁净室内或迎风方向 16 格内有方块/墙体/机器遮挡 → 免受风推
 			if(EuropaCleanRoomManager.getAtmosphereHaze(world, ex, ey, ez) < 0.35F) continue;
 			if(isPointShieldedUpwind(world, ent.posX, ent.posY + ent.height * 0.45D, ent.posZ, wx, wz, 16)) {
@@ -603,6 +609,19 @@ public final class EuropaStormManager {
 				entry.lastShieldCheckTick = now + ((cx ^ cz) & 1) * 20L;
 			}
 			if(entry.shielded) continue;
+
+			// 补齐头顶遮挡检测（getPrecipitationHeight）与海床地下拦截，确保海床下方/洞穴内机器不受风蚀
+			if(now - entry.lastRainCheckTick >= 40L) {
+				entry.rainShielded = isMachineShieldedFromRain(world,
+						entry.minX, entry.maxX, entry.maxY, entry.minZ, entry.maxZ);
+				entry.lastRainCheckTick = now + ((cx ^ cz) & 1) * 20L;
+			}
+			if(entry.rainShielded) continue;
+			if(entry.maxY < EuropaLostMode.SEA_LEVEL) {
+				int midX = (entry.minX + entry.maxX) >> 1;
+				int midZ = (entry.minZ + entry.maxZ) >> 1;
+				if(!world.canBlockSeeTheSky(midX, entry.maxY + 1, midZ)) continue;
+			}
 
 			String dmgKey = cx + "," + cy + "," + cz;
 			Integer prev = data.machineDamage.get(dmgKey);

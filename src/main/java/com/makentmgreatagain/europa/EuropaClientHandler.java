@@ -429,14 +429,28 @@ public final class EuropaClientHandler {
 		double wx = Math.cos(stormWindAngle);
 		double wz = Math.sin(stormWindAngle);
 		boolean indoors = (smoothedHaze < 0.20F);
-		boolean playerShielded = indoors || EuropaStormManager.isPointShieldedUpwind(
+		int pxI = MathHelper.floor_double(mc.thePlayer.posX);
+		int pyI = MathHelper.floor_double(mc.thePlayer.posY + Math.max(0.6D, mc.thePlayer.height * 0.65D));
+		int pzI = MathHelper.floor_double(mc.thePlayer.posZ);
+		boolean playerOverheadCovered = false;
+		boolean playerUndergroundMute = false;
+		if(pyI >= 0 && pyI < 255 && mc.theWorld.blockExists(pxI, pyI, pzI)) {
+			playerOverheadCovered = mc.theWorld.getPrecipitationHeight(pxI, pzI) > pyI + 1;
+			boolean skyVisible = mc.theWorld.canBlockSeeTheSky(pxI, pyI + 1, pzI);
+			// 海床地下（y < SEA_LEVEL 且不露天）或非洁净室的封闭地下洞穴直接静音
+			playerUndergroundMute = (pyI < EuropaLostMode.SEA_LEVEL && (playerOverheadCovered || !skyVisible))
+					|| (!indoors && playerOverheadCovered && !skyVisible);
+		}
+		boolean playerShielded = indoors || playerOverheadCovered || EuropaStormManager.isPointShieldedUpwind(
 				mc.theWorld,
 				mc.thePlayer.posX,
 				mc.thePlayer.posY + mc.thePlayer.height * 0.45D,
 				mc.thePlayer.posZ,
 				wx, wz, 16);
 
-		if(windHowlCooldown > 0) {
+		if(playerUndergroundMute) {
+			windHowlCooldown = 10;
+		} else if(windHowlCooldown > 0) {
 			windHowlCooldown--;
 		} else {
 			boolean isStorm = (stormState == EuropaStormManager.STATE_STORM);
@@ -454,8 +468,8 @@ public final class EuropaClientHandler {
 			windHowlCooldown = isStorm ? (rainSquall ? 18 : 24) + mc.theWorld.rand.nextInt(16) : (50 + mc.theWorld.rand.nextInt(45));
 		}
 
-		// 玩家身处室内、墙后或机器遮挡背风区时，不生成任何风沙粒子；迎风开阔处粒子轻量刷出保帧率
-		if(!playerShielded && (mc.thePlayer.ticksExisted & 1) == 0) {
+		// 玩家身处室内、洞穴/海床地下、顶棚下方或遮挡背风区时，不生成任何风沙粒子；且校验生成点本身露天
+		if(!playerShielded && !playerUndergroundMute && (mc.thePlayer.ticksExisted & 1) == 0) {
 			int streakCount = (stormState == EuropaStormManager.STATE_STORM)
 					? Math.max(2, Math.round(5.0F * stormIntensity))
 					: Math.max(1, Math.round(2.0F * stormIntensity));
@@ -464,6 +478,12 @@ public final class EuropaClientHandler {
 				double px = mc.thePlayer.posX - wx * 6.0D + (mc.theWorld.rand.nextDouble() - 0.5D) * 14.0D;
 				double py = mc.thePlayer.posY + (mc.theWorld.rand.nextDouble() - 0.2D) * 5.0D;
 				double pz = mc.thePlayer.posZ - wz * 6.0D + (mc.theWorld.rand.nextDouble() - 0.5D) * 14.0D;
+				int gpx = MathHelper.floor_double(px);
+				int gpy = MathHelper.floor_double(py);
+				int gpz = MathHelper.floor_double(pz);
+				if(gpy < 1 || gpy > 253 || !mc.theWorld.blockExists(gpx, gpy, gpz)) continue;
+				if(mc.theWorld.getPrecipitationHeight(gpx, gpz) > gpy + 1) continue;
+				if(gpy < EuropaLostMode.SEA_LEVEL && !mc.theWorld.canBlockSeeTheSky(gpx, gpy + 1, gpz)) continue;
 				if(EuropaStormManager.isPointShieldedUpwind(mc.theWorld, px, py, pz, wx, wz, 10)) continue;
 				mc.theWorld.spawnParticle("smoke", px, py, pz, wx * speed, -0.02D, wz * speed);
 			}

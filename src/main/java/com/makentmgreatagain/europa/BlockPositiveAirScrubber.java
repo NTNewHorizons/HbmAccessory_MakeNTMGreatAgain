@@ -270,7 +270,11 @@ public class BlockPositiveAirScrubber extends BlockDummyable implements ILookOve
 						? EnumChatFormatting.LIGHT_PURPLE : EnumChatFormatting.GOLD;
 				text.add(otherColor + StatCollector.translateToLocalFormatted(
 						"mnga.europa.scrubber.hud.gas_other", otherPct, detail.toString()));
-				if(s.syncedToxicRatio >= 0.02F || s.syncedCorrosiveRatio >= 0.02F) {
+				if(s.syncedToxicRatio >= 0.02F && s.syncedCorrosiveRatio >= 0.02F) {
+					text.add(EnumChatFormatting.RED + StatCollector.translateToLocal("mnga.europa.hud.warn_toxic_corrosive"));
+				} else if(s.syncedCorrosiveRatio >= 0.02F) {
+					text.add(EnumChatFormatting.RED + StatCollector.translateToLocal("mnga.europa.hud.warn_corrosive"));
+				} else if(s.syncedToxicRatio >= 0.02F) {
 					text.add(EnumChatFormatting.RED + StatCollector.translateToLocal("mnga.europa.scrubber.hud.gas_hazard"));
 				}
 			}

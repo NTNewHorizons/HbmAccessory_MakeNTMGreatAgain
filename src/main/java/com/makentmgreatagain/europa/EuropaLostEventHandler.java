@@ -3,6 +3,7 @@ package com.makentmgreatagain.europa;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -93,6 +94,9 @@ public class EuropaLostEventHandler {
 	private static final Map<UUID, Integer> ATMOS_EXPOSURE = new HashMap<UUID, Integer>();
 	private static final Map<UUID, AtmosSyncSnapshot> LAST_SYNC = new HashMap<UUID, AtmosSyncSnapshot>();
 	private static final Map<UUID, Long> HYPOXIA_HINT_COOLDOWN = new HashMap<UUID, Long>();
+	private static final Map<UUID, Long> TOXIC_HINT_COOLDOWN = new HashMap<UUID, Long>();
+	private static final Map<UUID, Long> CORROSIVE_HINT_COOLDOWN = new HashMap<UUID, Long>();
+	private static final Map<UUID, Integer> PENDING_RELOG_RETURN = new HashMap<UUID, Integer>();
 
 	private static final class AtmosSyncSnapshot {
 		final boolean inEuropa;
@@ -362,18 +366,19 @@ public class EuropaLostEventHandler {
 		if(roomAtm != null && roomAtm.getRawAirRatio() < 0.35F) {
 			decayExposure(uid, 4);
 			boolean wearingFueledPlss = isWearingFueledPlss(player);
+			boolean nativeSpaceBreathable = EuropaSpaceCompat.isBreathableByNativeSpaceMod(player);
 			float o2Ratio = roomAtm.getO2Ratio();
 			float[] hz = roomAtm.computeHazardGasRatios();
 			float toxicRatio = hz[0];
 			float corrosiveRatio = hz[1];
 
 			if(wearingFueledPlss) {
-				// 穿戴有氧 PLSS 时不消耗房间氧气且免疫缺氧/毒气；若室内低氧或毒气超标则由 PLSS 自身按室外速率供氧
-				if(o2Ratio < 0.15F || toxicRatio >= 0.02F) {
+				// 穿戴有氧 PLSS 时不消耗房间氧气且免疫缺氧/毒气；若航天版原生制氧尚未覆盖且低氧，或毒气超标，则由 PLSS 自身按室外速率供氧
+				if((!nativeSpaceBreathable && o2Ratio < 0.15F) || toxicRatio >= 0.02F) {
 					hasActivePlssAndConsume(player, 1, deductTick);
 				}
-			} else if(secondTick) {
-				// 未戴有氧 PLSS：单人呼吸消耗 80 mB/s O2，产出 80 mB/s CO2（3–6 人同时在舱内即可超过单台洗涤机产氧速率）
+			} else if(!nativeSpaceBreathable && secondTick) {
+				// 未戴有氧 PLSS 且航天版原生制氧机未供氧：单人呼吸消耗 80 mB/s O2，产出 80 mB/s CO2
 				roomAtm.consumeOxygenProduceCO2(80.0F, false);
 				o2Ratio = roomAtm.getO2Ratio();
 
@@ -382,22 +387,22 @@ public class EuropaLostEventHandler {
 					player.addPotionEffect(new PotionEffect(Potion.moveSlowdown.id, 45, 1));
 					player.addPotionEffect(new PotionEffect(Potion.digSlowdown.id, 45, 1));
 					player.attackEntityFrom(DMG_HYPOXIA, 4.0F);
-					sendRateLimitedHint(player, "mnga.europa.hypoxia.suffocating", EnumChatFormatting.DARK_RED);
+					sendRateLimitedHint(player, HYPOXIA_HINT_COOLDOWN, "mnga.europa.hypoxia.suffocating", EnumChatFormatting.DARK_RED);
 				} else if(o2Ratio < 0.10F) {
 					// < 10%：持续掉血
 					player.addPotionEffect(new PotionEffect(Potion.moveSlowdown.id, 45, 0));
 					player.addPotionEffect(new PotionEffect(Potion.digSlowdown.id, 45, 0));
 					player.attackEntityFrom(DMG_HYPOXIA, 1.5F);
-					sendRateLimitedHint(player, "mnga.europa.hypoxia.severe", EnumChatFormatting.RED);
+					sendRateLimitedHint(player, HYPOXIA_HINT_COOLDOWN, "mnga.europa.hypoxia.severe", EnumChatFormatting.RED);
 				} else if(o2Ratio < 0.15F) {
 					// < 15%：呼吸困难
 					player.addPotionEffect(new PotionEffect(Potion.moveSlowdown.id, 45, 0));
 					player.addPotionEffect(new PotionEffect(Potion.digSlowdown.id, 45, 0));
-					sendRateLimitedHint(player, "mnga.europa.hypoxia.mild", EnumChatFormatting.YELLOW);
+					sendRateLimitedHint(player, HYPOXIA_HINT_COOLDOWN, "mnga.europa.hypoxia.mild", EnumChatFormatting.YELLOW);
 				}
 			}
 
-			// 室内顽固杂气毒/腐蚀效应（>= 2% 起生效，>= 5% 加重）
+			// 室内顽固杂气毒/腐蚀效应（>= 2% 起生效，>= 5% 加重；即使航天版原生制氧机生效也保留检测，防逃课排液管毒气/酸蚀）
 			if(secondTick) {
 				if(toxicRatio >= 0.02F && !wearingFueledPlss && !hasAcidMistProtection(player)) {
 					if(toxicRatio >= 0.05F) {
@@ -407,13 +412,13 @@ public class EuropaLostEventHandler {
 					} else {
 						player.addPotionEffect(new PotionEffect(Potion.poison.id, 60, 0));
 					}
-					sendRateLimitedHint(player, "mnga.europa.gas.toxic_warn", EnumChatFormatting.LIGHT_PURPLE);
+					sendRateLimitedHint(player, TOXIC_HINT_COOLDOWN, "mnga.europa.gas.toxic_warn", EnumChatFormatting.LIGHT_PURPLE);
 				}
 				if(corrosiveRatio >= 0.02F && !ItemAcidProofMod.hasFullArmorSet(player)) {
 					float dmg = corrosiveRatio >= 0.05F ? 2.0F : 1.0F;
 					player.attackEntityFrom(DMG_ACID_MIST, dmg);
 					player.worldObj.playSoundAtEntity(player, "random.fizz", 0.45F, 1.2F);
-					sendRateLimitedHint(player, "mnga.europa.gas.corrosive_warn", EnumChatFormatting.GREEN);
+					sendRateLimitedHint(player, CORROSIVE_HINT_COOLDOWN, "mnga.europa.gas.corrosive_warn", EnumChatFormatting.GREEN);
 				}
 			}
 			return;
@@ -525,13 +530,14 @@ public class EuropaLostEventHandler {
 		return plss != null && ItemEuropaPLSS.getOxygen(plss) > 0;
 	}
 
-	private static void sendRateLimitedHint(EntityPlayer player, String langKey, EnumChatFormatting color) {
+	private static void sendRateLimitedHint(EntityPlayer player, Map<UUID, Long> cooldownMap,
+			String langKey, EnumChatFormatting color) {
 		if(player == null || player.worldObj == null || player.worldObj.isRemote) return;
 		long now = player.worldObj.getTotalWorldTime();
 		UUID uid = player.getUniqueID();
-		Long prev = HYPOXIA_HINT_COOLDOWN.get(uid);
+		Long prev = cooldownMap.get(uid);
 		if(prev != null && (now - prev.longValue()) < 120L) return;
-		HYPOXIA_HINT_COOLDOWN.put(uid, Long.valueOf(now));
+		cooldownMap.put(uid, Long.valueOf(now));
 		ChatComponentTranslation msg = new ChatComponentTranslation(langKey);
 		msg.getChatStyle().setColor(color);
 		player.addChatComponentMessage(msg);
@@ -988,6 +994,8 @@ public class EuropaLostEventHandler {
 		if(corr > 0) {
 			event.toolTip.add(EnumChatFormatting.RED + net.minecraft.util.StatCollector.translateToLocalFormatted(
 					"mnga.europa.armor.acid_corr", Integer.valueOf(corr)));
+			event.toolTip.add(EnumChatFormatting.GRAY + net.minecraft.util.StatCollector.translateToLocal(
+					"mnga.europa.armor.acid_corr_repair_hint"));
 		}
 	}
 
@@ -1123,12 +1131,81 @@ public class EuropaLostEventHandler {
 			} else if(EuropaLostMode.isEuropaWorld(player.worldObj)) {
 				placeInCrewQuarters(player);
 			}
+		} else if(EuropaSpaceCompat.isEelooModeActive() && player instanceof EntityPlayerMP) {
+			int eelooDim = EuropaSpaceCompat.getEelooDimensionId();
+			if(player.dimension != eelooDim) {
+				// 玩家在外星或轨道空间站退出重进：延迟 2 tick 在 ServerTickEvent 跨维拉回欧罗巴，保障单机与独立服务端同步安全
+				PENDING_RELOG_RETURN.put(player.getUniqueID(), Integer.valueOf(2));
+			} else {
+				PENDING_RELOG_RETURN.remove(player.getUniqueID());
+			}
 		}
 		LAST_SYNC.remove(player.getUniqueID());
 		EuropaStormManager.syncToPlayer(player);
 	}
 
-	/** 玩家无床位重生时，同样强制落回二楼生活起居室内，绝不刷到室外。 */
+	@SubscribeEvent
+	public void onServerTick(TickEvent.ServerTickEvent event) {
+		if(event == null || event.phase != TickEvent.Phase.END) return;
+		if(PENDING_RELOG_RETURN.isEmpty()) return;
+
+		MinecraftServer server = MinecraftServer.getServer();
+		if(server == null || server.getConfigurationManager() == null) {
+			PENDING_RELOG_RETURN.clear();
+			return;
+		}
+
+		List<UUID> ready = null;
+		Iterator<Map.Entry<UUID, Integer>> it = PENDING_RELOG_RETURN.entrySet().iterator();
+		while(it.hasNext()) {
+			Map.Entry<UUID, Integer> entry = it.next();
+			int left = entry.getValue().intValue() - 1;
+			if(left <= 0) {
+				if(ready == null) ready = new ArrayList<UUID>();
+				ready.add(entry.getKey());
+				it.remove();
+			} else {
+				entry.setValue(Integer.valueOf(left));
+			}
+		}
+		if(ready == null) return;
+
+		int eelooDim = EuropaSpaceCompat.getEelooDimensionId();
+		for(int i = 0; i < ready.size(); i++) {
+			UUID uid = ready.get(i);
+			if(!EuropaSpaceCompat.isEelooModeActive()) continue;
+			EntityPlayerMP mp = findOnlinePlayerByUuid(server, uid);
+			if(mp == null || mp.worldObj == null || mp.isDead) continue;
+			if(!EuropaLostMode.isEuropaSave(mp.worldObj)) continue;
+			if(mp.dimension == eelooDim) continue;
+			if(EuropaSpaceCompat.transferPlayerToEelooBedOrCrewQuarters(mp)) {
+				ATMOS_EXPOSURE.remove(uid);
+				LAST_SYNC.remove(uid);
+				EuropaStormManager.syncToPlayer(mp);
+				ChatComponentTranslation msg = new ChatComponentTranslation("mnga.europa.relog_returned");
+				msg.getChatStyle().setColor(EnumChatFormatting.AQUA);
+				mp.addChatMessage(msg);
+			}
+		}
+	}
+
+	private static EntityPlayerMP findOnlinePlayerByUuid(MinecraftServer server, UUID uid) {
+		if(server == null || uid == null || server.getConfigurationManager() == null) return null;
+		List<?> players = server.getConfigurationManager().playerEntityList;
+		if(players == null) return null;
+		for(int i = 0; i < players.size(); i++) {
+			Object o = players.get(i);
+			if(o instanceof EntityPlayerMP) {
+				EntityPlayerMP mp = (EntityPlayerMP) o;
+				if(uid.equals(mp.getUniqueID())) {
+					return mp;
+				}
+			}
+		}
+		return null;
+	}
+
+	/** 无论死亡时身处哪个星球/空间站，均强制传回欧罗巴（优先回欧罗巴有效床位，无床位则落回孤台-01 二楼起居室）。 */
 	@SubscribeEvent
 	public void onPlayerRespawn(PlayerRespawnEvent event) {
 		if(event == null || event.player == null || event.player.worldObj == null || event.player.worldObj.isRemote) return;
@@ -1143,8 +1220,10 @@ public class EuropaLostEventHandler {
 
 		if(EuropaSpaceCompat.isEelooModeActive() && player instanceof EntityPlayerMP) {
 			int eelooDim = EuropaSpaceCompat.getEelooDimensionId();
-			if(!hasValidBedInDimension(player, eelooDim) && !hasValidBedInDimension(player, 0)) {
-				EuropaSpaceCompat.transferPlayerToEelooCrewQuarters((EntityPlayerMP) player);
+			boolean inEeloo = (player.dimension == eelooDim);
+			boolean hasEelooBed = hasValidBedInDimension(player, eelooDim);
+			if(!inEeloo || !hasEelooBed) {
+				EuropaSpaceCompat.transferPlayerToEelooBedOrCrewQuarters((EntityPlayerMP) player);
 			}
 		} else if(EuropaLostMode.isEuropaWorld(player.worldObj)) {
 			if(!hasValidBedInDimension(player, 0)) {
@@ -1154,6 +1233,9 @@ public class EuropaLostEventHandler {
 		ATMOS_EXPOSURE.remove(player.getUniqueID());
 		LAST_SYNC.remove(player.getUniqueID());
 		HYPOXIA_HINT_COOLDOWN.remove(player.getUniqueID());
+		TOXIC_HINT_COOLDOWN.remove(player.getUniqueID());
+		CORROSIVE_HINT_COOLDOWN.remove(player.getUniqueID());
+		PENDING_RELOG_RETURN.remove(player.getUniqueID());
 		EuropaStormManager.syncToPlayer(player);
 	}
 
@@ -1164,6 +1246,17 @@ public class EuropaLostEventHandler {
 			ATMOS_EXPOSURE.remove(uid);
 			LAST_SYNC.remove(uid);
 			HYPOXIA_HINT_COOLDOWN.remove(uid);
+			TOXIC_HINT_COOLDOWN.remove(uid);
+			CORROSIVE_HINT_COOLDOWN.remove(uid);
+			PENDING_RELOG_RETURN.remove(uid);
+		}
+	}
+
+	@SubscribeEvent
+	public void onWorldUnloadClearRelog(WorldEvent.Unload event) {
+		if(event != null && event.world != null && !event.world.isRemote
+				&& event.world.provider != null && event.world.provider.dimensionId == 0) {
+			PENDING_RELOG_RETURN.clear();
 		}
 	}
 
@@ -1306,6 +1399,8 @@ public class EuropaLostEventHandler {
 			ATMOS_EXPOSURE.clear();
 			LAST_SYNC.clear();
 			HYPOXIA_HINT_COOLDOWN.clear();
+			TOXIC_HINT_COOLDOWN.clear();
+			CORROSIVE_HINT_COOLDOWN.clear();
 			PENDING_ENV.clear();
 		}
 	}

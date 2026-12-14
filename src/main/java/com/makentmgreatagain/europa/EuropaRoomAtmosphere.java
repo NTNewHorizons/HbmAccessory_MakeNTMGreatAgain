@@ -44,9 +44,12 @@ public final class EuropaRoomAtmosphere {
 	public static final float TARGET_O2_FRAC = 0.25F;
 	public static final float TARGET_CO2_FRAC = 0.75F;
 
-	/** 单台洗涤机产氧速率（mB/s）：纯电 220 mB/s，通水/通氧增效 320 mB/s（仅清洗并产氧，不清除过量 CO2，需进气机+排液管排向室外）。 */
-	public static final float SCRUBBER_RATE_DRY = 220.0F;
-	public static final float SCRUBBER_RATE_WET = 320.0F;
+	/** 单台洗涤机产氧速率（mB/s）：纯电 440 mB/s，通水/通氧增效 640 mB/s（仅清洗并产氧，不清除过量 CO2，需进气机+排液管排向室外）。 */
+	public static final float SCRUBBER_RATE_DRY = 440.0F;
+	public static final float SCRUBBER_RATE_WET = 640.0F;
+	/** 普通烟雾（SMOKE）清除速率（mB/s）：纯电 240 mB/s，通水/通氧增效 400 mB/s（清洗期间产氧效率降至 70%）。 */
+	public static final float SMOKE_CLEAN_RATE_DRY = 240.0F;
+	public static final float SMOKE_CLEAN_RATE_WET = 400.0F;
 
 	/** 室内顽固杂气条目数上限，防止极端情况无限膨胀 NBT。 */
 	private static final int MAX_OTHER_GAS_TYPES = 32;
@@ -152,21 +155,31 @@ public final class EuropaRoomAtmosphere {
 		}
 	}
 
-	/** 从另一气池合并（例如拆墙连通两个已密封房间或接管残留室），保留较高洁净度与全部杂气。 */
-	public synchronized void absorbFrom(EuropaRoomAtmosphere other) {
+	/** 物理守恒合并另一气池（例如拆墙/开气闸连通两个舱室或接管残留室）：按两舱实际绝对气量统一累加并更新容积。 */
+	public void absorbFrom(EuropaRoomAtmosphere other) {
 		if(other == null || other == this) return;
-		synchronized(other) {
-			float totalOtherMain = other.oxygenMb + other.co2Mb + other.rawEelooAirMb;
-			if(totalOtherMain > 1.0F && other.getEffectiveHaze() < this.getEffectiveHaze()) {
-				float scale = this.baseCapacity / Math.max(1000.0F, other.baseCapacity);
-				this.oxygenMb = other.oxygenMb * scale;
-				this.co2Mb = other.co2Mb * scale;
-				this.rawEelooAirMb = other.rawEelooAirMb * scale;
-				this.steamMb = Math.max(this.steamMb, other.steamMb * scale);
-				this.smokeMb = Math.max(this.smokeMb, other.smokeMb * scale);
-			}
-			for(Map.Entry<String, Float> e : other.otherGases.entrySet()) {
-				addOtherGasLocked(e.getKey(), e.getValue().floatValue());
+		int idA = System.identityHashCode(this);
+		int idB = System.identityHashCode(other);
+		Object first = (idA <= idB) ? this : other;
+		Object second = (idA <= idB) ? other : this;
+		synchronized(first) {
+			synchronized(second) {
+				int newVolume = Math.max(1, this.volume + Math.max(1, other.volume));
+				float newCap = newVolume * 1000.0F;
+				this.volume = newVolume;
+				this.baseCapacity = newCap;
+
+				this.oxygenMb = Math.min(newCap * 4.0F, Math.max(0.0F, this.oxygenMb) + Math.max(0.0F, other.oxygenMb));
+				this.co2Mb = Math.min(newCap * 4.0F, Math.max(0.0F, this.co2Mb) + Math.max(0.0F, other.co2Mb));
+				this.rawEelooAirMb = Math.min(newCap * 4.0F, Math.max(0.0F, this.rawEelooAirMb) + Math.max(0.0F, other.rawEelooAirMb));
+				this.steamMb = Math.min(newCap * 2.0F, Math.max(0.0F, this.steamMb) + Math.max(0.0F, other.steamMb));
+				this.smokeMb = Math.min(newCap * 4.0F, Math.max(0.0F, this.smokeMb) + Math.max(0.0F, other.smokeMb));
+
+				for(Map.Entry<String, Float> e : other.otherGases.entrySet()) {
+					if(e.getValue() != null && e.getValue().floatValue() > 0.0F) {
+						addOtherGasLocked(e.getKey(), e.getValue().floatValue());
+					}
+				}
 			}
 		}
 	}
@@ -298,9 +311,9 @@ public final class EuropaRoomAtmosphere {
 	 * 正压空气洗涤机 1 秒（20 ticks）结算：
 	 * <ul>
 	 *   <li>室内水蒸气自动衰减；</li>
-	 *   <li>普通烟雾 {@code smokeMb} 慢速清洗（占 30% 产氧效率）；</li>
+	 *   <li>普通烟雾 {@code smokeMb} 慢速清洗（240–400 mB/s，占 30% 产氧效率）；</li>
 	 *   <li>原始 {@code rawEelooAirMb} 清洗建压为 25% O2 + 75% CO2；</li>
-	 *   <li>仅以 220–320 mB/s 补充氧气 {@code oxygenMb}（上限 25% 基准容积），<b>不自动销毁过量 CO2</b>；
+	 *   <li>仅以 440–640 mB/s 补充氧气 {@code oxygenMb}（上限 25% 基准容积），<b>不自动销毁过量 CO2</b>；
 	 *       人类呼吸与燃烧设备累积的过量 CO2 需通过室内空气进气机 + 室外排液管抽出，否则气压升高并稀释 O2%。</li>
 	 * </ul>
 	 */
@@ -312,7 +325,7 @@ public final class EuropaRoomAtmosphere {
 		// 1) 慢速清洗普通 SMOKE（清洗期间产氧效率降至 70%）
 		float o2EffMult = 1.0F;
 		if(smokeMb > 0.0F) {
-			float smokeClean = wetBoost ? 200.0F : 120.0F;
+			float smokeClean = wetBoost ? SMOKE_CLEAN_RATE_WET : SMOKE_CLEAN_RATE_DRY;
 			smokeMb = Math.max(0.0F, smokeMb - smokeClean);
 			o2EffMult = 0.70F;
 		}

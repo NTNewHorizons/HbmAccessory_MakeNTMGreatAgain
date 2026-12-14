@@ -207,9 +207,12 @@ public class ItemAtmosphereDetector extends Item {
 		}
 
 		float[] hz = room.computeHazardGasRatios();
-		if(hz[0] >= 0.02F || hz[1] >= 0.02F) {
-			sendLine(player, EnumChatFormatting.RED, "mnga.europa.scrubber.hud.gas_hazard");
-		} else if(room.getO2Ratio() < 0.15F) {
+		if(hz[1] >= 0.02F) {
+			sendLine(player, EnumChatFormatting.GREEN, "mnga.europa.gas.corrosive_warn");
+		}
+		if(hz[0] >= 0.02F) {
+			sendLine(player, EnumChatFormatting.LIGHT_PURPLE, "mnga.europa.gas.toxic_warn");
+		} else if(hz[1] < 0.02F && room.getO2Ratio() < 0.15F) {
 			sendLine(player, EnumChatFormatting.YELLOW, "mnga.europa.hypoxia.mild");
 		}
 	}

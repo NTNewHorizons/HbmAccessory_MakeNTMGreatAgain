@@ -30,8 +30,8 @@ import net.minecraftforge.common.util.Constants;
 /**
  * 「正压空气洗涤机」TileEntity（参考航天版大气排放器 2×3×2 架构，专职欧罗巴严密气密洁净室正压维持）：
  * <ul>
- *   <li>蓄电 100,000 HE：纯电过滤 50 HE/t，通入淡水或氧气增效洗涤仅需 20 HE/t + 2 mB/s；</li>
- *   <li>每 40 tick (2 秒) 自动对所在空间执行严格 6 向气密泛洪（最大 4,096 m³），断电或气密泄漏时立即撤除正压保护；</li>
+ *   <li>蓄电 100,000 HE：纯电过滤 50 HE/t（440 mB/s），通入淡水或氧气增效洗涤仅需 20 HE/t + 2 mB/s（640 mB/s）；</li>
+ *   <li>自动对所在空间执行严格 6 向气密泛洪（最大 48×48×48 = 110,592 m³），断电或气密泄漏时立即撤除正压保护；</li>
  *   <li>客户端运转时顶部风扇平滑旋转、释放淡青白洁净气流粒子并伴随柔和风机声。</li>
  * </ul>
  */
@@ -84,6 +84,7 @@ public class TileEntityPositiveAirScrubber extends TileEntityLoadedBase
 	private int fluidTickCounter = 0;
 	private int pipeAdaptTimer = 0;
 	private int lastBreachCount = 1;
+	private boolean pendingChunkReload = false;
 	private EuropaCleanRoomManager.CleanCellVolume lastRoomCells = null;
 	private EuropaRoomAtmosphere roomAtmosphere = null;
 	private NBTTagCompound pendingAtmosphereNbt = null;
@@ -125,7 +126,9 @@ public class TileEntityPositiveAirScrubber extends TileEntityLoadedBase
 			// 定期重测气密状态（中小舱室每 10 tick 响应气闸开关门；大型厂房或室外未密封时放缓以节省服务器开销）
 			if(sealCheckTimer <= 0) {
 				recheckSeal();
-				if(!isSealed) {
+				if(pendingChunkReload) {
+					sealCheckTimer = 20;
+				} else if(!isSealed) {
 					sealCheckTimer = 40;
 				} else if(sealedVolume > 65536) {
 					sealCheckTimer = 60;
@@ -165,7 +168,8 @@ public class TileEntityPositiveAirScrubber extends TileEntityLoadedBase
 						roomAtmosphere.tickScrubberSecond(wetBoost);
 					}
 					syncFieldsFromAtmosphere();
-					EuropaCleanRoomManager.updateRoomAtmosphere(worldObj, xCoord, yCoord, zCoord, lastRoomCells, roomAtmosphere);
+					this.roomAtmosphere = EuropaCleanRoomManager.updateRoomAtmosphere(
+							worldObj, xCoord, yCoord, zCoord, lastRoomCells, roomAtmosphere);
 					if(roomAtmosphere.isCompliantCleanRoom()) {
 						EuropaSpaceCompat.registerScrubberAtmosphere(this);
 					} else {
@@ -181,7 +185,8 @@ public class TileEntityPositiveAirScrubber extends TileEntityLoadedBase
 						roomAtmosphere.tickPassiveSecond();
 					}
 					syncFieldsFromAtmosphere();
-					EuropaCleanRoomManager.updateRoomAtmosphere(worldObj, xCoord, yCoord, zCoord, lastRoomCells, roomAtmosphere);
+					this.roomAtmosphere = EuropaCleanRoomManager.updateRoomAtmosphere(
+							worldObj, xCoord, yCoord, zCoord, lastRoomCells, roomAtmosphere);
 					if(roomAtmosphere.isCompliantCleanRoom()) {
 						EuropaSpaceCompat.registerScrubberAtmosphere(this);
 					} else {
@@ -331,6 +336,16 @@ public class TileEntityPositiveAirScrubber extends TileEntityLoadedBase
 		ForgeDirection dir = ForgeDirection.getOrientation(Math.max(2, getBlockMetadata() - 10));
 		EuropaCleanRoomManager.SealResult res = EuropaCleanRoomManager.evaluateSealedVolume(
 				worldObj, xCoord, yCoord, zCoord, dir);
+		if(res.isUnloaded()) {
+			// 碰到未加载区块边界：保留上一帧有效气密/气池状态，不误判超限，等待区块加载后重检
+			this.pendingChunkReload = true;
+			if(this.sealFailReason == EuropaCleanRoomManager.SealResult.FAIL_OVERSIZED) {
+				this.sealFailReason = EuropaCleanRoomManager.SealResult.FAIL_NONE;
+			}
+			return;
+		}
+		this.pendingChunkReload = false;
+
 		this.isSealed = res.sealed;
 		this.sealFailReason = res.failReason;
 		this.sealedVolume = res.sealed ? res.cells.size() : 0;
@@ -343,25 +358,27 @@ public class TileEntityPositiveAirScrubber extends TileEntityLoadedBase
 		if(res.sealed) {
 			EuropaCleanRoomManager.CleanCellVolume prevCells = this.lastRoomCells;
 			this.lastRoomCells = res.cells;
-			if(this.roomAtmosphere == null) {
-				if(this.pendingAtmosphereNbt != null) {
-					this.roomAtmosphere = new EuropaRoomAtmosphere(res.cells.size(), this.hazeLevel);
-					this.roomAtmosphere.readFromNBT(this.pendingAtmosphereNbt);
-					this.roomAtmosphere.adaptVolume(res.cells.size());
-					this.pendingAtmosphereNbt = null;
-				} else {
-					// 新建封顶房间默认 100% rawEelooAirMb；若开局基地或旧存档 hazeLevel < 1.0 则平滑继承
-					this.roomAtmosphere = new EuropaRoomAtmosphere(res.cells.size(), this.hazeLevel);
-				}
-			} else {
-				this.roomAtmosphere.adaptVolume(res.cells.size());
+			EuropaRoomAtmosphere working = this.roomAtmosphere;
+			if(working == null && this.pendingAtmosphereNbt != null) {
+				working = new EuropaRoomAtmosphere(Math.max(1, res.cells.size()), this.hazeLevel);
+				working.readFromNBT(this.pendingAtmosphereNbt);
+				this.pendingAtmosphereNbt = null;
 			}
-			this.roomAtmosphere.setStatus(EuropaRoomAtmosphere.STATUS_SEALED, 0);
-			// 若该密封房间原本已由无洗涤机残留洁净室保压，合并其精确气池（含杂气与氧气）
-			EuropaCleanRoomManager.absorbResidualZonesInCells(worldObj, res.cells, this.roomAtmosphere);
-			// 若同一密封舱室内还有其他洗涤机，共享同一个权威房间气池
-			this.roomAtmosphere = EuropaCleanRoomManager.registerCleanRoom(
-					worldObj, xCoord, yCoord, zCoord, res.cells, this.roomAtmosphere);
+			// 1) 先以真实未膨胀容积物理守恒合并/接管重叠的无洗涤机残留洁净室
+			working = EuropaCleanRoomManager.absorbResidualZonesInCells(worldObj, res.cells, working);
+			// 2) 若同一密封舱室内还有其他洗涤机，共享并物理合并为同一个权威房间气池
+			working = EuropaCleanRoomManager.registerCleanRoom(
+					worldObj, xCoord, yCoord, zCoord, res.cells, working);
+			// 3) 若既无残留室也无同室洗涤机，则为全新密封房间创建默认气池并注册
+			if(working == null) {
+				working = new EuropaRoomAtmosphere(res.cells.size(), this.hazeLevel);
+				working = EuropaCleanRoomManager.registerCleanRoom(
+						worldObj, xCoord, yCoord, zCoord, res.cells, working);
+			}
+			// 4) 合并完成后再平滑适配实际房间格数，避免分舱/合舱产生幽灵气体或体积翻倍
+			working.adaptVolume(res.cells.size());
+			working.setStatus(EuropaRoomAtmosphere.STATUS_SEALED, 0);
+			this.roomAtmosphere = working;
 			// 若玩家刚关闭气闸内门/隔断门，把脱离出来的密闭子舱室按容积等比继承气池并转交保压
 			if(prevCells != null && res.cells.size() < prevCells.size()) {
 				EuropaCleanRoomManager.preservePartitionedSubRooms(worldObj, prevCells, res.cells, this.roomAtmosphere);
@@ -390,6 +407,10 @@ public class TileEntityPositiveAirScrubber extends TileEntityLoadedBase
 	public boolean triggerLeakHighlightOnClick() {
 		if(worldObj == null || worldObj.isRemote) return false;
 		recheckSeal();
+		if(this.pendingChunkReload) {
+			networkPackNT(100);
+			return false;
+		}
 		if(!this.isSealed) {
 			if(this.sealFailReason != EuropaCleanRoomManager.SealResult.FAIL_OVERSIZED) {
 				this.leakHighlightNonce++;

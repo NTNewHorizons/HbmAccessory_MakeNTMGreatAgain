@@ -83,8 +83,12 @@ public final class EuropaSpaceCompat {
 	private static Method mCanBreatheLiving = null;
 	private static Method mCanBreatheAtmo = null;
 	private static Method mGetAtmoCoords = null;
+	private static Method mGetBlobs = null;
 	private static Method mRegisterAtmosphere = null;
 	private static Method mUnregisterAtmosphere = null;
+	private static Field fBlobHandler = null;
+	private static Method mProviderFluidType = null;
+	private static Method mProviderFluidPressure = null;
 	private static Class<?> cIAtmosphereProvider = null;
 	private static FluidType cachedSpaceEarthAir = null;
 
@@ -741,12 +745,9 @@ public final class EuropaSpaceCompat {
 		return cc;
 	}
 
+	/** 查询 Eeloo 维度在玩家重生时的目标维度；欧罗巴失联存档下（含其他星球/空间站死亡）强制回到 Eeloo，不再豁免 Kerbin 床位。 */
 	public static int getEelooRespawnDimension(WorldProvider provider, EntityPlayerMP player) {
 		if(provider != null && provider.worldObj != null && EuropaLostMode.isEuropaSave(provider.worldObj)) {
-			// 若玩家乘火箭重返 Kerbin 后在主世界睡过床且 Eeloo 无床位，尊重主世界床位；否则默认始终在 Eeloo 重生
-			if(player != null && player.getBedLocation(EELOO_DIMENSION_ID) == null && player.getBedLocation(0) != null) {
-				return 0;
-			}
 			return EELOO_DIMENSION_ID;
 		}
 		if(player != null && player.getBedLocation(EELOO_DIMENSION_ID) != null) {
@@ -837,14 +838,46 @@ public final class EuropaSpaceCompat {
 	/** 航天版模式下，将玩家精准送入 Eeloo (dim=413026) 孤台二楼生活起居室。 */
 	public static boolean transferPlayerToEelooCrewQuarters(EntityPlayerMP player) {
 		if(player == null || !isEelooModeActive()) return false;
-		MinecraftServer server = MinecraftServer.getServer();
-		if(server == null) return false;
+		WorldServer eeloo = ensureEelooStarterBase();
+		if(eeloo == null) return false;
+		return transferPlayerToEelooCoords(
+				player,
+				eeloo,
+				EuropaStarterBaseBuilder.SPAWN_X + 0.5D,
+				EuropaStarterBaseBuilder.SPAWN_Y + 0.1D,
+				EuropaStarterBaseBuilder.SPAWN_Z + 0.5D,
+				180.0F);
+	}
+
+	/** 航天版模式下，优先将玩家传送回 Eeloo (dim=413026) 有效床位；若无有效床位则送回孤台二楼生活起居室。 */
+	public static boolean transferPlayerToEelooBedOrCrewQuarters(EntityPlayerMP player) {
+		if(player == null || !isEelooModeActive()) return false;
 		WorldServer eeloo = ensureEelooStarterBase();
 		if(eeloo == null) return false;
 
 		double tx = EuropaStarterBaseBuilder.SPAWN_X + 0.5D;
 		double ty = EuropaStarterBaseBuilder.SPAWN_Y + 0.1D;
 		double tz = EuropaStarterBaseBuilder.SPAWN_Z + 0.5D;
+		float yaw = 180.0F;
+
+		ChunkCoordinates bed = player.getBedLocation(EELOO_DIMENSION_ID);
+		if(bed != null) {
+			ChunkCoordinates verified = EntityPlayer.verifyRespawnCoordinates(
+					eeloo, bed, player.isSpawnForced(EELOO_DIMENSION_ID));
+			if(verified != null) {
+				tx = verified.posX + 0.5D;
+				ty = verified.posY + 0.1D;
+				tz = verified.posZ + 0.5D;
+				yaw = player.rotationYaw;
+			}
+		}
+		return transferPlayerToEelooCoords(player, eeloo, tx, ty, tz, yaw);
+	}
+
+	private static boolean transferPlayerToEelooCoords(EntityPlayerMP player, WorldServer eeloo,
+			double tx, double ty, double tz, float yaw) {
+		MinecraftServer server = MinecraftServer.getServer();
+		if(player == null || server == null || eeloo == null) return false;
 
 		// 关键修复：PlayerRespawnEvent 在 NetHandlerPlayServer.processClientStatus 覆写 playerEntity 之前触发；
 		// 必须先将 playerNetServerHandler.playerEntity 绑定到当前新玩家实体，否则 setPlayerLocation 只会移动已死亡旧实体，
@@ -852,20 +885,22 @@ public final class EuropaSpaceCompat {
 		if(player.playerNetServerHandler != null && player.playerNetServerHandler.playerEntity != player) {
 			player.playerNetServerHandler.playerEntity = player;
 		}
-
+		if(player.ridingEntity != null) {
+			player.mountEntity(null);
+		}
 		if(player.dimension != EELOO_DIMENSION_ID) {
 			server.getConfigurationManager().transferPlayerToDimension(
-					player, EELOO_DIMENSION_ID, new ExactCoordTeleporter(eeloo, tx, ty, tz, 180.0F));
+					player, EELOO_DIMENSION_ID, new ExactCoordTeleporter(eeloo, tx, ty, tz, yaw));
 		}
 		player.fallDistance = 0.0F;
 		player.motionX = 0.0D;
 		player.motionY = 0.0D;
 		player.motionZ = 0.0D;
-		player.setLocationAndAngles(tx, ty, tz, 180.0F, 0.0F);
+		player.setLocationAndAngles(tx, ty, tz, yaw, 0.0F);
 		eeloo.theChunkProviderServer.loadChunk(MathHelper.floor_double(tx) >> 4, MathHelper.floor_double(tz) >> 4);
 		eeloo.getPlayerManager().updatePlayerPertinentChunks(player);
 		if(player.playerNetServerHandler != null) {
-			player.playerNetServerHandler.setPlayerLocation(tx, ty, tz, 180.0F, 0.0F);
+			player.playerNetServerHandler.setPlayerLocation(tx, ty, tz, yaw, 0.0F);
 		} else {
 			player.setPositionAndUpdate(tx, ty, tz);
 		}
@@ -904,16 +939,26 @@ public final class EuropaSpaceCompat {
 				mCanBreatheLiving = chunkAtmoProxy.getClass().getMethod("canBreathe", EntityLivingBase.class);
 				mCanBreatheAtmo = chunkAtmoProxy.getClass().getMethod("canBreathe", cAtmo);
 				mGetAtmoCoords = chunkAtmoProxy.getClass().getMethod("getAtmosphere", World.class, int.class, int.class, int.class);
+				mGetBlobs = chunkAtmoProxy.getClass().getMethod("getBlobs", World.class, int.class, int.class, int.class);
 				mRegisterAtmosphere = chunkAtmoProxy.getClass().getMethod("registerAtmosphere", cIAtmosphereProvider);
 				mUnregisterAtmosphere = chunkAtmoProxy.getClass().getMethod("unregisterAtmosphere", cIAtmosphereProvider);
+				Class<?> cBlob = Class.forName("com.hbm.handler.atmosphere.AtmosphereBlob");
+				fBlobHandler = cBlob.getDeclaredField("handler");
+				fBlobHandler.setAccessible(true);
+				mProviderFluidType = cIAtmosphereProvider.getMethod("getFluidType");
+				mProviderFluidPressure = cIAtmosphereProvider.getMethod("getFluidPressure");
 			}
 		} catch(Throwable ignored) {
 			chunkAtmoProxy = null;
 			mCanBreatheLiving = null;
 			mCanBreatheAtmo = null;
 			mGetAtmoCoords = null;
+			mGetBlobs = null;
 			mRegisterAtmosphere = null;
 			mUnregisterAtmosphere = null;
+			fBlobHandler = null;
+			mProviderFluidType = null;
+			mProviderFluidPressure = null;
 			cIAtmosphereProvider = null;
 		}
 	}
@@ -934,6 +979,70 @@ public final class EuropaSpaceCompat {
 			} catch(Throwable ignored) {}
 		}
 		return false;
+	}
+
+	/** 判断给定 IAtmosphereProvider 是否为本附属洗涤机/残留洁净室注册的同步代理（避免与航天版原生供氧设备混淆）。 */
+	private static boolean isOwnAtmosphereProxy(Object handler) {
+		if(handler == null) return false;
+		if(!Proxy.isProxyClass(handler.getClass())) return false;
+		for(Object p : SCRUBBER_PROXIES.values()) {
+			if(p == handler) return true;
+		}
+		synchronized(RESIDUAL_PROXIES) {
+			for(Map<Long, Object> dimMap : RESIDUAL_PROXIES.values()) {
+				if(dimMap == null) continue;
+				for(Object p : dimMap.values()) {
+					if(p == handler) return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * 检查玩家当前位置是否正由 HBM Space 航天版原生供氧系统（例如 {@code TileEntityAirPump}，排除本附属洗涤机代理）
+	 * 提供可呼吸大气（O2 &gt;= 0.09 bar 或 EARTHAIR &gt;= 0.21 bar）。
+	 */
+	public static boolean isBreathableByNativeSpaceMod(EntityPlayer player) {
+		if(player == null || player.worldObj == null || !isSpaceModLoaded()) return false;
+		ensureAtmosphereReflection();
+		if(chunkAtmoProxy == null || mGetBlobs == null || fBlobHandler == null
+				|| mProviderFluidType == null || mProviderFluidPressure == null) {
+			return false;
+		}
+		int px = MathHelper.floor_double(player.posX);
+		int py = MathHelper.floor_double(player.posY + player.getEyeHeight());
+		int pz = MathHelper.floor_double(player.posZ);
+		try {
+			Object rawList = mGetBlobs.invoke(chunkAtmoProxy, player.worldObj,
+					Integer.valueOf(px), Integer.valueOf(py), Integer.valueOf(pz));
+			if(!(rawList instanceof java.util.List<?>)) return false;
+			java.util.List<?> blobs = (java.util.List<?>) rawList;
+			if(blobs.isEmpty()) return false;
+			FluidType earthAir = getSpaceEarthAirFluid();
+			double oxyPressure = 0.0D;
+			double earthAirPressure = 0.0D;
+			for(int i = 0; i < blobs.size(); i++) {
+				Object blob = blobs.get(i);
+				if(blob == null) continue;
+				Object handler = fBlobHandler.get(blob);
+				if(handler == null || isOwnAtmosphereProxy(handler)) continue;
+				Object ftObj = mProviderFluidType.invoke(handler);
+				Object prObj = mProviderFluidPressure.invoke(handler);
+				if(!(ftObj instanceof FluidType) || !(prObj instanceof Number)) continue;
+				double p = ((Number) prObj).doubleValue();
+				if(p <= 0.0D) continue;
+				FluidType ft = (FluidType) ftObj;
+				if(ft == Fluids.OXYGEN) {
+					oxyPressure += p;
+				} else if(ft == earthAir || ft == Fluids.AIR) {
+					earthAirPressure += p;
+				}
+			}
+			return oxyPressure >= 0.09D || earthAirPressure >= 0.21D;
+		} catch(Throwable ignored) {
+			return false;
+		}
 	}
 
 	/** 航天版指定坐标空气可呼吸检查（用于判定植物是否在航天版原生空气泵洁净室内）。 */

@@ -293,6 +293,12 @@ public class ModRecipes {
 						"after:minecraft:shapeless");
 				GameRegistry.addRecipe(new com.makentmgreatagain.europa.RecipeRepairAcidCoating());
 			}
+			net.minecraftforge.oredict.RecipeSorter.register(
+					"makentmgreatagain:repair_corroded_armor",
+					com.makentmgreatagain.europa.RecipeRepairCorrodedArmor.class,
+					net.minecraftforge.oredict.RecipeSorter.Category.SHAPELESS,
+					"after:minecraft:shapeless");
+			GameRegistry.addRecipe(new com.makentmgreatagain.europa.RecipeRepairCorrodedArmor());
 		}
 		// 欧罗巴失联：酸海冷光棒（前期 12 根量产，陆地/无氧地下/酸海海底通用防冲毁）
 		if(ModBlocks.acid_glowstick != null) {
@@ -4584,7 +4590,7 @@ public class ModRecipes {
 		}
 	}
 
-	/** 末影珍珠 */
+	/** 末影珍珠 & 末地石 */
 	public static void addEnderBranchRecipe() {
 		CrystallizerRecipes.CrystallizerRecipe recipe =
 			new CrystallizerRecipes.CrystallizerRecipe(new ItemStack(Items.ender_pearl, 1), 600);
@@ -4592,7 +4598,13 @@ public class ModRecipes {
 		CrystallizerRecipes.registerRecipe(new ComparableStack(Blocks.end_stone), recipe,
 			new FluidStack(Fluids.ENDERJUICE, 6_000));
 
-		MakeNTMGreatAgain.LOG.info("Added branch recipe: ender juice + end stone -> ender pearl");
+		CrystallizerRecipes.CrystallizerRecipe endStoneRecipe =
+			new CrystallizerRecipes.CrystallizerRecipe(new ItemStack(Blocks.end_stone, 1), 200);
+
+		CrystallizerRecipes.registerRecipe(new ComparableStack(Blocks.cobblestone), endStoneRecipe,
+			new FluidStack(Fluids.ENDERJUICE, 500));
+
+		MakeNTMGreatAgain.LOG.info("Added branch recipe: ender juice + end stone -> ender pearl; ender juice + cobblestone -> end stone");
 	}
 
 	/** 高纯炭黑、水、富勒烯溶液、石墨电极、碳粉盒、橡胶锭、石墨锭 */
