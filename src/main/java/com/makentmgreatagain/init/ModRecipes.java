@@ -4471,7 +4471,7 @@ public class ModRecipes {
 	/** 木浆制油三段链（数值定稿见 BioOilChainSpec）：
 	 *  ① 化学工厂：木浆2000+蒸汽1500+氢500 → 生物原油2000+水1000（六种木浆各一条）
 	 *  ② 大化工：生物原油1000+氢1500 → 粗合成油1500+CO₂500（TU20万，催化剂1级）
-	 *  ③ 大化工：粗合成油1000+乙醇1000+氢1000+氧1000 → 原油2500+水1000（TU35万，催化剂2级） */
+	 *  ③ 大化工：粗合成油1000+乙醇1000+氢1000+氧1000 → 原油2500+水1000（TU35万，催化剂1级） */
 	public static void addBioOilChainRecipes() {
 		FluidType bio = addonFluid(ModFluids.BIO_CRUDE);
 		FluidType synth = addonFluid(ModFluids.RAW_SYNTH_OIL);
@@ -4509,7 +4509,7 @@ public class ModRecipes {
 							  new FluidStack(Fluids.CARBONDIOXIDE, BioOilChainSpec.HYDRO_OUT[1])));
 		}
 
-		// ③ 异构重整（大化工独占，催化剂2级=铂合金转换器）
+		// ③ 异构重整（大化工独占，催化剂1级=催化转化器）
 		if(!LargeChemicalFactoryRecipes.hasExclusive("makentmgreatagain.biooil.reform")) {
 			LargeChemicalFactoryRecipes.registerExclusive(new HeatChemicalRecipe("makentmgreatagain.biooil.reform",
 					BioOilChainSpec.REFORM_HEAT, BioOilChainSpec.REFORM_CATALYST)

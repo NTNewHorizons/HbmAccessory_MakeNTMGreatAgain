@@ -77,7 +77,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 
     public static final String MODID = "makentmgreatagain";
     public static final String NAME = "Make NTM Great Again";
-    public static final String VERSION = "1.0.46_5894-5853H261";
+    public static final String VERSION = "1.0.461_5894-5853H261";
 
     /** 统一用这个 logger 打日志，输出会带上模组名，比 System.out.println 好排查。 */
     public static final Logger LOG = LogManager.getLogger(NAME);
@@ -764,6 +764,22 @@ public class MakeNTMGreatAgain implements IGuiHandler {
         com.makentmgreatagain.europa.EuropaLostMode.installWorldGeneratorGuard();
         com.makentmgreatagain.europa.EuropaSaveRecipeController.setActive(europa);
         com.makentmgreatagain.europa.EuropaSpaceCompat.disableUnsafeThreadedAtmospheres();
+    }
+
+    @EventHandler
+    public void onMissingMappings(cpw.mods.fml.common.event.FMLMissingMappingsEvent event) {
+        for(cpw.mods.fml.common.event.FMLMissingMappingsEvent.MissingMapping mapping : event.get()) {
+            if("makentmgreatagain:forge_anvil".equals(mapping.name)) {
+                if(mapping.type == cpw.mods.fml.common.registry.GameRegistry.Type.BLOCK
+                        && com.makentmgreatagain.forgesword.ForgeSwordItems.forge_anvil_steel != null) {
+                    mapping.remap(com.makentmgreatagain.forgesword.ForgeSwordItems.forge_anvil_steel);
+                } else if(mapping.type == cpw.mods.fml.common.registry.GameRegistry.Type.ITEM
+                        && com.makentmgreatagain.forgesword.ForgeSwordItems.forge_anvil_steel != null) {
+                    mapping.remap(net.minecraft.item.Item.getItemFromBlock(
+                            com.makentmgreatagain.forgesword.ForgeSwordItems.forge_anvil_steel));
+                }
+            }
+        }
     }
 
     @EventHandler

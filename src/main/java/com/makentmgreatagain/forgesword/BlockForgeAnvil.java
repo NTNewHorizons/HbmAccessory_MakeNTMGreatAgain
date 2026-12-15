@@ -1,63 +1,81 @@
 package com.makentmgreatagain.forgesword;
 
-import java.util.ArrayList;
-
+import com.hbm.inventory.OreDictManager;
 import com.hbm.items.ModItems;
 import com.makentmgreatagain.ModCreativeTabs;
 
+import cpw.mods.fml.relauncher.Side;
+import cpw.mods.fml.relauncher.SideOnly;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockContainer;
 import net.minecraft.block.material.Material;
+import net.minecraft.client.renderer.texture.IIconRegister;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.util.EnumChatFormatting;
+import net.minecraft.util.IIcon;
 import net.minecraft.util.MathHelper;
 import net.minecraft.world.IBlockAccess;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
+import net.minecraftforge.oredict.OreDictionary;
 
 /**
- * 6 阶可升级专属锻造砧：
+ * 1~6 阶独立定制锻造砧方块（复用 HBM 原生 {@code anvil.obj} 模型与 HBM 对应材料贴图风格）：
  * <ul>
- *   <li>1 阶：钢（默认合成，0x8A939E）</li>
- *   <li>2 阶：钴（4× 钴锭，0x4A78C2）</li>
- *   <li>3 阶：Desh（4× Desh 锭，0xC85442）</li>
- *   <li>4 阶：铀铁合金（4× 铀铁合金锭，0x6E8F64）</li>
- *   <li>5 阶：铋青铜（4× 铋青铜锭，0x68A89A）</li>
- *   <li>6 阶：CMB 钢（4× CMB 钢锭，0x52589C）</li>
+ *   <li>1 阶：钢（{@code forge_anvil_steel}）</li>
+ *   <li>2 阶：钴（{@code forge_anvil_cobalt}，升级：1 阶砧 + 16× 钴锭）</li>
+ *   <li>3 阶：Desh（{@code forge_anvil_desh}，升级：2 阶砧 + 16× Desh 锭）</li>
+ *   <li>4 阶：铀铁合金（{@code forge_anvil_ferrouranium}，升级：3 阶砧 + 16× 铀铁合金锭）</li>
+ *   <li>5 阶：铋青铜（{@code forge_anvil_bismuth_bronze}，升级：4 阶砧 + 16× 铋青铜锭）</li>
+ *   <li>6 阶：CMB 钢（{@code forge_anvil_combine_steel}，升级：5 阶砧 + 16× CMB 钢锭）</li>
  * </ul>
+ * 升级支持两种方式：① 在 HBM 铁砧用「上一级锻造砧 + 16× 对应材料锭」锻造（NEI 可查）；
+ * ② 手持至少 16 个下一阶材料锭，对空锻造砧 Shift+右键直接原地升级替换方块。
  */
 public class BlockForgeAnvil extends BlockContainer {
 
-	private static final int[] TIER_COLORS = {
-		0x8A939E, // 1: Steel
-		0x4A78C2, // 2: Cobalt
-		0xC85442, // 3: Desh
-		0x6E8F64, // 4: Ferrouranium
-		0x68A89A, // 5: Bismuth Bronze
-		0x52589C  // 6: CMB Steel
-	};
+	public static final int UPGRADE_INGOT_COUNT = 16;
+	/** 由 ClientProxy 注册 {@link RenderForgeAnvilBlock} 时赋值，避免服务端触发客户端类加载。 */
+	public static int renderID = 0;
 
-	public BlockForgeAnvil() {
+	public final int anvilTier;
+	public final String matKey;
+
+	@SideOnly(Side.CLIENT)
+	private IIcon topIcon;
+
+	public BlockForgeAnvil(int tier, String matKey) {
 		super(Material.iron);
-		this.setBlockName("forge_anvil");
-		this.setBlockTextureName("makentmgreatagain:forge_anvil");
-		this.setHardness(5.0F);
-		this.setResistance(20.0F);
+		this.anvilTier = Math.max(1, Math.min(6, tier));
+		this.matKey = matKey;
+		this.setBlockName("forge_anvil_" + matKey);
+		this.setBlockTextureName("makentmgreatagain:forge_anvil_" + matKey);
+		this.setHardness(5.0F + this.anvilTier * 0.5F);
+		this.setResistance(50.0F + this.anvilTier * 20.0F);
 		this.setStepSound(soundTypeAnvil);
 		this.setCreativeTab(ModCreativeTabs.TAB_GEAR);
 		this.setHarvestLevel("pickaxe", 2);
 		this.setBlockBounds(0.125F, 0.0F, 0.0F, 0.875F, 1.0F, 1.0F);
 	}
 
-	public static int getTierColor(int tier) {
-		int idx = Math.max(1, Math.min(6, tier)) - 1;
-		return TIER_COLORS[idx];
+	@Override
+	@SideOnly(Side.CLIENT)
+	public void registerBlockIcons(IIconRegister reg) {
+		this.blockIcon = reg.registerIcon("makentmgreatagain:forge_anvil_" + this.matKey);
+		this.topIcon = reg.registerIcon("makentmgreatagain:forge_anvil_" + this.matKey + "_top");
+	}
+
+	@Override
+	@SideOnly(Side.CLIENT)
+	public IIcon getIcon(int side, int meta) {
+		return (side == 1 && this.topIcon != null) ? this.topIcon : this.blockIcon;
 	}
 
 	public static Item getUpgradeIngredientForNextTier(int currentTier) {
@@ -69,6 +87,34 @@ public class BlockForgeAnvil extends BlockContainer {
 		case 5: return ModItems.ingot_combine_steel;
 		default: return null;
 		}
+	}
+
+	public static String getUpgradeOreDictForNextTier(int currentTier) {
+		switch(currentTier) {
+		case 1: return OreDictManager.CO.ingot();
+		case 2: return OreDictManager.DESH.ingot();
+		case 3: return OreDictManager.FERRO.ingot();
+		case 4: return OreDictManager.BBRONZE.ingot();
+		case 5: return OreDictManager.CMB.ingot();
+		default: return null;
+		}
+	}
+
+	public static boolean isUpgradeMaterialForNextTier(int currentTier, ItemStack stack) {
+		if(stack == null || stack.getItem() == null) return false;
+		Item direct = getUpgradeIngredientForNextTier(currentTier);
+		if(direct != null && stack.getItem() == direct) {
+			return true;
+		}
+		String oreName = getUpgradeOreDictForNextTier(currentTier);
+		if(oreName != null) {
+			int targetId = OreDictionary.getOreID(oreName);
+			int[] ids = OreDictionary.getOreIDs(stack);
+			for(int i = 0; i < ids.length; i++) {
+				if(ids[i] == targetId) return true;
+			}
+		}
+		return false;
 	}
 
 	@Override
@@ -88,14 +134,13 @@ public class BlockForgeAnvil extends BlockContainer {
 
 	@Override
 	public int getRenderType() {
-		return -1;
+		return renderID;
 	}
 
 	@Override
 	public void setBlockBoundsBasedOnState(IBlockAccess world, int x, int y, int z) {
-		TileEntity te = world.getTileEntity(x, y, z);
-		int facing = (te instanceof TileEntityForgeAnvil) ? ((TileEntityForgeAnvil) te).facing : 2;
-		if(facing == 4 || facing == 5) {
+		int meta = world.getBlockMetadata(x, y, z);
+		if(meta == 4 || meta == 5) {
 			this.setBlockBounds(0.0F, 0.0F, 0.125F, 1.0F, 1.0F, 0.875F);
 		} else {
 			this.setBlockBounds(0.125F, 0.0F, 0.0F, 0.875F, 1.0F, 1.0F);
@@ -103,42 +148,23 @@ public class BlockForgeAnvil extends BlockContainer {
 	}
 
 	@Override
+	public AxisAlignedBB getCollisionBoundingBoxFromPool(World world, int x, int y, int z) {
+		this.setBlockBoundsBasedOnState(world, x, y, z);
+		return AxisAlignedBB.getBoundingBox(
+				x + this.minX, y + this.minY, z + this.minZ,
+				x + this.maxX, y + this.maxY, z + this.maxZ);
+	}
+
+	@Override
 	public void onBlockPlacedBy(World world, int x, int y, int z, EntityLivingBase placer, ItemStack stack) {
-		TileEntity te = world.getTileEntity(x, y, z);
-		if(te instanceof TileEntityForgeAnvil) {
-			TileEntityForgeAnvil anvil = (TileEntityForgeAnvil) te;
-			int l = MathHelper.floor_double((double) (placer.rotationYaw * 4.0F / 360.0F) + 0.5D) & 3;
-			// 0: South(2), 1: West(4), 2: North(3), 3: East(5) -> 垂直于玩家视线横向摆开
-			switch(l) {
-			case 0: anvil.facing = 4; break;
-			case 1: anvil.facing = 2; break;
-			case 2: anvil.facing = 5; break;
-			default: anvil.facing = 3; break;
-			}
-			anvil.anvilTier = ItemBlockForgeAnvil.getTier(stack);
-			anvil.syncToClient();
-		}
-	}
-
-	@Override
-	public boolean removedByPlayer(World world, EntityPlayer player, int x, int y, int z, boolean willHarvest) {
-		if(willHarvest) return true;
-		return super.removedByPlayer(world, player, x, y, z, false);
-	}
-
-	@Override
-	public void harvestBlock(World world, EntityPlayer player, int x, int y, int z, int meta) {
-		super.harvestBlock(world, player, x, y, z, meta);
-		world.setBlockToAir(x, y, z);
-	}
-
-	@Override
-	public ArrayList<ItemStack> getDrops(World world, int x, int y, int z, int metadata, int fortune) {
-		ArrayList<ItemStack> drops = new ArrayList<ItemStack>();
-		TileEntity te = world.getTileEntity(x, y, z);
-		int tier = (te instanceof TileEntityForgeAnvil) ? ((TileEntityForgeAnvil) te).anvilTier : 1;
-		drops.add(ItemBlockForgeAnvil.createForTier(tier));
-		return drops;
+		int l = MathHelper.floor_double((double) (placer.rotationYaw * 4.0F / 360.0F) + 0.5D) & 3;
+		// 垂直于玩家视线横向摆开（与原版 MC 铁砧一致）：0/2 -> X轴(4/5)，1/3 -> Z轴(2/3)
+		int meta;
+		if(l == 0) meta = 4;
+		else if(l == 1) meta = 2;
+		else if(l == 2) meta = 5;
+		else meta = 3;
+		world.setBlockMetadataWithNotify(x, y, z, meta, 2);
 	}
 
 	@Override
@@ -147,7 +173,7 @@ public class BlockForgeAnvil extends BlockContainer {
 		if(te instanceof TileEntityForgeAnvil && !world.isRemote) {
 			TileEntityForgeAnvil anvil = (TileEntityForgeAnvil) te;
 			if(anvil.mountedSword != null) {
-				EntityItem ei = new EntityItem(world, x + 0.5D, y + 1.05D, z + 0.5D, anvil.mountedSword.copy());
+				EntityItem ei = new EntityItem(world, x + 0.5D, y + 0.85D, z + 0.5D, anvil.mountedSword.copy());
 				world.spawnEntityInWorld(ei);
 				anvil.mountedSword = null;
 			}
@@ -163,34 +189,43 @@ public class BlockForgeAnvil extends BlockContainer {
 		TileEntityForgeAnvil te = (TileEntityForgeAnvil) raw;
 		ItemStack held = player.getHeldItem();
 
-		// 1. Shift+右键空砧：逐级升级（消耗 4× 下一阶指定锭）
+		// 1. Shift+右键空砧：原地消耗 16× 下一阶对应材料锭，直接替换为下一阶独立锻造砧方块
 		if(player.isSneaking()) {
 			if(te.mountedSword != null) return false;
-			if(te.anvilTier >= 6) {
+			if(this.anvilTier >= 6) {
 				if(!world.isRemote) {
 					ForgeSwordEventHandler.sendNotice(player, EnumChatFormatting.AQUA, "mnga.forgesword.msg.anvil_max_tier");
 				}
 				return true;
 			}
-			Item nextIng = getUpgradeIngredientForNextTier(te.anvilTier);
-			if(nextIng != null && held != null && held.getItem() == nextIng
-					&& (player.capabilities.isCreativeMode || held.stackSize >= 4)) {
+			if(isUpgradeMaterialForNextTier(this.anvilTier, held)) {
+				if(!player.capabilities.isCreativeMode && held.stackSize < UPGRADE_INGOT_COUNT) {
+					if(!world.isRemote) {
+						ForgeSwordEventHandler.sendNotice(player, EnumChatFormatting.YELLOW,
+								"mnga.forgesword.msg.anvil_need_ingots",
+								Integer.valueOf(UPGRADE_INGOT_COUNT),
+								new ChatComponentTranslation("mnga.forgesword.anvil.upgrade_mat_" + (this.anvilTier + 1)));
+					}
+					return true;
+				}
 				if(!world.isRemote) {
 					if(!player.capabilities.isCreativeMode) {
-						held.stackSize -= 4;
+						held.stackSize -= UPGRADE_INGOT_COUNT;
 						if(held.stackSize <= 0) {
 							player.inventory.setInventorySlotContents(player.inventory.currentItem, null);
 						}
 						player.inventoryContainer.detectAndSendChanges();
 					}
-					te.anvilTier++;
-					te.syncToClient();
+					int nextTier = this.anvilTier + 1;
+					BlockForgeAnvil nextBlock = ForgeSwordItems.getAnvilForTier(nextTier);
+					int meta = world.getBlockMetadata(x, y, z);
+					world.setBlock(x, y, z, nextBlock, meta, 3);
 					world.playSoundEffect(x + 0.5D, y + 0.8D, z + 0.5D, "random.anvil_use", 1.0F, 1.15F);
-					spawnSparks(world, x + 0.5D, y + 1.02D, z + 0.5D, 16);
+					spawnSparks(world, x + 0.5D, y + 1.02D, z + 0.5D, 18);
 					ForgeSwordEventHandler.sendNotice(player, EnumChatFormatting.AQUA,
 							"mnga.forgesword.msg.anvil_upgraded",
-							Integer.valueOf(te.anvilTier),
-							new ChatComponentTranslation("mnga.forgesword.anvil.tier_" + te.anvilTier));
+							Integer.valueOf(nextTier),
+							new ChatComponentTranslation("mnga.forgesword.anvil.tier_" + nextTier));
 				}
 				return true;
 			}
@@ -219,9 +254,9 @@ public class BlockForgeAnvil extends BlockContainer {
 			return false;
 		}
 
-		if(held != null && held.getItem() instanceof ItemForgingHammer) {
+		if(held != null && isForgeHammer(held)) {
 			if(!world.isRemote) {
-				performStrike(player, world, te, held);
+				performStrike(player, world, te, held, this.anvilTier);
 			}
 			return true;
 		}
@@ -246,16 +281,22 @@ public class BlockForgeAnvil extends BlockContainer {
 	public void onBlockClicked(World world, int x, int y, int z, EntityPlayer player) {
 		if(world.isRemote || player == null) return;
 		ItemStack held = player.getHeldItem();
-		if(held == null || !(held.getItem() instanceof ItemForgingHammer)) return;
+		if(held == null || !isForgeHammer(held)) return;
 		TileEntity raw = world.getTileEntity(x, y, z);
 		if(!(raw instanceof TileEntityForgeAnvil)) return;
 		TileEntityForgeAnvil te = (TileEntityForgeAnvil) raw;
 		if(te.mountedSword != null) {
-			performStrike(player, world, te, held);
+			performStrike(player, world, te, held, this.anvilTier);
 		}
 	}
 
-	private static void performStrike(EntityPlayer player, World world, TileEntityForgeAnvil te, ItemStack hammer) {
+	private static boolean isForgeHammer(ItemStack stack) {
+		if(stack == null || stack.getItem() == null) return false;
+		return stack.getItem() instanceof ItemForgingHammer;
+	}
+
+	private static void performStrike(EntityPlayer player, World world, TileEntityForgeAnvil te,
+			ItemStack hammer, int anvilTier) {
 		ItemStack sword = te.mountedSword;
 		if(sword == null || !(sword.getItem() instanceof ItemCustomForgeSword)) return;
 
@@ -270,10 +311,10 @@ public class BlockForgeAnvil extends BlockContainer {
 		}
 
 		int reqTier = ItemCustomForgeSword.getReqAnvilTier(sword);
-		if(te.anvilTier < reqTier) {
+		if(anvilTier < reqTier) {
 			world.playSoundEffect(sx, sy, sz, "random.anvil_land", 0.65F, 0.55F);
 			ForgeSwordEventHandler.sendNotice(player, EnumChatFormatting.RED, "mnga.forgesword.msg.anvil_tier_low",
-					Integer.valueOf(reqTier), Integer.valueOf(te.anvilTier));
+					Integer.valueOf(reqTier), Integer.valueOf(anvilTier));
 			return;
 		}
 
@@ -286,7 +327,7 @@ public class BlockForgeAnvil extends BlockContainer {
 			return;
 		}
 
-		boolean finished = ItemCustomForgeSword.applyHammerStrike(sword, world, te.anvilTier);
+		boolean finished = ItemCustomForgeSword.applyHammerStrike(sword, world, anvilTier);
 		te.syncToClient();
 
 		if(!player.capabilities.isCreativeMode && hammer.isItemStackDamageable()) {
@@ -302,7 +343,7 @@ public class BlockForgeAnvil extends BlockContainer {
 			ForgeSwordEventHandler.sendNotice(player, EnumChatFormatting.GREEN, "mnga.forgesword.msg.forge_complete");
 		} else {
 			ItemCustomForgeSword.ComputedStats st = ItemCustomForgeSword.computeStats(sword);
-			int effMax = ItemCustomForgeSword.getEffectiveForgeMaxHits(sword, te.anvilTier);
+			int effMax = ItemCustomForgeSword.getEffectiveForgeMaxHits(sword, anvilTier);
 			int pct = (st.forgeHits * 100) / Math.max(1, effMax);
 			ForgeSwordEventHandler.sendNotice(player, EnumChatFormatting.GOLD, "mnga.forgesword.msg.forge_progress",
 					Integer.valueOf(pct), Integer.valueOf(Math.round(ItemCustomForgeSword.getCurrentTempC(sword, world))));

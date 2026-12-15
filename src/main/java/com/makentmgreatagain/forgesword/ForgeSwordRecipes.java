@@ -49,19 +49,23 @@ public final class ForgeSwordRecipes {
 		RecipeSorter.register("makentmgreatagain:forge_sword_quench", RecipeQuenchForgeSword.class,
 				RecipeSorter.Category.SHAPELESS, "after:minecraft:shapeless");
 
-		// 专属铸造锤：3 钢锭 + 2 木棍
+		GameRegistry.addRecipe(new RecipeHeatTreatForgeSword());
+		RecipeSorter.register("makentmgreatagain:forge_sword_heattreat", RecipeHeatTreatForgeSword.class,
+				RecipeSorter.Category.SHAPELESS, "after:minecraft:shapeless");
+
+		// 专属铸造锤：5 钢锭 + 2 木棍（重锤造型，避免与钢镐 SSS/ R / R 冲突）
 		if(ForgeSwordItems.forging_hammer != null) {
 			GameRegistry.addRecipe(new net.minecraftforge.oredict.ShapedOreRecipe(
 					new ItemStack(ForgeSwordItems.forging_hammer, 1),
-					"SSS", " R ", " R ",
+					"SSS", "SRS", " R ",
 					'S', OreDictManager.STEEL.ingot(),
 					'R', "stickWood"));
 		}
 
 		// 1 阶钢锻造砧：3 钢块 + 4 钢锭
-		if(ForgeSwordItems.forge_anvil != null) {
+		if(ForgeSwordItems.forge_anvil_steel != null) {
 			GameRegistry.addRecipe(new net.minecraftforge.oredict.ShapedOreRecipe(
-					ItemBlockForgeAnvil.createForTier(1),
+					new ItemStack(ForgeSwordItems.forge_anvil_steel, 1),
 					"BBB", " S ", "SSS",
 					'B', OreDictManager.STEEL.block(),
 					'S', OreDictManager.STEEL.ingot()));
@@ -94,6 +98,42 @@ public final class ForgeSwordRecipes {
 				AnvilRecipes.smithingRecipes.add(new AnvilSwordPartRecipe(type));
 			}
 		}
+
+		// 3. 2~6 阶独立锻造砧升级配方（HBM 铁砧锻造：上一级砧 + 该等级材料锭 × 16）
+		registerAnvilUpgradeSmithing(ForgeSwordItems.forge_anvil_steel, ForgeSwordItems.forge_anvil_cobalt,
+				new OreDictStack(OreDictManager.CO.ingot(), BlockForgeAnvil.UPGRADE_INGOT_COUNT));
+		registerAnvilUpgradeSmithing(ForgeSwordItems.forge_anvil_cobalt, ForgeSwordItems.forge_anvil_desh,
+				new OreDictStack(OreDictManager.DESH.ingot(), BlockForgeAnvil.UPGRADE_INGOT_COUNT));
+		registerAnvilUpgradeSmithing(ForgeSwordItems.forge_anvil_desh, ForgeSwordItems.forge_anvil_ferrouranium,
+				new ComparableStack(com.hbm.items.ModItems.ingot_ferrouranium, BlockForgeAnvil.UPGRADE_INGOT_COUNT));
+		registerAnvilUpgradeSmithing(ForgeSwordItems.forge_anvil_ferrouranium, ForgeSwordItems.forge_anvil_bismuth_bronze,
+				new OreDictStack(OreDictManager.BBRONZE.ingot(), BlockForgeAnvil.UPGRADE_INGOT_COUNT));
+		registerAnvilUpgradeSmithing(ForgeSwordItems.forge_anvil_bismuth_bronze, ForgeSwordItems.forge_anvil_combine_steel,
+				new OreDictStack(OreDictManager.CMB.ingot(), BlockForgeAnvil.UPGRADE_INGOT_COUNT));
+	}
+
+	private static void registerAnvilUpgradeSmithing(BlockForgeAnvil prevAnvil, BlockForgeAnvil nextAnvil, AStack materialStack) {
+		if(prevAnvil == null || nextAnvil == null || materialStack == null) return;
+		if(hasAnvilUpgradeRecipe(nextAnvil)) return;
+		AnvilRecipes.smithingRecipes.add(new AnvilSmithingRecipe(
+				1,
+				new ItemStack(nextAnvil, 1),
+				new ComparableStack(prevAnvil, 1),
+				materialStack).makeShapeless());
+	}
+
+	private static boolean hasAnvilUpgradeRecipe(BlockForgeAnvil targetAnvil) {
+		net.minecraft.item.Item targetItem = net.minecraft.item.Item.getItemFromBlock(targetAnvil);
+		if(targetItem == null) return false;
+		for(int i = 0; i < AnvilRecipes.smithingRecipes.size(); i++) {
+			AnvilSmithingRecipe r = AnvilRecipes.smithingRecipes.get(i);
+			if(r == null) continue;
+			ItemStack out = r.getSimpleOutput();
+			if(out != null && out.getItem() == targetItem) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private static boolean hasMoldConstructionRecipe(int meta) {
@@ -164,28 +204,52 @@ public final class ForgeSwordRecipes {
 
 	public static class RecipeBilletStack implements IRecipe {
 
+		private static final int MAX_DISTINCT_MATERIALS = 48;
+		private static final int MAX_BILLET_TOTAL = 100000;
+
 		@Override
 		public boolean matches(InventoryCrafting inv, World world) {
 			int billets = 0;
+			int hammers = 0;
 			int materials = 0;
+			ItemStack existingBillet = null;
 			for(int i = 0; i < inv.getSizeInventory(); i++) {
 				ItemStack st = inv.getStackInSlot(i);
 				if(st == null) continue;
 				if(st.getItem() == ForgeSwordItems.alloy_billet) {
 					billets++;
 					if(billets > 1) return false;
+					existingBillet = st;
+				} else if(st.getItem() instanceof ItemForgingHammer) {
+					hammers++;
+					if(hammers > 1) return false;
 				} else if(ForgeMaterialRegistry.resolve(st) != null) {
 					materials++;
 				} else {
 					return false;
 				}
 			}
-			// 已有坯料时：投入 1~8 份原料无限叠加；无坯料时：投入 2~8 份原料（或含 1 个高阶材质）避免抢占原版 1 锭变粒配方
-			if(billets == 1) {
-				return materials >= 1 && materials <= 8;
+			// 1. 已有坯料 + 1~8 份材料：无限叠料（绝不与任何原版/HBM 配方冲突）
+			if(billets == 1 && hammers == 0) {
+				if(materials < 1 || materials > 8) return false;
+				NBTTagCompound alloy = ItemAlloyBillet.getAlloyTag(existingBillet);
+				if(alloy != null) {
+					if(alloy.getInteger("Total") + materials > MAX_BILLET_TOTAL) return false;
+					if(alloy.hasKey("Mats") && alloy.getCompoundTag("Mats").func_150296_c().size() >= MAX_DISTINCT_MATERIALS) {
+						// 已达材质种类上限时，仅允许继续叠加已有成分
+						NBTTagCompound mats = alloy.getCompoundTag("Mats");
+						for(int i = 0; i < inv.getSizeInventory(); i++) {
+							ItemStack st = inv.getStackInSlot(i);
+							if(st == null || st.getItem() == ForgeSwordItems.alloy_billet) continue;
+							MaterialSpec sp = ForgeMaterialRegistry.resolve(st);
+							if(sp == null || !mats.hasKey(sp.id)) return false;
+						}
+					}
+				}
+				return true;
 			}
-			// 无坯料起新坯：要求至少 2 份原料（杜绝与原版「1 铁锭 → 9 铁粒 / 1 锭 → 其他」冲突）
-			return materials >= 2 && materials <= 8;
+			// 2. 起新坯：必须放 1× 铸造锤 + 1~8 份任意材料（铸造锤留格扣 1 耐久，彻底杜绝挤掉原版/HBM 坯料与工具配方）
+			return billets == 0 && hammers == 1 && materials >= 1 && materials <= 8;
 		}
 
 		@Override
@@ -200,6 +264,7 @@ public final class ForgeSwordRecipes {
 			for(int i = 0; i < inv.getSizeInventory(); i++) {
 				ItemStack st = inv.getStackInSlot(i);
 				if(st == null) continue;
+				if(st.getItem() instanceof ItemForgingHammer) continue;
 				if(st.getItem() == ForgeSwordItems.alloy_billet) {
 					NBTTagCompound alloy = ItemAlloyBillet.getAlloyTag(st);
 					if(alloy != null && alloy.hasKey("Mats")) {
@@ -367,12 +432,79 @@ public final class ForgeSwordRecipes {
 			if(sword == null || quench == null) return null;
 
 			ItemStack out = sword.copy();
-			// 记录入液温度并标记待落地掷骰（在 ItemCraftedEvent 结算淬裂）
-			float entryTemp = ItemCustomForgeSword.getCurrentTempC(sword, null);
+			// 记录原始保存温度与时间戳，落地掷骰时按服务端实时 worldTime 精确换算入液温度
+			NBTTagCompound srcData = ItemCustomForgeSword.getData(sword);
+			float savedTemp = (srcData != null && srcData.hasKey("TempC"))
+					? srcData.getFloat("TempC") : ItemCustomForgeSword.AMBIENT_TEMP_C;
+			long savedTick = (srcData != null) ? srcData.getLong("LastTempTick") : 0L;
 			int quenchColor = QuenchFluidType.getContainerFluidColor(container, quench);
 			ItemCustomForgeSword.applyQuenchPreview(out, quench, quenchColor);
 			out.getTagCompound().setString("PendingQuench", quench.id);
-			out.getTagCompound().setFloat("PendingQuenchTemp", entryTemp);
+			out.getTagCompound().setFloat("PendingQuenchTemp", savedTemp);
+			out.getTagCompound().setLong("PendingQuenchTick", savedTick);
+			return out;
+		}
+
+		@Override
+		public int getRecipeSize() {
+			return 2;
+		}
+
+		@Override
+		public ItemStack getRecipeOutput() {
+			return new ItemStack(ForgeSwordItems.custom_forge_sword, 1);
+		}
+	}
+
+	// =========================================================================
+	// 工作台配方 4：二次热处理（已淬火剑 + 1000mB 油类 >=180°C 回火 / 低温 <=80°C 深冷）
+	// =========================================================================
+
+	public static class RecipeHeatTreatForgeSword implements IRecipe {
+
+		@Override
+		public boolean matches(InventoryCrafting inv, World world) {
+			ItemStack sword = null;
+			QuenchFluidType fluid = null;
+			for(int i = 0; i < inv.getSizeInventory(); i++) {
+				ItemStack st = inv.getStackInSlot(i);
+				if(st == null) continue;
+				if(st.getItem() instanceof ItemCustomForgeSword) {
+					if(sword != null) return false;
+					if(ItemCustomForgeSword.getState(st) != ItemCustomForgeSword.STATE_QUENCHED) return false;
+					if(ItemCustomForgeSword.getHeatTreatment(st) != ItemCustomForgeSword.HeatTreatment.NONE) return false;
+					sword = st;
+				} else {
+					QuenchFluidType q = QuenchFluidType.fromFluidContainer(st);
+					if(q != QuenchFluidType.OIL && q != QuenchFluidType.CRYO) return false;
+					if(fluid != null) return false;
+					fluid = q;
+				}
+			}
+			if(sword == null || fluid == null) return false;
+			float temp = ItemCustomForgeSword.getCurrentTempC(sword, world);
+			if(fluid == QuenchFluidType.OIL) return temp >= 180.0F;
+			return temp <= 80.0F;
+		}
+
+		@Override
+		public ItemStack getCraftingResult(InventoryCrafting inv) {
+			ItemStack sword = null;
+			QuenchFluidType fluid = null;
+			for(int i = 0; i < inv.getSizeInventory(); i++) {
+				ItemStack st = inv.getStackInSlot(i);
+				if(st == null) continue;
+				if(st.getItem() instanceof ItemCustomForgeSword) sword = st;
+				else fluid = QuenchFluidType.fromFluidContainer(st);
+			}
+			if(sword == null || fluid == null) return null;
+
+			ItemCustomForgeSword.HeatTreatment ht = (fluid == QuenchFluidType.OIL)
+					? ItemCustomForgeSword.HeatTreatment.OIL_TEMPER
+					: ItemCustomForgeSword.HeatTreatment.CRYO_TREAT;
+			ItemStack out = sword.copy();
+			ItemCustomForgeSword.applyHeatTreatment(out, ht);
+			out.getTagCompound().setString("PendingHeatTreat", ht.id);
 			return out;
 		}
 

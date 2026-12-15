@@ -15,6 +15,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.item.EnumAction;
 import net.minecraft.item.EnumRarity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
@@ -25,18 +26,31 @@ import net.minecraft.util.DamageSource;
 import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.Vec3;
 import net.minecraft.world.World;
+import net.minecraft.world.WorldServer;
 
 /**
  * 英雄剑系列（16 阶工业锻造武器，一阶一工艺战斗机制）。
  */
 public class ItemHeroSword extends ItemSwordAbility {
 
-	public static final int SKILL_NONE    = 0;
-	public static final int SKILL_DASH    = 1;
-	public static final int SKILL_WAVE    = 2;
-	public static final int SKILL_SANCTUM = 3;
+	public static final int SKILL_NONE      = 0;
+	public static final int SKILL_DASH      = 1;
+	public static final int SKILL_WAVE      = 2;
+	public static final int SKILL_SANCTUM   = 3;
+	public static final int SKILL_HOMING    = 4; // 10~16 阶：追踪核能弹 (5s CD)
+	public static final int SKILL_IAI       = 5; // 14~16 阶：对撞居合突刺 (蓄力 15~35 格，7s CD)
+	public static final int SKILL_SWORDRAIN = 6; // 16 阶：万剑归宗·英雄剑雨 (持续 7s，15s CD)
+
+	public static final int CD_HOMING_TICKS    = 100; // 5s
+	public static final int CD_IAI_TICKS       = 140; // 7s
+	public static final int CD_SWORDRAIN_TICKS = 300; // 15s
+	public static final int IAI_FULL_CHARGE_TICKS = 22;
 
 	public static final String NBT_SKILL_READY_TICK = "mngaHeroSkillReady";
+	public static final String NBT_CD_HOMING        = "mngaHeroCdHoming";
+	public static final String NBT_CD_IAI           = "mngaHeroCdIai";
+	public static final String NBT_CD_SWORDRAIN     = "mngaHeroCdRain";
+	public static final String NBT_SELECTED_SKILL   = "mngaHeroSelSkill";
 	public static final String NBT_SKILL_ANIM_UNTIL = "mngaHeroSkillAnimUntil";
 	public static final String NBT_SKILL_ANIM_KIND  = "mngaHeroSkillAnimKind";
 
@@ -112,7 +126,93 @@ public class ItemHeroSword extends ItemSwordAbility {
 		return false;
 	}
 
-	/** 用原版耐久条样式显示右键技能冷却（就绪自动隐藏，不消耗真实耐久） */
+	/** 返回当前阶位英雄剑可用的全部主动技能 ID 列表（10 阶+ 支持 Shift+右键循环切换）。 */
+	public int[] getAvailableSkills() {
+		if(this.skillType == SKILL_NONE) return new int[0];
+		if(this.stage >= 16) {
+			return new int[] { this.skillType, SKILL_HOMING, SKILL_IAI, SKILL_SWORDRAIN };
+		}
+		if(this.stage >= 14) {
+			return new int[] { this.skillType, SKILL_HOMING, SKILL_IAI };
+		}
+		if(this.stage >= 10) {
+			return new int[] { this.skillType, SKILL_HOMING };
+		}
+		return new int[] { this.skillType };
+	}
+
+	public int getSelectedSkill(ItemStack stack) {
+		int[] skills = getAvailableSkills();
+		if(skills.length == 0) return SKILL_NONE;
+		if(skills.length == 1 || stack == null || !stack.hasTagCompound() || !stack.getTagCompound().hasKey(NBT_SELECTED_SKILL)) {
+			return skills[0];
+		}
+		int saved = stack.getTagCompound().getInteger(NBT_SELECTED_SKILL);
+		for(int i = 0; i < skills.length; i++) {
+			if(skills[i] == saved) return saved;
+		}
+		return skills[0];
+	}
+
+	public int cycleSelectedSkill(ItemStack stack) {
+		int[] skills = getAvailableSkills();
+		if(skills.length == 0) return SKILL_NONE;
+		int cur = getSelectedSkill(stack);
+		int next = skills[0];
+		for(int i = 0; i < skills.length; i++) {
+			if(skills[i] == cur) {
+				next = skills[(i + 1) % skills.length];
+				break;
+			}
+		}
+		if(!stack.hasTagCompound()) stack.setTagCompound(new NBTTagCompound());
+		stack.getTagCompound().setInteger(NBT_SELECTED_SKILL, next);
+		return next;
+	}
+
+	public int getCooldownTicksForSkill(int skillId) {
+		switch(skillId) {
+		case SKILL_HOMING:    return CD_HOMING_TICKS;
+		case SKILL_IAI:       return CD_IAI_TICKS;
+		case SKILL_SWORDRAIN: return CD_SWORDRAIN_TICKS;
+		default:              return Math.max(1, this.baseCooldownTicks);
+		}
+	}
+
+	public static String getCooldownKeyForSkill(int skillId) {
+		switch(skillId) {
+		case SKILL_HOMING:    return NBT_CD_HOMING;
+		case SKILL_IAI:       return NBT_CD_IAI;
+		case SKILL_SWORDRAIN: return NBT_CD_SWORDRAIN;
+		default:              return NBT_SKILL_READY_TICK;
+		}
+	}
+
+	public static String getSkillShortNameKey(int skillId) {
+		switch(skillId) {
+		case SKILL_DASH:      return "mnga.herosword.skill.name.dash";
+		case SKILL_WAVE:      return "mnga.herosword.skill.name.wave";
+		case SKILL_SANCTUM:   return "mnga.herosword.skill.name.sanctum";
+		case SKILL_HOMING:    return "mnga.herosword.skill.name.homing";
+		case SKILL_IAI:       return "mnga.herosword.skill.name.iai";
+		case SKILL_SWORDRAIN: return "mnga.herosword.skill.name.swordrain";
+		default:              return "";
+		}
+	}
+
+	public static String getSkillLineKey(int skillId) {
+		switch(skillId) {
+		case SKILL_DASH:      return "mnga.herosword.skill.dash";
+		case SKILL_WAVE:      return "mnga.herosword.skill.wave";
+		case SKILL_SANCTUM:   return "mnga.herosword.skill.sanctum";
+		case SKILL_HOMING:    return "mnga.herosword.skill.homing";
+		case SKILL_IAI:       return "mnga.herosword.skill.iai";
+		case SKILL_SWORDRAIN: return "mnga.herosword.skill.swordrain";
+		default:              return "";
+		}
+	}
+
+	/** 用原版耐久条样式显示当前选中主动技的剩余冷却（各技能独立计时，就绪自动隐藏，不消耗真实耐久） */
 	@Override
 	@SideOnly(Side.CLIENT)
 	public boolean showDurabilityBar(ItemStack stack) {
@@ -133,10 +233,11 @@ public class ItemHeroSword extends ItemSwordAbility {
 
 	public float getCooldownFraction(ItemStack stack, World world) {
 		if(this.skillType == SKILL_NONE || world == null || stack == null || !stack.hasTagCompound()) return 0.0F;
-		long ready = stack.getTagCompound().getLong(NBT_SKILL_READY_TICK);
+		int active = getSelectedSkill(stack);
+		long ready = stack.getTagCompound().getLong(getCooldownKeyForSkill(active));
 		long remain = ready - world.getTotalWorldTime();
 		if(remain <= 0L) return 0.0F;
-		int cd = Math.max(1, this.baseCooldownTicks);
+		int cd = getCooldownTicksForSkill(active);
 		float f = (float) remain / (float) cd;
 		return f > 1.0F ? 1.0F : f;
 	}
@@ -269,7 +370,23 @@ public class ItemHeroSword extends ItemSwordAbility {
 		}
 	}
 
-	/* ===================== 右键主动技 & 9 阶+ 潜行瞬时弹反 ===================== */
+	/* ===================== 右键主动技 & 10 阶+ Shift+右键切技能 & 14 阶拔刀蓄力 ===================== */
+
+	@Override
+	public int getMaxItemUseDuration(ItemStack stack) {
+		if(getSelectedSkill(stack) == SKILL_IAI) {
+			return 72000;
+		}
+		return super.getMaxItemUseDuration(stack);
+	}
+
+	@Override
+	public EnumAction getItemUseAction(ItemStack stack) {
+		if(getSelectedSkill(stack) == SKILL_IAI) {
+			return EnumAction.block;
+		}
+		return super.getItemUseAction(stack);
+	}
 
 	@Override
 	public ItemStack onItemRightClick(ItemStack stack, World world, EntityPlayer player) {
@@ -277,42 +394,133 @@ public class ItemHeroSword extends ItemSwordAbility {
 		if(!stack.hasTagCompound()) stack.setTagCompound(new NBTTagCompound());
 		NBTTagCompound tag = stack.getTagCompound();
 
-		// 9~16 阶：潜行 + 右键开启 0.5 秒瞬时弹反
-		if(this.stage >= 9 && player.isSneaking()) {
-			if(HeroSwordGrowth.tryStartParry(stack, world)) {
-				if(!world.isRemote) {
-					world.playSoundAtEntity(player, "random.click", 0.55F, 1.55F);
+		// 10~16 阶：手持 Shift+右键循环切换主动技能
+		int[] skills = getAvailableSkills();
+		if(player.isSneaking() && skills.length > 1) {
+			int next = cycleSelectedSkill(stack);
+			if(!world.isRemote) {
+				int idx = 0;
+				for(int i = 0; i < skills.length; i++) {
+					if(skills[i] == next) { idx = i; break; }
 				}
-				return stack;
+				world.playSoundAtEntity(player, "random.click", 0.65F, 1.45F + idx * 0.14F);
+				if(player.inventoryContainer != null) {
+					player.inventoryContainer.detectAndSendChanges();
+				}
 			}
+			return stack;
 		}
 
 		if(this.skillType == SKILL_NONE) {
 			return super.onItemRightClick(stack, world, player);
 		}
 
-		long readyTick = tag.getLong(NBT_SKILL_READY_TICK);
+		int active = getSelectedSkill(stack);
+		String cdKey = getCooldownKeyForSkill(active);
+		long readyTick = tag.getLong(cdKey);
 		if(now < readyTick) {
 			return stack;
 		}
 
-		tag.setLong(NBT_SKILL_READY_TICK, now + this.baseCooldownTicks);
+		// 14 阶+ 对撞居合突刺：进入拔刀蓄力态，松开右键瞬发 15~35 格直线贯穿
+		if(active == SKILL_IAI) {
+			player.setItemInUse(stack, this.getMaxItemUseDuration(stack));
+			if(!world.isRemote) {
+				world.playSoundAtEntity(player, "random.click", 0.50F, 0.90F);
+			}
+			return stack;
+		}
+
+		tag.setLong(cdKey, now + getCooldownTicksForSkill(active));
 		tag.setLong(NBT_SKILL_ANIM_UNTIL, now + 12L);
-		tag.setInteger(NBT_SKILL_ANIM_KIND, this.skillType);
+		tag.setInteger(NBT_SKILL_ANIM_KIND, active);
 		player.swingItem();
 
 		if(!world.isRemote) {
-			if(this.skillType == SKILL_DASH) {
+			if(active == SKILL_DASH) {
 				executeDashSlash(stack, world, player);
-			} else if(this.skillType == SKILL_WAVE) {
+			} else if(active == SKILL_WAVE) {
 				executeSlashWave(stack, world, player, false);
-			} else if(this.skillType == SKILL_SANCTUM) {
+			} else if(active == SKILL_SANCTUM) {
 				executeSlashWave(stack, world, player, true);
+			} else if(active == SKILL_HOMING) {
+				executeHomingOrbs(stack, world, player);
+			} else if(active == SKILL_SWORDRAIN) {
+				HeroSwordWorldEvents.startSwordRain(player, computeSkillDamage(0.55F));
 			}
 		} else {
-			spawnClientSkillParticles(world, player, this.skillType);
+			spawnClientSkillParticles(world, player, active);
 		}
 		return stack;
+	}
+
+	@Override
+	public void onUsingTick(ItemStack stack, EntityPlayer player, int count) {
+		if(player == null || player.worldObj == null) return;
+		if(getSelectedSkill(stack) != SKILL_IAI) return;
+		int used = this.getMaxItemUseDuration(stack) - count;
+		if(!player.worldObj.isRemote) {
+			if(used == IAI_FULL_CHARGE_TICKS) {
+				player.worldObj.playSoundAtEntity(player, "random.orb", 0.75F, 1.85F);
+			}
+		} else {
+			if((used & 1) == 0) {
+				float c = Math.min(1.0F, used / (float) IAI_FULL_CHARGE_TICKS);
+				double ang = player.worldObj.rand.nextDouble() * Math.PI * 2.0D;
+				double r = 1.4D - 0.6D * c;
+				double px = player.posX + Math.cos(ang) * r;
+				double py = player.posY + 0.8D + player.worldObj.rand.nextDouble() * 0.7D;
+				double pz = player.posZ + Math.sin(ang) * r;
+				player.worldObj.spawnParticle(c >= 0.99F ? "magicCrit" : "flame",
+						px, py, pz, (player.posX - px) * 0.18D, 0.02D, (player.posZ - pz) * 0.18D);
+			}
+		}
+	}
+
+	@Override
+	public void onPlayerStoppedUsing(ItemStack stack, World world, EntityPlayer player, int timeLeft) {
+		if(player == null || world == null) return;
+		if(getSelectedSkill(stack) != SKILL_IAI) return;
+		if(!stack.hasTagCompound()) stack.setTagCompound(new NBTTagCompound());
+		NBTTagCompound tag = stack.getTagCompound();
+		long now = world.getTotalWorldTime();
+		if(now < tag.getLong(NBT_CD_IAI)) return;
+
+		int used = this.getMaxItemUseDuration(stack) - timeLeft;
+		float charge = Math.max(0.0F, Math.min(1.0F, used / (float) IAI_FULL_CHARGE_TICKS));
+
+		tag.setLong(NBT_CD_IAI, now + CD_IAI_TICKS);
+		tag.setLong(NBT_SKILL_ANIM_UNTIL, now + 12L);
+		tag.setInteger(NBT_SKILL_ANIM_KIND, SKILL_IAI);
+		player.swingItem();
+
+		if(!world.isRemote) {
+			HeroSwordWorldEvents.startIaiDash(player, stack, this, charge);
+		} else {
+			// 客户端首帧立即同步初速，消除联机延迟感
+			Vec3 look = player.getLookVec();
+			int ticks = 5 + Math.round(4.0F * charge);
+			double spd = (15.0D + 20.0D * charge) / (double) ticks;
+			player.motionX = look.xCoord * spd;
+			player.motionY = look.yCoord * spd;
+			player.motionZ = look.zCoord * spd;
+			player.fallDistance = 0.0F;
+			spawnClientSkillParticles(world, player, SKILL_IAI);
+		}
+	}
+
+	/** 10 阶+ 追踪核能弹：扇形释放 3 枚自动索敌高能粒子弹。 */
+	private void executeHomingOrbs(ItemStack stack, World world, EntityPlayer player) {
+		float orbDmg = computeSkillDamage(0.75F);
+		float[] yawOffsets = new float[] { -26.0F, 0.0F, 26.0F };
+		float[] pitchOffsets = new float[] { -8.0F, -12.0F, -8.0F };
+		for(int i = 0; i < 3; i++) {
+			EntityHeroHomingOrb orb = new EntityHeroHomingOrb(
+					world, player, stack, this.stage, orbDmg, yawOffsets[i], pitchOffsets[i]);
+			world.spawnEntityInWorld(orb);
+		}
+		world.playSoundAtEntity(player, "mob.ghast.fireball", 0.65F, 1.75F);
+		world.playSoundAtEntity(player, "random.orb", 0.75F, 1.45F);
 	}
 
 	private void executeDashSlash(ItemStack stack, World world, EntityPlayer player) {
@@ -567,12 +775,25 @@ public class ItemHeroSword extends ItemSwordAbility {
 			list.add(EnumChatFormatting.YELLOW + trait);
 		}
 
-		// 3. 右键主动技 & 9 阶+ 弹反
-		if(this.skillType != SKILL_NONE) {
-			String skillKey = this.skillType == SKILL_DASH ? "mnga.herosword.skill.dash"
-					: (this.skillType == SKILL_WAVE ? "mnga.herosword.skill.wave" : "mnga.herosword.skill.sanctum");
-			String cdStr = formatCooldownSec(this.baseCooldownTicks);
-			list.add(EnumChatFormatting.AQUA + I18nUtil.resolveKey(skillKey, cdStr));
+		// 3. 右键主动技列表（10 阶+ 高亮当前选中技能并提示 Shift+右键切换）& 9 阶+ 被动弹反
+		int[] skills = getAvailableSkills();
+		if(skills.length == 1) {
+			int sk = skills[0];
+			String cdStr = formatCooldownSec(getCooldownTicksForSkill(sk));
+			list.add(EnumChatFormatting.AQUA + I18nUtil.resolveKey(getSkillLineKey(sk), cdStr));
+		} else if(skills.length > 1) {
+			int active = getSelectedSkill(stack);
+			for(int i = 0; i < skills.length; i++) {
+				int sk = skills[i];
+				String cdStr = formatCooldownSec(getCooldownTicksForSkill(sk));
+				String line = I18nUtil.resolveKey(getSkillLineKey(sk), cdStr);
+				if(sk == active) {
+					list.add(EnumChatFormatting.AQUA + "▶ " + line);
+				} else {
+					list.add(EnumChatFormatting.DARK_GRAY + "  " + line);
+				}
+			}
+			list.add(EnumChatFormatting.GRAY + I18nUtil.resolveKey("mnga.herosword.skill.switch_hint"));
 		}
 		if(this.stage >= 9) {
 			list.add(EnumChatFormatting.DARK_AQUA + I18nUtil.resolveKey("mnga.herosword.parry"));

@@ -1,7 +1,9 @@
 package com.makentmgreatagain.forgesword;
 
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 
 import org.lwjgl.input.Keyboard;
 
@@ -10,6 +12,10 @@ import com.google.common.collect.Multimap;
 import com.makentmgreatagain.ModCreativeTabs;
 import com.makentmgreatagain.forgesword.ForgeMaterialRegistry.AlloyProfile;
 import com.makentmgreatagain.forgesword.ForgeMaterialRegistry.DamageAffinity;
+import com.makentmgreatagain.forgesword.ForgeTraitSystem.AlloySynergy;
+import com.makentmgreatagain.forgesword.ForgeTraitSystem.BalanceProfile;
+import com.makentmgreatagain.forgesword.ForgeTraitSystem.EvaluationResult;
+import com.makentmgreatagain.forgesword.ForgeTraitSystem.MaterialTrait;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
@@ -45,6 +51,32 @@ public class ItemCustomForgeSword extends ItemSword {
 	public static final int STATE_RAW_BLANK = 0;
 	public static final int STATE_FORGED    = 1;
 	public static final int STATE_QUENCHED  = 2;
+
+	private static final UUID MOVE_SPEED_UUID = UUID.fromString("9E4B1D70-4A31-4E5A-9C2F-1A0B2C3D4E5F");
+
+	public enum HeatTreatment {
+		NONE("none"),
+		OIL_TEMPER("oil_temper"),
+		CRYO_TREAT("cryo_treat");
+
+		public final String id;
+
+		HeatTreatment(String id) {
+			this.id = id;
+		}
+
+		public static HeatTreatment byId(String id) {
+			if(id == null || id.isEmpty()) return NONE;
+			for(HeatTreatment ht : values()) {
+				if(ht.id.equals(id)) return ht;
+			}
+			return NONE;
+		}
+
+		public String getNameKey() {
+			return "mnga.forgesword.heattreat." + this.id;
+		}
+	}
 	/** 数值/危害缓存版本号：用于自动升级旧存档里已锻造剑的耐久上限与危害词条缓存 */
 	private static final int STAT_VERSION   = 2;
 
@@ -93,6 +125,13 @@ public class ItemCustomForgeSword extends ItemSword {
 		public float convertedPierceBonus;
 		public float convertedTrueDmgRatio;
 		public float convertedBurstMult = 1.0F;
+		public BalanceProfile balance;
+		public float frontRatio;
+		public HeatTreatment heatTreatment;
+		public EnumSet<MaterialTrait> traits;
+		public EnumSet<AlloySynergy> synergies;
+		public float moveSpeedBonus;
+		public float critDamageBonus;
 	}
 
 	public ItemCustomForgeSword() {
@@ -265,20 +304,24 @@ public class ItemCustomForgeSword extends ItemSword {
 		return Math.max(350.0F, getMaxTempC(stack) * 0.48F);
 	}
 
+	/** 根据保存的温度、时间戳与当前世界时间计算实时自然降温结果（供淬火落地与界面实时计算共用）。 */
+	public static float computeCooledTempC(float savedTempC, long lastTempTick, World world) {
+		if(savedTempC <= AMBIENT_TEMP_C + 0.05F) return AMBIENT_TEMP_C;
+		if(world == null || lastTempTick <= 0L) return savedTempC;
+		long dt = world.getTotalWorldTime() - lastTempTick;
+		if(dt <= 0L) return savedTempC;
+		double elapsedSec = dt / 20.0D;
+		double cooled = AMBIENT_TEMP_C + (savedTempC - AMBIENT_TEMP_C) * Math.exp(-COOLING_LAMBDA_PER_SEC * elapsedSec);
+		if(cooled < AMBIENT_TEMP_C + 0.5D) return AMBIENT_TEMP_C;
+		return (float) cooled;
+	}
+
 	/** 读取当前实时温度（按世界时间差自然衰减回 20°C）。 */
 	public static float getCurrentTempC(ItemStack stack, World world) {
 		NBTTagCompound data = getData(stack);
 		if(data == null) return AMBIENT_TEMP_C;
 		float saved = data.hasKey("TempC") ? data.getFloat("TempC") : AMBIENT_TEMP_C;
-		if(saved <= AMBIENT_TEMP_C + 0.05F) return AMBIENT_TEMP_C;
-		long lastTick = data.getLong("LastTempTick");
-		if(world == null || lastTick <= 0L) return saved;
-		long dt = world.getTotalWorldTime() - lastTick;
-		if(dt <= 0L) return saved;
-		double elapsedSec = dt / 20.0D;
-		double cooled = AMBIENT_TEMP_C + (saved - AMBIENT_TEMP_C) * Math.exp(-COOLING_LAMBDA_PER_SEC * elapsedSec);
-		if(cooled < AMBIENT_TEMP_C + 0.5D) return AMBIENT_TEMP_C;
-		return (float) cooled;
+		return computeCooledTempC(saved, data.getLong("LastTempTick"), world);
 	}
 
 	public static void setCurrentTempC(ItemStack stack, float tempC, World world) {
@@ -290,11 +333,24 @@ public class ItemCustomForgeSword extends ItemSword {
 		}
 	}
 
-	/** 是否可放入电弧炉加热（生剑胚需加热锻打；已锻成型但尚未淬火者也可复温以便淬火）。 */
+	/** 是否可放入电弧炉加热（生剑胚需加热锻打；已锻或未做二次热处理的淬火剑也可复温）。 */
 	public static boolean isHeatable(ItemStack stack) {
 		if(stack == null || !(stack.getItem() instanceof ItemCustomForgeSword)) return false;
 		int st = getState(stack);
-		return st == STATE_RAW_BLANK || st == STATE_FORGED;
+		if(st == STATE_RAW_BLANK || st == STATE_FORGED) return true;
+		return st == STATE_QUENCHED && getHeatTreatment(stack) == HeatTreatment.NONE;
+	}
+
+	public static HeatTreatment getHeatTreatment(ItemStack stack) {
+		NBTTagCompound data = getData(stack);
+		return data != null ? HeatTreatment.byId(data.getString("HeatTreat")) : HeatTreatment.NONE;
+	}
+
+	public static void applyHeatTreatment(ItemStack stack, HeatTreatment ht) {
+		NBTTagCompound data = getOrCreateData(stack);
+		data.setString("HeatTreat", (ht != null ? ht : HeatTreatment.NONE).id);
+		data.setFloat("TempC", AMBIENT_TEMP_C);
+		recomputeAndCacheDurability(stack);
 	}
 
 	/** 获取在指定阶数锻造砧上的实际所需总锤击数（每高出 2 阶减少 1 锤，保底 5 锤）。 */
@@ -418,6 +474,11 @@ public class ItemCustomForgeSword extends ItemSword {
 			out.stability = 1.0F;
 			out.maxDurability = 200;
 			out.affinity = DamageAffinity.PHYSICAL;
+			out.balance = BalanceProfile.BALANCED;
+			out.frontRatio = 0.50F;
+			out.heatTreatment = HeatTreatment.NONE;
+			out.traits = EnumSet.noneOf(MaterialTrait.class);
+			out.synergies = EnumSet.noneOf(AlloySynergy.class);
 			return out;
 		}
 
@@ -502,7 +563,69 @@ public class ItemCustomForgeSword extends ItemSword {
 		}
 
 		QuenchFluidType q = (out.state == STATE_QUENCHED) ? out.quench : QuenchFluidType.NONE;
-		float finalAtk = baseAtk * shapeDmgMult * out.qualityMult * q.damageMult * out.convertedBurstMult;
+		NBTTagCompound bladeTag = data.getCompoundTag("BladeAlloy");
+		NBTTagCompound gripTag = data.getCompoundTag("GripAlloy");
+		NBTTagCompound pommelTag = data.getCompoundTag("PommelAlloy");
+		NBTTagCompound guardTag = (out.guard != null && data.hasKey("GuardAlloy")) ? data.getCompoundTag("GuardAlloy") : null;
+		EvaluationResult eval = ForgeTraitSystem.evaluate(bladeTag, gripTag, pommelTag, guardTag);
+		out.balance = eval.balance;
+		out.frontRatio = eval.frontRatio;
+		out.traits = eval.traits;
+		out.synergies = eval.synergies;
+		out.heatTreatment = getHeatTreatment(stack);
+
+		float moveSpd = 0.0F;
+		float critBonus = (out.guard == null) ? 0.18F : 0.0F;
+		if(out.guard == null) {
+			speed += 0.12F;
+		}
+		if(out.traits.contains(MaterialTrait.AEROGEL_LIGHT)) {
+			moveSpd += 0.12F;
+		}
+
+		// 重心配重调整
+		float balDmgMult = 1.0F;
+		float balDurMult = 1.0F;
+		if(out.balance == BalanceProfile.FRONT_HEAVY) {
+			balDmgMult = 1.10F;
+			pierce += 0.08F;
+			speed -= 0.10F;
+		} else if(out.balance == BalanceProfile.BACK_HEAVY) {
+			balDmgMult = 0.94F;
+			speed += 0.14F;
+			moveSpd += 0.06F;
+		} else {
+			stab += 0.12F;
+			balDurMult = 1.10F;
+		}
+
+		// 合金协同面板加成
+		float synDmgMult = 1.0F;
+		float synDurMult = 1.0F;
+		if(out.synergies.contains(AlloySynergy.CEMENTED_CARBIDE)) {
+			pierce += 0.12F;
+			synDurMult *= 1.20F;
+		}
+		if(out.synergies.contains(AlloySynergy.THERMAL_SHOCK_ALLOY)) {
+			synDmgMult *= 1.10F;
+		}
+
+		// 二次热处理工艺加成
+		float htDmgMult = 1.0F;
+		float htDurMult = 1.0F;
+		if(out.state == STATE_QUENCHED) {
+			if(out.heatTreatment == HeatTreatment.OIL_TEMPER) {
+				htDurMult = 1.28F;
+				stab += 0.20F;
+				htDmgMult = 0.95F;
+			} else if(out.heatTreatment == HeatTreatment.CRYO_TREAT) {
+				pierce += 0.10F;
+				critBonus += 0.15F;
+				htDurMult = 0.88F;
+			}
+		}
+
+		float finalAtk = baseAtk * shapeDmgMult * out.qualityMult * q.damageMult * out.convertedBurstMult * balDmgMult * synDmgMult * htDmgMult;
 		pierce = Math.min(0.90F, pierce + q.pierceBonus + out.convertedPierceBonus);
 		stab = Math.max(0.15F, stab + q.stabilityDelta);
 
@@ -519,7 +642,10 @@ public class ItemCustomForgeSword extends ItemSword {
 				* (1.0F + out.grip.durabilityMod + out.pommel.durabilityMod + (out.guard != null ? out.guard.durabilityMod : 0.0F))
 				* (0.90F + 0.25F * bp.massBonusMult)
 				* out.qualityMult
-				* q.durabilityMult;
+				* q.durabilityMult
+				* balDurMult
+				* synDurMult
+				* htDurMult;
 
 		DamageAffinity aff = bp.dominantAffinity;
 		float affPow = bp.affinityPower;
@@ -548,6 +674,8 @@ public class ItemCustomForgeSword extends ItemSword {
 		else if(out.guard == SwordPartType.GUARD_UP) guardDR = 0.07F;
 		else if(out.guard == SwordPartType.GUARD_WING_UP) guardDR = 0.08F;
 		out.guardDefenseDR = (out.state == STATE_RAW_BLANK) ? 0.0F : guardDR;
+		out.moveSpeedBonus = (out.state == STATE_RAW_BLANK) ? 0.0F : moveSpd;
+		out.critDamageBonus = (out.state == STATE_RAW_BLANK) ? 0.0F : critBonus;
 		return out;
 	}
 
@@ -574,11 +702,14 @@ public class ItemCustomForgeSword extends ItemSword {
 		if(data != null && (data.getInteger("StatVer") < STAT_VERSION || !data.getBoolean("HazTracked"))) {
 			recomputeAndCacheDurability(stack);
 		}
-		// 每秒刷新一次自然降温（仅在温度高于常温时写入，避免手持物品抖动）
-		if((world.getTotalWorldTime() % 20L) == 0L) {
+		// 自然冷却由 (TempC, LastTempTick, worldTime) 实时平滑推算，冷却途中绝不每秒写 NBT（避免服务器发包抖手、打断格挡）；
+		// 仅在彻底降回常温时落盘一次 20°C，彻底消除后续计算
+		if((world.getTotalWorldTime() % 40L) == 0L) {
 			if(data != null && data.getFloat("TempC") > AMBIENT_TEMP_C + 0.5F) {
 				float now = getCurrentTempC(stack, world);
-				setCurrentTempC(stack, now, world);
+				if(now <= AMBIENT_TEMP_C + 0.5F) {
+					setCurrentTempC(stack, AMBIENT_TEMP_C, world);
+				}
 			}
 		}
 	}
@@ -592,6 +723,10 @@ public class ItemCustomForgeSword extends ItemSword {
 		double bonus = Math.max(1.0D, st.attackDamage - 1.0D);
 		map.put(SharedMonsterAttributes.attackDamage.getAttributeUnlocalizedName(),
 				new AttributeModifier(field_111210_e, "Custom forge sword damage", bonus, 0));
+		if(st.moveSpeedBonus > 0.001F) {
+			map.put(SharedMonsterAttributes.movementSpeed.getAttributeUnlocalizedName(),
+					new AttributeModifier(MOVE_SPEED_UUID, "Custom forge sword speed", st.moveSpeedBonus, 2));
+		}
 		return map;
 	}
 
@@ -771,6 +906,38 @@ public class ItemCustomForgeSword extends ItemSword {
 		}
 	}
 
+	/** 将继承自原料的 HBM 危害格式化为武器命中攻击属性摘要（用于 Shift 详情及坯料/部件预览）。 */
+	@SideOnly(Side.CLIENT)
+	public static String buildOnHitHazardText(float hazRad, float hazDigamma, float hazHot, float hazBlinding) {
+		StringBuilder sb = new StringBuilder();
+		if(hazRad > 0.05F) {
+			float radDose = Math.min(2500.0F, Math.max(hazRad, (float) (5.0D + 12.0D * Math.log10(1.0D + hazRad))));
+			String radStr = (radDose >= 100.0F)
+					? String.format(Locale.ROOT, "%.0f", Float.valueOf(radDose))
+					: String.format(Locale.ROOT, "%.1f", Float.valueOf(radDose));
+			sb.append(StatCollector.translateToLocalFormatted("mnga.forgesword.tooltip.onhit_rad", radStr));
+		}
+		if(hazDigamma > 0.001F) {
+			if(sb.length() > 0) sb.append(" · ");
+			float digDose = Math.min(4.0F, Math.max(0.05F, hazDigamma * 1.2F));
+			sb.append(StatCollector.translateToLocalFormatted("mnga.forgesword.tooltip.onhit_digamma",
+					String.format(Locale.ROOT, "%.2f", Float.valueOf(digDose))));
+		}
+		if(hazHot > 0.1F) {
+			if(sb.length() > 0) sb.append(" · ");
+			int burnSec = Math.min(15, Math.max(2, Math.round(hazHot * 1.2F)));
+			sb.append(StatCollector.translateToLocalFormatted("mnga.forgesword.tooltip.onhit_hot",
+					Integer.valueOf(burnSec)));
+		}
+		if(hazBlinding > 0.1F) {
+			if(sb.length() > 0) sb.append(" · ");
+			int blindSec = Math.max(2, Math.round(Math.min(140, Math.max(40, Math.round(hazBlinding * 20.0F))) / 20.0F));
+			sb.append(StatCollector.translateToLocalFormatted("mnga.forgesword.tooltip.onhit_blind",
+					Integer.valueOf(blindSec)));
+		}
+		return sb.toString();
+	}
+
 	@Override
 	@SideOnly(Side.CLIENT)
 	@SuppressWarnings({ "rawtypes", "unchecked" })
@@ -780,29 +947,31 @@ public class ItemCustomForgeSword extends ItemSword {
 				: (Minecraft.getMinecraft() != null ? Minecraft.getMinecraft().theWorld : null);
 		float curTemp = getCurrentTempC(stack, w);
 
-		// ===== 强制规范第 5 条：紧贴物品名最顶部第一行【只显示】当前温度与上限温度，严禁出现最佳温区提示 =====
-		EnumChatFormatting tempCol;
-		float ratio = curTemp / Math.max(1.0F, st.maxTempC);
-		if(ratio >= 0.90F) tempCol = EnumChatFormatting.RED;
-		else if(ratio >= 0.60F) tempCol = EnumChatFormatting.GOLD;
-		else if(curTemp >= 250.0F) tempCol = EnumChatFormatting.YELLOW;
-		else tempCol = EnumChatFormatting.GRAY;
+		// 温度行：生剑胚始终置顶显示；已锻造/已淬火成品在未加热（常温）时自动隐藏，只有加热后才置顶显示（严禁最佳温区提示）
+		boolean showTemp = (st.state == STATE_RAW_BLANK) || (curTemp > AMBIENT_TEMP_C + 1.0F);
+		if(showTemp) {
+			EnumChatFormatting tempCol;
+			float ratio = curTemp / Math.max(1.0F, st.maxTempC);
+			if(ratio >= 0.90F) tempCol = EnumChatFormatting.RED;
+			else if(ratio >= 0.60F) tempCol = EnumChatFormatting.GOLD;
+			else if(curTemp >= 250.0F) tempCol = EnumChatFormatting.YELLOW;
+			else tempCol = EnumChatFormatting.GRAY;
 
-		list.add(tempCol + StatCollector.translateToLocalFormatted(
-				"mnga.forgesword.tooltip.temp",
-				Integer.valueOf(Math.round(curTemp)),
-				Integer.valueOf(Math.round(st.maxTempC))));
+			list.add(tempCol + StatCollector.translateToLocalFormatted(
+					"mnga.forgesword.tooltip.temp",
+					Integer.valueOf(Math.round(curTemp)),
+					Integer.valueOf(Math.round(st.maxTempC))));
+		}
 
+		// ===== 前半段（常驻精简信息）：状态 + 核心面板 =====
 		if(st.state == STATE_RAW_BLANK) {
 			int pct = (st.forgeHits * 100) / Math.max(1, st.forgeMaxHits);
 			list.add(EnumChatFormatting.RED + StatCollector.translateToLocalFormatted(
 					"mnga.forgesword.tooltip.state_blank", Integer.valueOf(pct)));
 			list.add(EnumChatFormatting.YELLOW + StatCollector.translateToLocalFormatted(
 					"mnga.forgesword.tooltip.req_anvil", Integer.valueOf(st.reqAnvilTier)));
-			list.add(EnumChatFormatting.DARK_GRAY + StatCollector.translateToLocal("mnga.forgesword.tooltip.blank_hint"));
 		} else if(st.state == STATE_FORGED) {
 			list.add(EnumChatFormatting.GREEN + StatCollector.translateToLocal("mnga.forgesword.tooltip.state_forged"));
-			list.add(EnumChatFormatting.DARK_GRAY + StatCollector.translateToLocal("mnga.forgesword.tooltip.quench_optional"));
 		} else {
 			list.add(EnumChatFormatting.AQUA + StatCollector.translateToLocalFormatted(
 					"mnga.forgesword.tooltip.state_quenched",
@@ -814,26 +983,51 @@ public class ItemCustomForgeSword extends ItemSword {
 			String spdStr = String.format(Locale.ROOT, "%+.0f%%", Float.valueOf(st.attackSpeedBonus * 100.0F));
 			list.add(EnumChatFormatting.GRAY + StatCollector.translateToLocalFormatted(
 					"mnga.forgesword.tooltip.combat_line", pierceStr, spdStr));
-
-			if(st.affinity != DamageAffinity.PHYSICAL) {
-				list.add(EnumChatFormatting.LIGHT_PURPLE + StatCollector.translateToLocalFormatted(
-						"mnga.forgesword.tooltip.affinity_line",
-						StatCollector.translateToLocal(st.affinity.getLangKey()),
-						String.format(Locale.ROOT, "%.0f%%", Float.valueOf(st.affinityPower * 100.0F))));
-			}
-			if(st.hazDestructive > 0.05F) {
-				list.add(EnumChatFormatting.LIGHT_PURPLE + StatCollector.translateToLocalFormatted(
-						"mnga.forgesword.tooltip.destructive_conv",
-						String.format(Locale.ROOT, "%.0f%%", Float.valueOf(st.convertedPierceBonus * 100.0F)),
-						String.format(Locale.ROOT, "%.0f%%", Float.valueOf(st.convertedTrueDmgRatio * 100.0F)),
-						String.format(Locale.ROOT, "%.0f%%", Float.valueOf((st.convertedBurstMult - 1.0F) * 100.0F))));
-			}
-			if(st.stability < 0.72F) {
-				list.add(EnumChatFormatting.DARK_RED + StatCollector.translateToLocal("mnga.forgesword.tooltip.unstable_warn"));
-			}
 		}
 
+		// ===== 后半段（按住 Shift 展开）：重心/工艺、攻击附带/破坏转化、词条协同与部件特性 =====
 		if(Keyboard.isKeyDown(Keyboard.KEY_LSHIFT) || Keyboard.isKeyDown(Keyboard.KEY_RSHIFT)) {
+			if(st.state == STATE_RAW_BLANK) {
+				list.add(EnumChatFormatting.DARK_GRAY + StatCollector.translateToLocal("mnga.forgesword.tooltip.blank_hint"));
+			} else if(st.state == STATE_FORGED) {
+				list.add(EnumChatFormatting.DARK_GRAY + StatCollector.translateToLocal("mnga.forgesword.tooltip.quench_optional"));
+			}
+
+			if(st.state != STATE_RAW_BLANK) {
+				String craftText = StatCollector.translateToLocal(st.quench.getNameKey());
+				if(st.heatTreatment != HeatTreatment.NONE) {
+					craftText = craftText + " · " + StatCollector.translateToLocal(st.heatTreatment.getNameKey());
+				}
+				list.add(EnumChatFormatting.GRAY + StatCollector.translateToLocalFormatted(
+						"mnga.forgesword.tooltip.balance_craft",
+						StatCollector.translateToLocal(st.balance.getNameKey()),
+						craftText));
+
+				if(st.affinity != DamageAffinity.PHYSICAL) {
+					list.add(EnumChatFormatting.LIGHT_PURPLE + StatCollector.translateToLocalFormatted(
+							"mnga.forgesword.tooltip.affinity_line",
+							StatCollector.translateToLocal(st.affinity.getLangKey()),
+							String.format(Locale.ROOT, "%.0f%%", Float.valueOf(st.affinityPower * 100.0F))));
+				}
+
+				String onHitText = buildOnHitHazardText(st.hazRad, st.hazDigamma, st.hazHot, st.hazBlinding);
+				if(!onHitText.isEmpty()) {
+					list.add(EnumChatFormatting.GREEN + StatCollector.translateToLocalFormatted(
+							"mnga.forgesword.tooltip.onhit_hazards", onHitText));
+				}
+
+				if(st.hazDestructive > 0.05F) {
+					list.add(EnumChatFormatting.LIGHT_PURPLE + StatCollector.translateToLocalFormatted(
+							"mnga.forgesword.tooltip.destructive_conv",
+							String.format(Locale.ROOT, "%.0f%%", Float.valueOf(st.convertedPierceBonus * 100.0F)),
+							String.format(Locale.ROOT, "%.0f%%", Float.valueOf(st.convertedTrueDmgRatio * 100.0F)),
+							String.format(Locale.ROOT, "%.0f%%", Float.valueOf((st.convertedBurstMult - 1.0F) * 100.0F))));
+				}
+				if(st.stability < 0.72F) {
+					list.add(EnumChatFormatting.DARK_RED + StatCollector.translateToLocal("mnga.forgesword.tooltip.unstable_warn"));
+				}
+			}
+
 			list.add(EnumChatFormatting.DARK_AQUA + StatCollector.translateToLocal(st.blade.getTraitLangKey()));
 			list.add(EnumChatFormatting.DARK_AQUA + StatCollector.translateToLocal(st.grip.getTraitLangKey()));
 			list.add(EnumChatFormatting.DARK_AQUA + StatCollector.translateToLocal(st.pommel.getTraitLangKey()));
@@ -841,6 +1035,14 @@ public class ItemCustomForgeSword extends ItemSword {
 				list.add(EnumChatFormatting.DARK_AQUA + StatCollector.translateToLocal(st.guard.getTraitLangKey()));
 			} else {
 				list.add(EnumChatFormatting.DARK_GRAY + StatCollector.translateToLocal("mnga.forgesword.tooltip.no_guard"));
+			}
+			for(MaterialTrait tr : st.traits) {
+				list.add(EnumChatFormatting.YELLOW + "• " + StatCollector.translateToLocal(tr.getNameKey())
+						+ ": " + EnumChatFormatting.GRAY + StatCollector.translateToLocal(tr.getDescKey()));
+			}
+			for(AlloySynergy syn : st.synergies) {
+				list.add(EnumChatFormatting.AQUA + "• " + StatCollector.translateToLocal(syn.getNameKey())
+						+ ": " + EnumChatFormatting.GRAY + StatCollector.translateToLocal(syn.getDescKey()));
 			}
 		} else {
 			list.add(EnumChatFormatting.DARK_GRAY + StatCollector.translateToLocal("mnga.forgesword.tooltip.hold_shift"));

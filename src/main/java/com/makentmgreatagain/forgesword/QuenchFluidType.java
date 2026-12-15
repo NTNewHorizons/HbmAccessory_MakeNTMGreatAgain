@@ -26,7 +26,9 @@ public enum QuenchFluidType {
 	NONE("none", 0xFFFFFF, 0.00F, 1.25F, 1.00F, 0.00F, 0.00F, ForgeMaterialRegistry.DamageAffinity.PHYSICAL),
 	OIL("oil", 0xB88A44, 0.14F, 1.32F, 1.07F, 0.03F, 0.10F, ForgeMaterialRegistry.DamageAffinity.PHYSICAL),
 	WATER("water", 0x62C8FF, 0.24F, 0.94F, 1.15F, 0.10F, 0.00F, ForgeMaterialRegistry.DamageAffinity.PHYSICAL),
+	HEAVY_WATER("heavy_water", 0x55B8E8, 0.28F, 1.00F, 1.16F, 0.12F, 0.02F, ForgeMaterialRegistry.DamageAffinity.RADIATION),
 	ACID("acid", 0x9EE84A, 0.34F, 0.88F, 1.12F, 0.18F, -0.05F, ForgeMaterialRegistry.DamageAffinity.ACID),
+	LIQUID_METAL("liquid_metal", 0xD8D8E6, 0.38F, 1.14F, 1.18F, 0.16F, 0.04F, ForgeMaterialRegistry.DamageAffinity.ACID),
 	CRYO("cryo", 0x8DF5FF, 0.44F, 0.78F, 1.24F, 0.15F, -0.08F, ForgeMaterialRegistry.DamageAffinity.ARC),
 	BALEFIRE("balefire", 0x66FF44, 0.54F, 0.85F, 1.28F, 0.16F, -0.14F, ForgeMaterialRegistry.DamageAffinity.FIRE),
 	DIGAMMA("digamma", 0xFF3344, 0.68F, 0.74F, 1.32F, 0.28F, -0.22F, ForgeMaterialRegistry.DamageAffinity.TRUE_DMG);
@@ -214,6 +216,8 @@ public enum QuenchFluidType {
 		String s = rawName.toUpperCase(Locale.ROOT);
 		if(s.contains("DIGAMMA") || s.contains("DRX")) return DIGAMMA;
 		if(s.contains("BALEFIRE")) return BALEFIRE;
+		if(s.contains("HEAVYWATER") || s.contains("HEAVY_WATER") || s.contains("D2O")) return HEAVY_WATER;
+		if(s.contains("MERCURY") || s.contains("MOLTEN") || s.contains("LIQUID_METAL")) return LIQUID_METAL;
 		if(s.contains("CRYOGEL") || s.contains("NITROGEN") || s.contains("PERFLUOR") || s.contains("COOLANT")
 				|| s.contains("HELIUM3") || s.contains("HELIUM4") || s.contains("OXYGEN_LIQ")) {
 			if(!s.contains("HOT")) return CRYO;

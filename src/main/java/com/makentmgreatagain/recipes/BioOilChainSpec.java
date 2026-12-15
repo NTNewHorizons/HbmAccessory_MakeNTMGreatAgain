@@ -44,7 +44,7 @@ public final class BioOilChainSpec {
 	public static final int REFORM_DURATION = 100;
 	public static final long REFORM_POWER = 4_000L;
 	public static final int REFORM_HEAT = 350_000;
-	public static final int REFORM_CATALYST = 2;
+	public static final int REFORM_CATALYST = 1;
 
 	/** n 台③段大化工并联的原油产量（mB/t）。 */
 	public static double oilPerTick(int machines) {

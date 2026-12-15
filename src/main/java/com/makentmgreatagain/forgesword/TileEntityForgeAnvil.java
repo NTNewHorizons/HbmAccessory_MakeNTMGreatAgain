@@ -1,5 +1,6 @@
 package com.makentmgreatagain.forgesword;
 
+import net.minecraft.block.Block;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.NetworkManager;
@@ -8,23 +9,29 @@ import net.minecraft.network.play.server.S35PacketUpdateTileEntity;
 import net.minecraft.tileentity.TileEntity;
 
 /**
- * 6 阶可升级专属锻造砧 TileEntity：持久化阶数（1..6）、朝向与砧面平放的剑胚，并每 20 tick 刷新冷却温度。
+ * 1~6 阶独立锻造砧共用 TileEntity：持久化砧面平放的剑胚，并每 20 tick 刷新冷却温度。
  */
 public class TileEntityForgeAnvil extends TileEntity {
 
-	public int anvilTier = 1;
-	public int facing = 2;
 	public ItemStack mountedSword = null;
+
+	public int getAnvilTier() {
+		Block b = this.getBlockType();
+		return (b instanceof BlockForgeAnvil) ? ((BlockForgeAnvil) b).anvilTier : 1;
+	}
 
 	@Override
 	public void updateEntity() {
 		if(this.worldObj == null || this.worldObj.isRemote) return;
-		if(this.mountedSword != null && (this.worldObj.getTotalWorldTime() % 20L) == 0L) {
+		// 冷却曲线已按 LastTempTick 实时推算，仅在彻底冷却回常温时落盘同步一次，避免每 20 tick 向全服广播 S35 包
+		if(this.mountedSword != null && (this.worldObj.getTotalWorldTime() % 40L) == 0L) {
 			NBTTagCompound data = ItemCustomForgeSword.getData(this.mountedSword);
 			if(data != null && data.getFloat("TempC") > ItemCustomForgeSword.AMBIENT_TEMP_C + 0.5F) {
 				float now = ItemCustomForgeSword.getCurrentTempC(this.mountedSword, this.worldObj);
-				ItemCustomForgeSword.setCurrentTempC(this.mountedSword, now, this.worldObj);
-				syncToClient();
+				if(now <= ItemCustomForgeSword.AMBIENT_TEMP_C + 0.5F) {
+					ItemCustomForgeSword.setCurrentTempC(this.mountedSword, ItemCustomForgeSword.AMBIENT_TEMP_C, this.worldObj);
+					syncToClient();
+				}
 			}
 		}
 	}
@@ -39,8 +46,6 @@ public class TileEntityForgeAnvil extends TileEntity {
 	@Override
 	public void writeToNBT(NBTTagCompound nbt) {
 		super.writeToNBT(nbt);
-		nbt.setInteger("AnvilTier", Math.max(1, Math.min(6, this.anvilTier)));
-		nbt.setInteger("Facing", this.facing);
 		if(this.mountedSword != null) {
 			NBTTagCompound sw = new NBTTagCompound();
 			this.mountedSword.writeToNBT(sw);
@@ -51,8 +56,6 @@ public class TileEntityForgeAnvil extends TileEntity {
 	@Override
 	public void readFromNBT(NBTTagCompound nbt) {
 		super.readFromNBT(nbt);
-		this.anvilTier = nbt.hasKey("AnvilTier") ? Math.max(1, Math.min(6, nbt.getInteger("AnvilTier"))) : 1;
-		this.facing = nbt.hasKey("Facing") ? nbt.getInteger("Facing") : 2;
 		if(nbt.hasKey("MountedSword")) {
 			this.mountedSword = ItemStack.loadItemStackFromNBT(nbt.getCompoundTag("MountedSword"));
 		} else {

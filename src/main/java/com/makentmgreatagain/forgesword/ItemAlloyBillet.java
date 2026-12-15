@@ -108,6 +108,11 @@ public class ItemAlloyBillet extends Item {
 					"mnga.forgesword.billet.affinity",
 					StatCollector.translateToLocal(p.dominantAffinity.getLangKey())));
 		}
+		String onHitText = ItemCustomForgeSword.buildOnHitHazardText(p.hazRad, p.hazDigamma, p.hazHot, p.hazBlinding);
+		if(!onHitText.isEmpty()) {
+			list.add(EnumChatFormatting.GREEN + StatCollector.translateToLocalFormatted(
+					"mnga.forgesword.tooltip.onhit_hazards", onHitText));
+		}
 		if(p.hazDestructive > 0.05F) {
 			list.add(EnumChatFormatting.LIGHT_PURPLE + StatCollector.translateToLocalFormatted(
 					"mnga.forgesword.tooltip.destructive_conv",

@@ -63,6 +63,15 @@ public class ItemRendererHeroSword implements IItemRenderer {
 
 		boolean parryActive = (sword != null && holder != null && holder.worldObj != null
 				&& HeroSwordGrowth.isParryActive(item, holder.worldObj));
+		float iaiCharge = -1.0F;
+		if(sword != null && holder instanceof net.minecraft.entity.player.EntityPlayer) {
+			net.minecraft.entity.player.EntityPlayer ep = (net.minecraft.entity.player.EntityPlayer) holder;
+			if(ep.isUsingItem() && sword.getSelectedSkill(item) == ItemHeroSword.SKILL_IAI) {
+				int used = sword.getMaxItemUseDuration(item) - ep.getItemInUseCount();
+				iaiCharge = Math.max(0.0F, Math.min(1.0F, used / (float) ItemHeroSword.IAI_FULL_CHARGE_TICKS));
+				intensity = Math.max(intensity, 0.85F + 0.55F * iaiCharge);
+			}
+		}
 
 		GL11.glPushMatrix();
 		try {
@@ -76,7 +85,14 @@ public class ItemRendererHeroSword implements IItemRenderer {
 				GL11.glRotated(180.0D, 0.0D, 1.0D, 0.0D);
 				GL11.glRotated(-90.0D, 0.0D, 0.0D, 1.0D);
 				GL11.glTranslated(0.5D, 0.5D, 0.0D);
-				if(parryActive) {
+				if(iaiCharge >= 0.0F) {
+					// 武士刀收鞘居合蓄力姿态：刀身压低后收、水平偏斜，蓄满时轻微高频震颤
+					double jitter = (iaiCharge >= 0.98F) ? (Math.sin(Minecraft.getSystemTime() * 0.09D) * 0.018D) : 0.0D;
+					GL11.glTranslated(-0.18D - 0.14D * iaiCharge + jitter, -0.26D - 0.08D * iaiCharge, -0.10D);
+					GL11.glRotated(-58.0D - 14.0D * iaiCharge, 0.0D, 0.0D, 1.0D);
+					GL11.glRotated(28.0D, 0.0D, 1.0D, 0.0D);
+					GL11.glRotated(-18.0D, 1.0D, 0.0D, 0.0D);
+				} else if(parryActive) {
 					GL11.glRotated(32.0D, 0.0D, 0.0D, 1.0D);
 					GL11.glRotated(-18.0D, 0.0D, 1.0D, 0.0D);
 				}
@@ -92,7 +108,11 @@ public class ItemRendererHeroSword implements IItemRenderer {
 				GL11.glRotated(45.0D, 0.0D, 0.0D, 1.0D);
 				GL11.glRotated(180.0D, 0.0D, 1.0D, 0.0D);
 				GL11.glRotated(-45.0D, 0.0D, 0.0D, 1.0D);
-				if(parryActive) {
+				if(iaiCharge >= 0.0F) {
+					GL11.glTranslated(-0.10D, -0.18D, 0.0D);
+					GL11.glRotated(-65.0D - 15.0D * iaiCharge, 0.0D, 0.0D, 1.0D);
+					GL11.glRotated(25.0D, 0.0D, 1.0D, 0.0D);
+				} else if(parryActive) {
 					GL11.glRotated(-22.0D, 0.0D, 1.0D, 0.0D);
 				}
 				GL11.glScaled(1.7D, 1.7D, 0.85D);

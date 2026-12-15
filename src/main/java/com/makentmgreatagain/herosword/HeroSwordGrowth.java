@@ -6,7 +6,7 @@ import net.minecraft.util.DamageSource;
 import net.minecraft.world.World;
 
 /**
- * 英雄剑轻量战斗状态辅助（三连节奏 / 瞬时弹反 / 高阶鸣锋 / 冷却缩减）。
+ * 英雄剑轻量战斗状态辅助（三连节奏 / 9 阶+ 被动护身弹反 / 高阶鸣锋 / 多技能冷却缩减）。
  *
  * <p>纯瞬时战斗状态，无刷怪经验等级、无开锋惩罚、无玩家 NBT 绑定。</p>
  */
@@ -20,10 +20,17 @@ public final class HeroSwordGrowth {
 	public static final String NBT_PARRY_CD     = "mngaHeroParryCd";
 	public static final String NBT_AWAKEN_UNTIL = "mngaHeroAwakenUntil";
 
-	/** 潜行+右键弹反宽容窗口：0.5 秒 (10 ticks) */
-	public static final long PARRY_WINDOW_TICKS = 10L;
-	/** 弹反独立冷却：2.25 秒 (45 ticks) */
-	public static final long PARRY_COOLDOWN_TICKS = 45L;
+	/** 弹反触发后的护身举剑视觉时长：0.5 秒 (10 ticks) */
+	public static final long PARRY_VISUAL_TICKS = 10L;
+	/** 9 阶+ 被动护身弹反内置冷却：5 秒 (100 ticks) */
+	public static final long PASSIVE_PARRY_COOLDOWN_TICKS = 100L;
+
+	private static final String[] ALL_SKILL_CD_KEYS = {
+		ItemHeroSword.NBT_SKILL_READY_TICK,
+		ItemHeroSword.NBT_CD_HOMING,
+		ItemHeroSword.NBT_CD_IAI,
+		ItemHeroSword.NBT_CD_SWORDRAIN
+	};
 
 	/** 推进 3 连击计数（4.5 秒内有效），第 3 下返回 true 并清零。 */
 	public static boolean stepThreeHitCombo(ItemStack stack, World world) {
@@ -41,14 +48,14 @@ public final class HeroSwordGrowth {
 		return false;
 	}
 
-	/** 尝试开启 0.5 秒瞬时弹反窗口。 */
-	public static boolean tryStartParry(ItemStack stack, World world) {
+	/** 9 阶+ 被动护身弹反：内置 5 秒冷却就绪时自动触发，记录举剑视觉与下次冷却。 */
+	public static boolean tryTriggerPassiveParry(ItemStack stack, World world) {
 		if(stack == null || world == null) return false;
 		NBTTagCompound tag = ensureTag(stack);
 		long now = world.getTotalWorldTime();
 		if(now < tag.getLong(NBT_PARRY_CD)) return false;
-		tag.setLong(NBT_PARRY_UNTIL, now + PARRY_WINDOW_TICKS);
-		tag.setLong(NBT_PARRY_CD, now + PARRY_COOLDOWN_TICKS);
+		tag.setLong(NBT_PARRY_UNTIL, now + PARRY_VISUAL_TICKS);
+		tag.setLong(NBT_PARRY_CD, now + PASSIVE_PARRY_COOLDOWN_TICKS);
 		return true;
 	}
 
@@ -73,14 +80,32 @@ public final class HeroSwordGrowth {
 		return true;
 	}
 
-	/** 缩短主技能剩余冷却（12 阶命中减 CD / 弹反减半 CD 复用）。 */
+	/** 缩短所有处于冷却中的主动技能剩余冷却（12 阶命中减 CD）。 */
 	public static void reduceSkillCooldown(ItemStack stack, World world, int reduceTicks) {
 		if(stack == null || world == null || reduceTicks <= 0 || !stack.hasTagCompound()) return;
 		NBTTagCompound tag = stack.getTagCompound();
 		long now = world.getTotalWorldTime();
-		long ready = tag.getLong(ItemHeroSword.NBT_SKILL_READY_TICK);
-		if(ready > now) {
-			tag.setLong(ItemHeroSword.NBT_SKILL_READY_TICK, Math.max(now, ready - reduceTicks));
+		for(int i = 0; i < ALL_SKILL_CD_KEYS.length; i++) {
+			String k = ALL_SKILL_CD_KEYS[i];
+			long ready = tag.getLong(k);
+			if(ready > now) {
+				tag.setLong(k, Math.max(now, ready - reduceTicks));
+			}
+		}
+	}
+
+	/** 被动弹反触发时，所有冷却中的主动技能剩余冷却立刻减半。 */
+	public static void halveAllSkillCooldowns(ItemStack stack, World world) {
+		if(stack == null || world == null || !stack.hasTagCompound()) return;
+		NBTTagCompound tag = stack.getTagCompound();
+		long now = world.getTotalWorldTime();
+		for(int i = 0; i < ALL_SKILL_CD_KEYS.length; i++) {
+			String k = ALL_SKILL_CD_KEYS[i];
+			long ready = tag.getLong(k);
+			if(ready > now) {
+				long remain = ready - now;
+				tag.setLong(k, now + (remain / 2L));
+			}
 		}
 	}
 
