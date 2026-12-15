@@ -45,7 +45,14 @@ public class ItemRendererCustomForgeSword implements IItemRenderer {
 	@Override
 	public void renderItem(ItemRenderType type, ItemStack item, Object... data) {
 		if(item == null || !(item.getItem() instanceof ItemCustomForgeSword)) return;
-		ItemCustomForgeSword sword = (ItemCustomForgeSword) item.getItem();
+		ItemCustomForgeSword sword = (item.getItem() instanceof ItemCustomForgeSword) ? (ItemCustomForgeSword) item.getItem() : null;
+		if(sword == null) return;
+
+		Minecraft mc = Minecraft.getMinecraft();
+		float heatFrac = ItemCustomForgeSword.getHeatFraction(item, mc.theWorld);
+		float prevLightX = net.minecraft.client.renderer.OpenGlHelper.lastBrightnessX;
+		float prevLightY = net.minecraft.client.renderer.OpenGlHelper.lastBrightnessY;
+		boolean boostedLight = heatFrac > 0.05F;
 
 		GL11.glPushMatrix();
 		try {
@@ -78,10 +85,17 @@ public class ItemRendererCustomForgeSword implements IItemRenderer {
 				break;
 			}
 
-			Minecraft mc = Minecraft.getMinecraft();
 			mc.getTextureManager().bindTexture(
 					mc.getTextureManager().getResourceLocation(item.getItemSpriteNumber()));
 			TextureUtil.func_152777_a(false, false, 1.0F);
+
+			if(boostedLight) {
+				float boost = heatFrac * 210.0F;
+				net.minecraft.client.renderer.OpenGlHelper.setLightmapTextureCoords(
+						net.minecraft.client.renderer.OpenGlHelper.lightmapTexUnit,
+						Math.min(240.0F, prevLightX + boost),
+						Math.min(240.0F, prevLightY + boost));
+			}
 
 			GL11.glEnable(GL11.GL_BLEND);
 			GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
@@ -116,6 +130,11 @@ public class ItemRendererCustomForgeSword implements IItemRenderer {
 
 			GL11.glDisable(GL11.GL_BLEND);
 		} finally {
+			if(boostedLight) {
+				net.minecraft.client.renderer.OpenGlHelper.setLightmapTextureCoords(
+						net.minecraft.client.renderer.OpenGlHelper.lightmapTexUnit,
+						prevLightX, prevLightY);
+			}
 			GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
 			GL11.glPopMatrix();
 		}

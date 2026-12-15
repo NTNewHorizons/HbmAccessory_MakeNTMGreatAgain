@@ -53,4 +53,18 @@ public class ElectrodeHook {
 		if (!(obj instanceof ItemStack)) return false;
 		return com.makentmgreatagain.forgesword.ItemCustomForgeSword.isHeatable((ItemStack) obj);
 	}
+
+	public static boolean hasHeatableForgeSword(Object teObj) {
+		if (!(teObj instanceof com.hbm.tileentity.machine.TileEntityMachineArcFurnaceLarge)) return false;
+		com.hbm.tileentity.machine.TileEntityMachineArcFurnaceLarge te =
+				(com.hbm.tileentity.machine.TileEntityMachineArcFurnaceLarge) teObj;
+		if (te.slots == null) return false;
+		int max = Math.min(24, te.slots.length - 1);
+		for (int i = 5; i <= max; i++) {
+			if (te.slots[i] != null && com.makentmgreatagain.forgesword.ItemCustomForgeSword.isHeatable(te.slots[i])) {
+				return true;
+			}
+		}
+		return false;
+	}
 }

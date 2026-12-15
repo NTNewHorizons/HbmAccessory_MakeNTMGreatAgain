@@ -151,7 +151,7 @@ public class MNGAMetals {
 				ModItems.wire_erbium, ModItems.wire_dense_erbium, ModItems.bolt_erbium,
 				ModItems.pipe_erbium, ModItems.shell_erbium, ModBlocks.block_erbium);
 
-		registerOne("Platinum", ModItems.ingot_platinum, ModItems.nugget_platinum, ModItems.powder_platinum,
+		registerOne("MngaPlatinum", ModItems.ingot_platinum, ModItems.nugget_platinum, ModItems.powder_platinum,
 				ModItems.plate_platinum, ModItems.plate_cast_platinum, ModItems.plate_welded_platinum,
 				ModItems.wire_platinum, ModItems.wire_dense_platinum, ModItems.bolt_platinum,
 				ModItems.pipe_platinum, ModItems.shell_platinum, ModBlocks.block_platinum);
@@ -240,7 +240,7 @@ public class MNGAMetals {
 				0xF2DE7E, 0x4C4022, 0xC0A84E)); // 亮 0xF2DE7E / 暗 0x4C4022 / 液态 0xC0A84E
 		MAT_ERBIUM = com.makentmgreatagain.compat.HBMVersionCompat.markMetal(Mats.makeSmeltable(ID_ERBIUM, Mats.df("Erbium"),
 				0xF2B6C8, 0x5C2C3B, 0xD98CA3)); // 亮 0xF2B6C8 / 暗 0x5C2C3B / 液态 0xD98CA3（淡粉色）
-		MAT_PLATINUM = com.makentmgreatagain.compat.HBMVersionCompat.markMetal(Mats.makeSmeltable(ID_PLATINUM, Mats.df("Platinum"),
+		MAT_PLATINUM = com.makentmgreatagain.compat.HBMVersionCompat.markMetal(Mats.makeSmeltable(ID_PLATINUM, Mats.df("MngaPlatinum"),
 				0xEEF4FF, 0x425068, 0x8E9CB6));
 
 		// 氦：名字必须是 "Helium"，否则 ingotHelium 认不出（见 registerOreDict）。
@@ -321,12 +321,12 @@ public class MNGAMetals {
 		// 消耗参照 HBM 同档金属：钛 600t/50k，铝 300t/10k
 		weldPair("plateTripleHelicopter", ModItems.plate_welded_helicopter, 900, 10_000_000L);
 		weldPair("plateTripleErbium", ModItems.plate_welded_erbium, 400, 20_000L);
-		weldPair("plateTriplePlatinum", ModItems.plate_welded_platinum, 600, 50_000L);
+		weldPair("plateTripleMngaPlatinum", ModItems.plate_welded_platinum, 600, 50_000L);
 
 		// 致密线：8 细线 → 1，与 HBM 的铜 / 混合 / 金三种完全同款
 		densePair("wireFineHelicopter", ModItems.wire_dense_helicopter);
 		densePair("wireFineErbium", ModItems.wire_dense_erbium);
-		densePair("wireFinePlatinum", ModItems.wire_dense_platinum);
+		densePair("wireFineMngaPlatinum", ModItems.wire_dense_platinum);
 
 		MakeNTMGreatAgain.LOG.info("MNGAMetals: arc welder recipes added");
 	}

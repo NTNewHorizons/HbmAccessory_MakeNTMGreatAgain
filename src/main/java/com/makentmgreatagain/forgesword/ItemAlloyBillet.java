@@ -47,9 +47,16 @@ public class ItemAlloyBillet extends Item {
 	}
 
 	public static ItemStack createBillet(Map<String, Integer> composition) {
+		return createBillet(composition, 0F, 0F, 0F, 0F, 0F);
+	}
+
+	public static ItemStack createBillet(Map<String, Integer> composition,
+			float totalRadSum, float totalDigammaSum, float totalHotSum,
+			float totalBlindingSum, float totalDestructiveSum) {
 		ItemStack stack = new ItemStack(ForgeSwordItems.alloy_billet, 1);
 		NBTTagCompound root = new NBTTagCompound();
-		root.setTag(NBT_ALLOY, ForgeMaterialRegistry.buildAlloyTag(composition));
+		root.setTag(NBT_ALLOY, ForgeMaterialRegistry.buildAlloyTag(
+				composition, totalRadSum, totalDigammaSum, totalHotSum, totalBlindingSum, totalDestructiveSum));
 		stack.setTagCompound(root);
 		return stack;
 	}
@@ -100,6 +107,13 @@ public class ItemAlloyBillet extends Item {
 			list.add(EnumChatFormatting.AQUA + StatCollector.translateToLocalFormatted(
 					"mnga.forgesword.billet.affinity",
 					StatCollector.translateToLocal(p.dominantAffinity.getLangKey())));
+		}
+		if(p.hazDestructive > 0.05F) {
+			list.add(EnumChatFormatting.LIGHT_PURPLE + StatCollector.translateToLocalFormatted(
+					"mnga.forgesword.tooltip.destructive_conv",
+					String.format(Locale.ROOT, "%.0f%%", Float.valueOf(p.convertedPierceBonus * 100.0F)),
+					String.format(Locale.ROOT, "%.0f%%", Float.valueOf(p.convertedTrueDmgRatio * 100.0F)),
+					String.format(Locale.ROOT, "%.0f%%", Float.valueOf((p.convertedBurstMult - 1.0F) * 100.0F))));
 		}
 
 		List<Map.Entry<String, Integer>> sorted = p.getSortedComponents();

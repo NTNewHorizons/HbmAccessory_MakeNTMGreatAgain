@@ -31,7 +31,13 @@ public class ArcFurnaceTransformer implements IClassTransformer {
 
 		try {
 			for (String target : CHECK_CLASSES) {
-				if (transformedName.equals(target)) return patchChecks(basicClass, transformedName);
+				if (transformedName.equals(target)) {
+					byte[] patched = patchChecks(basicClass, transformedName);
+					if (transformedName.equals("com.hbm.tileentity.machine.TileEntityMachineArcFurnaceLarge")) {
+						patched = patchLargeArcFurnaceMethods(patched);
+					}
+					return patched;
+				}
 			}
 			if (transformedName.equals(DAMAGE_CLASS)) return patchDamage(basicClass);
 			if (transformedName.equals(SLOT_CLASS)) return patchSlotValid(basicClass);
@@ -135,11 +141,24 @@ public class ArcFurnaceTransformer implements IClassTransformer {
 		return writer.toByteArray();
 	}
 
+	private static ClassWriter newSafeFrameWriter(ClassReader reader) {
+		return new ClassWriter(reader, ClassWriter.COMPUTE_FRAMES) {
+			@Override
+			protected String getCommonSuperClass(String type1, String type2) {
+				try {
+					return super.getCommonSuperClass(type1, type2);
+				} catch (Throwable t) {
+					return "java/lang/Object";
+				}
+			}
+		};
+	}
+
 	/** 规则三：SlotArcFurnace.isItemValid(ItemStack) 开头放行可加热的定制锻刀剑胚 */
 	private byte[] patchSlotValid(byte[] bytes) {
 		ClassReader reader = new ClassReader(bytes);
 		ClassNode node = new ClassNode();
-		reader.accept(node, 0);
+		reader.accept(node, ClassReader.EXPAND_FRAMES);
 
 		boolean done = false;
 		for (MethodNode m : node.methods) {
@@ -162,7 +181,6 @@ public class ArcFurnaceTransformer implements IClassTransformer {
 			ins.add(new InsnNode(Opcodes.ICONST_1));
 			ins.add(new InsnNode(Opcodes.IRETURN));
 			ins.add(cont);
-			ins.add(new FrameNode(Opcodes.F_SAME, 0, null, 0, null));
 
 			m.instructions.insertBefore(first, ins);
 			done = true;
@@ -175,7 +193,94 @@ public class ArcFurnaceTransformer implements IClassTransformer {
 		}
 		System.out.println("[MakeNTMGreatAgain] SlotArcFurnace.isItemValid 已放行定制锻刀剑胚");
 
-		ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
+		ClassWriter writer = newSafeFrameWriter(reader);
+		node.accept(writer);
+		return writer.toByteArray();
+	}
+
+	/**
+	 * 规则四：TileEntityMachineArcFurnaceLarge 放行定制剑胚的原料判定与入槽判定
+	 * - hasIngredients()Z
+	 * - isItemValidForSlot(int, ItemStack)Z / func_94041_b / b
+	 * - canInsertItem(int, ItemStack, int)Z / func_102007_a / a
+	 */
+	private byte[] patchLargeArcFurnaceMethods(byte[] bytes) {
+		ClassReader reader = new ClassReader(bytes);
+		ClassNode node = new ClassNode();
+		reader.accept(node, ClassReader.EXPAND_FRAMES);
+
+		boolean patchedHasIng = false;
+		boolean patchedValid = false;
+		boolean patchedInsert = false;
+
+		for (MethodNode m : node.methods) {
+			if (!m.desc.endsWith(")Z")) continue;
+			org.objectweb.asm.Type[] args = org.objectweb.asm.Type.getArgumentTypes(m.desc);
+
+			AbstractInsnNode first = m.instructions.getFirst();
+			while (first != null && (first instanceof LabelNode || first instanceof LineNumberNode)) {
+				first = first.getNext();
+			}
+			if (first == null) continue;
+
+			if (!patchedHasIng && args.length == 0 && m.name.equals("hasIngredients")) {
+				LabelNode cont = new LabelNode();
+				InsnList ins = new InsnList();
+				ins.add(new VarInsnNode(Opcodes.ALOAD, 0));
+				ins.add(new MethodInsnNode(Opcodes.INVOKESTATIC, HOOK,
+					"hasHeatableForgeSword", "(Ljava/lang/Object;)Z", false));
+				ins.add(new JumpInsnNode(Opcodes.IFEQ, cont));
+				ins.add(new InsnNode(Opcodes.ICONST_1));
+				ins.add(new InsnNode(Opcodes.IRETURN));
+				ins.add(cont);
+				m.instructions.insertBefore(first, ins);
+				patchedHasIng = true;
+			} else if (!patchedValid && args.length == 2
+					&& args[0].getSort() == org.objectweb.asm.Type.INT
+					&& (m.name.equals("isItemValidForSlot") || m.name.equals("func_94041_b") || m.name.equals("b"))) {
+				LabelNode cont = new LabelNode();
+				InsnList ins = new InsnList();
+				ins.add(new VarInsnNode(Opcodes.ILOAD, 1));
+				ins.add(new InsnNode(Opcodes.ICONST_4));
+				ins.add(new JumpInsnNode(Opcodes.IF_ICMPLE, cont));
+				ins.add(new VarInsnNode(Opcodes.ALOAD, 2));
+				ins.add(new MethodInsnNode(Opcodes.INVOKESTATIC, HOOK,
+					"isHeatableForgeSword", "(Ljava/lang/Object;)Z", false));
+				ins.add(new JumpInsnNode(Opcodes.IFEQ, cont));
+				ins.add(new InsnNode(Opcodes.ICONST_1));
+				ins.add(new InsnNode(Opcodes.IRETURN));
+				ins.add(cont);
+				m.instructions.insertBefore(first, ins);
+				patchedValid = true;
+			} else if (!patchedInsert && args.length == 3
+					&& args[0].getSort() == org.objectweb.asm.Type.INT
+					&& args[2].getSort() == org.objectweb.asm.Type.INT
+					&& (m.name.equals("canInsertItem") || m.name.equals("func_102007_a") || m.name.equals("a"))) {
+				LabelNode cont = new LabelNode();
+				InsnList ins = new InsnList();
+				ins.add(new VarInsnNode(Opcodes.ILOAD, 1));
+				ins.add(new IntInsnNode(Opcodes.BIPUSH, 25));
+				ins.add(new JumpInsnNode(Opcodes.IF_ICMPLT, cont));
+				ins.add(new VarInsnNode(Opcodes.ALOAD, 2));
+				ins.add(new MethodInsnNode(Opcodes.INVOKESTATIC, HOOK,
+					"isHeatableForgeSword", "(Ljava/lang/Object;)Z", false));
+				ins.add(new JumpInsnNode(Opcodes.IFEQ, cont));
+				ins.add(new InsnNode(Opcodes.ICONST_1));
+				ins.add(new InsnNode(Opcodes.IRETURN));
+				ins.add(cont);
+				m.instructions.insertBefore(first, ins);
+				patchedInsert = true;
+			}
+		}
+
+		if (!patchedHasIng && !patchedValid && !patchedInsert) {
+			System.out.println("[MakeNTMGreatAgain] 警告: TileEntityMachineArcFurnaceLarge 未命中任何剑胚入槽/原料补丁");
+			return bytes;
+		}
+		System.out.println("[MakeNTMGreatAgain] TileEntityMachineArcFurnaceLarge 剑胚补丁: hasIngredients="
+				+ patchedHasIng + ", isItemValidForSlot=" + patchedValid + ", canInsertItem=" + patchedInsert);
+
+		ClassWriter writer = newSafeFrameWriter(reader);
 		node.accept(writer);
 		return writer.toByteArray();
 	}

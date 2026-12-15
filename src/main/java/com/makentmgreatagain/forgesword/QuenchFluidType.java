@@ -175,6 +175,32 @@ public enum QuenchFluidType {
 		return null;
 	}
 
+	/** 提取容器内流体的实际颜色（优先 HBM FluidType#getColor），失败时回退到 QuenchFluidType 默认光色。 */
+	public static int getContainerFluidColor(ItemStack stack, QuenchFluidType fallback) {
+		int fb = (fallback != null) ? fallback.glowRgb : 0xFFFFFF;
+		if(stack == null || stack.getItem() == null) return fb;
+		try {
+			FluidType hbmFt = FluidContainerRegistry.getFluidType(stack);
+			if(hbmFt != null && hbmFt != Fluids.NONE) {
+				int c = hbmFt.getColor() & 0xFFFFFF;
+				if(c != 0) return c;
+			}
+		} catch(Throwable ignored) {}
+		if(stack.getItem() instanceof IFluidContainerItem) {
+			FluidStack fs = ((IFluidContainerItem) stack.getItem()).getFluid(stack);
+			if(fs != null && fs.getFluid() != null) {
+				int c = fs.getFluid().getColor(fs) & 0xFFFFFF;
+				if(c != 0 && c != 0xFFFFFF) return c;
+			}
+		}
+		FluidStack ffs = net.minecraftforge.fluids.FluidContainerRegistry.getFluidForFilledItem(stack);
+		if(ffs != null && ffs.getFluid() != null) {
+			int c = ffs.getFluid().getColor(ffs) & 0xFFFFFF;
+			if(c != 0 && c != 0xFFFFFF) return c;
+		}
+		return fb;
+	}
+
 	public static QuenchFluidType fromHbmFluid(FluidType ft) {
 		if(ft == null || ft == Fluids.NONE) return null;
 		QuenchFluidType byName = fromFluidName(ft.getName());

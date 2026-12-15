@@ -11,6 +11,8 @@ public final class ForgeSwordItems {
 	public static ItemSwordMold sword_mold;
 	public static ItemSwordPart sword_part;
 	public static ItemCustomForgeSword custom_forge_sword;
+	public static ItemForgingHammer forging_hammer;
+	public static BlockForgeAnvil forge_anvil;
 
 	private ForgeSwordItems() {}
 
@@ -28,5 +30,12 @@ public final class ForgeSwordItems {
 
 		custom_forge_sword = new ItemCustomForgeSword();
 		GameRegistry.registerItem(custom_forge_sword, "custom_forge_sword");
+
+		forging_hammer = new ItemForgingHammer();
+		GameRegistry.registerItem(forging_hammer, "forging_hammer");
+
+		forge_anvil = new BlockForgeAnvil();
+		GameRegistry.registerBlock(forge_anvil, ItemBlockForgeAnvil.class, "forge_anvil");
+		GameRegistry.registerTileEntity(TileEntityForgeAnvil.class, "makentmgreatagain.forge_anvil");
 	}
 }

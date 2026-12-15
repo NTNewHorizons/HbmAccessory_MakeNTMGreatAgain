@@ -114,6 +114,14 @@ public class ItemSwordPart extends Item {
 					Integer.valueOf(Math.round(p.maxTempC)),
 					Integer.valueOf(p.reqAnvilTier)));
 
+			if(p.hazDestructive > 0.05F) {
+				list.add(EnumChatFormatting.LIGHT_PURPLE + StatCollector.translateToLocalFormatted(
+						"mnga.forgesword.tooltip.destructive_conv",
+						String.format(Locale.ROOT, "%.0f%%", Float.valueOf(p.convertedPierceBonus * 100.0F)),
+						String.format(Locale.ROOT, "%.0f%%", Float.valueOf(p.convertedTrueDmgRatio * 100.0F)),
+						String.format(Locale.ROOT, "%.0f%%", Float.valueOf((p.convertedBurstMult - 1.0F) * 100.0F))));
+			}
+
 			List<Map.Entry<String, Integer>> sorted = p.getSortedComponents();
 			int maxShow = Math.min(3, sorted.size());
 			for(int i = 0; i < maxShow; i++) {

@@ -7,11 +7,20 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
+import com.hbm.hazard.HazardEntry;
 import com.hbm.hazard.HazardRegistry;
 import com.hbm.hazard.HazardSystem;
+import com.hbm.hazard.type.HazardTypeAsbestos;
+import com.hbm.hazard.type.HazardTypeBase;
+import com.hbm.hazard.type.HazardTypeBlinding;
+import com.hbm.hazard.type.HazardTypeCoal;
+import com.hbm.hazard.type.HazardTypeDigamma;
+import com.hbm.hazard.type.HazardTypeExplosive;
+import com.hbm.hazard.type.HazardTypeHot;
+import com.hbm.hazard.type.HazardTypeHydroactive;
+import com.hbm.hazard.type.HazardTypeRadiation;
 import com.hbm.items.ModItems;
 import com.makentmgreatagain.init.HBMCompat;
 
@@ -23,11 +32,13 @@ import net.minecraft.util.StatCollector;
 import net.minecraftforge.oredict.OreDictionary;
 
 /**
- * 定制锻刀材料属性注册表（兼容原版 HBM、HBM 航天版与本附属新增材料）。
+ * 定制锻刀材料属性注册表（对齐 HBM 本体武器数值阶梯，兼容原版 HBM、HBM 航天版与本附属）：
  * <ul>
- *   <li>显式收录 HBM 常用金属锭/粉/晶体/核素/合金；</li>
- *   <li>未显式收录的矿辞金属（ingot/dust/gem/crystal/billet/plate）与 HBM HazardSystem 危害物
- *       走通用自动解析兜底，保证任何 HBM 材质都能投进坯料参与配比。</li>
+ *   <li>数值锚点参考 HBM 原版武器：铁(250/6) → 钢(750/6) → 钴/Desh(2500/12.5) → 星辉(3000/25)
+ *       → CMB(8500/35) → Sa326 剑(10000/75) → 终局核素/双中子素/Tc-388(18000~32000 / 130~210)；</li>
+ *   <li>完整保留原料的 HBM 原生非地形破坏危害（放射性、迪伽马、高温、致盲）；</li>
+ *   <li>将易燃易爆（EXPLOSIVE）与遇水反应（HYDROACTIVE）等会炸毁地形的危害安全吸收，
+ *       按对数比例转化为高级战斗能力（百分比破甲、绝对真伤、爆发增伤）。</li>
  * </ul>
  */
 public final class ForgeMaterialRegistry {
@@ -54,28 +65,40 @@ public final class ForgeMaterialRegistry {
 		}
 	}
 
+	/** 从单个原料读取到的 HBM 原生危害快照 */
+	public static final class HazardBundle {
+		public float rad;
+		public float digamma;
+		public float hot;
+		public float blinding;
+		/** 易燃易爆 + 遇水反应等地形破坏危害当量（不会炸方块，转化为高阶战斗属性） */
+		public float destructive;
+	}
+
 	public static final class MaterialSpec {
 		public final String id;
 		public final String displayNameFallback;
 		public final int rgb;
 		public final float maxTempC;
 		public final int anvilTier; // 1..4
-		public final float attack;
-		public final float attackSpeed; // -0.25..+0.40
-		public final float armorPierce; // 0.0..0.75
-		public final float toughness; // 0.25..2.50
-		public final float stability; // 0.15..1.50
+		public final float baseDurability; // 对齐 HBM 耐久阶梯：300 ~ 32000
+		public final float attack;         // 对齐 HBM 伤害阶梯：7 ~ 210
+		public final float attackSpeed;    // -0.25..+0.40
+		public final float armorPierce;    // 0.0..0.75
+		public final float toughness;      // 0.35..2.50（抗淬裂度）
+		public final float stability;      // 0.20..1.50（反噬稳定度）
 		public final DamageAffinity affinity;
 		public final float affinityStrength; // 0.0..1.0
 
 		public MaterialSpec(String id, String displayNameFallback, int rgb, float maxTempC, int anvilTier,
-				float attack, float attackSpeed, float armorPierce, float toughness, float stability,
-				DamageAffinity affinity, float affinityStrength) {
+				float baseDurability, float attack, float attackSpeed, float armorPierce,
+				float toughness, float stability, DamageAffinity affinity, float affinityStrength) {
 			this.id = id;
 			this.displayNameFallback = displayNameFallback;
 			this.rgb = rgb & 0xFFFFFF;
 			this.maxTempC = maxTempC;
 			this.anvilTier = Math.max(1, Math.min(4, anvilTier));
+			this.baseDurability = Math.max(150.0F, baseDurability);
 			this.attack = attack;
 			this.attackSpeed = attackSpeed;
 			this.armorPierce = armorPierce;
@@ -101,6 +124,7 @@ public final class ForgeMaterialRegistry {
 		public final int rgb;
 		public final float maxTempC;
 		public final int reqAnvilTier;
+		public final float baseDurability;
 		public final float attack;
 		public final float attackSpeed;
 		public final float armorPierce;
@@ -109,16 +133,28 @@ public final class ForgeMaterialRegistry {
 		public final DamageAffinity dominantAffinity;
 		public final float affinityPower;
 		public final float massBonusMult;
+		// 保留的非破坏性原生危害
+		public final float hazRad;
+		public final float hazDigamma;
+		public final float hazHot;
+		public final float hazBlinding;
+		// 安全转化后的地形破坏性危害当量 -> 破甲/真伤/爆发增幅
+		public final float hazDestructive;
+		public final float convertedPierceBonus;
+		public final float convertedTrueDmgRatio;
+		public final float convertedBurstMult;
 
 		public AlloyProfile(Map<String, Integer> composition, int totalCount, int rgb, float maxTempC,
-				int reqAnvilTier, float attack, float attackSpeed, float armorPierce,
+				int reqAnvilTier, float baseDurability, float attack, float attackSpeed, float armorPierce,
 				float toughness, float stability, DamageAffinity dominantAffinity,
-				float affinityPower, float massBonusMult) {
+				float affinityPower, float massBonusMult,
+				float hazRad, float hazDigamma, float hazHot, float hazBlinding, float hazDestructive) {
 			this.composition = composition;
 			this.totalCount = totalCount;
 			this.rgb = rgb;
 			this.maxTempC = maxTempC;
 			this.reqAnvilTier = reqAnvilTier;
+			this.baseDurability = baseDurability;
 			this.attack = attack;
 			this.attackSpeed = attackSpeed;
 			this.armorPierce = armorPierce;
@@ -127,6 +163,23 @@ public final class ForgeMaterialRegistry {
 			this.dominantAffinity = dominantAffinity;
 			this.affinityPower = affinityPower;
 			this.massBonusMult = massBonusMult;
+			this.hazRad = hazRad;
+			this.hazDigamma = hazDigamma;
+			this.hazHot = hazHot;
+			this.hazBlinding = hazBlinding;
+			this.hazDestructive = hazDestructive;
+
+			if(hazDestructive > 0.05F) {
+				// 将原本会炸毁地形的易燃易爆/遇水反应危害按对数安全折算为高级战斗能力
+				float norm = (float) Math.min(1.0D, Math.log10(1.0D + hazDestructive * 1.4D) / 2.1D);
+				this.convertedPierceBonus = norm * 0.34F;  // 最高 +34% 额外破甲
+				this.convertedTrueDmgRatio = norm * 0.26F; // 最高 +26% 绝对真伤转化
+				this.convertedBurstMult = 1.0F + norm * 0.28F; // 最高 +28% 爆发伤害倍率
+			} else {
+				this.convertedPierceBonus = 0.0F;
+				this.convertedTrueDmgRatio = 0.0F;
+				this.convertedBurstMult = 1.0F;
+			}
 		}
 
 		public List<Map.Entry<String, Integer>> getSortedComponents() {
@@ -192,244 +245,263 @@ public final class ForgeMaterialRegistry {
 	}
 
 	private static void registerBuiltinMaterials() {
-		// ================= Tier 1 (铁砧 1 阶) =================
+		// ================= Tier 1 (铁砧 1 阶：耐久 300~900 / 攻击 7~13) =================
 		reg(new MaterialSpec("iron", "Iron", 0xD2D6DC, 1250F, 1,
-				7.0F, 0.00F, 0.06F, 1.05F, 1.15F, DamageAffinity.PHYSICAL, 0.0F),
+				420F, 8.0F, 0.00F, 0.06F, 1.05F, 1.15F, DamageAffinity.PHYSICAL, 0.0F),
 				new String[] { "ingotIron", "dustIron", "plateIron" }, Items.iron_ingot);
 
 		reg(new MaterialSpec("copper", "Copper", 0xD9824C, 980F, 1,
-				6.2F, 0.12F, 0.04F, 0.95F, 1.10F, DamageAffinity.ARC, 0.22F),
+				360F, 7.2F, 0.12F, 0.04F, 0.95F, 1.10F, DamageAffinity.ARC, 0.22F),
 				new String[] { "ingotCopper", "dustCopper", "plateCopper" }, ModItems.ingot_copper, ModItems.powder_copper);
 
 		reg(new MaterialSpec("red_copper", "Red Copper", 0xE06040, 1080F, 1,
-				7.4F, 0.14F, 0.06F, 1.00F, 1.05F, DamageAffinity.ARC, 0.38F),
+				520F, 9.0F, 0.14F, 0.06F, 1.00F, 1.05F, DamageAffinity.ARC, 0.38F),
 				new String[] { "ingotRedCopper", "ingotMingrade", "dustRedCopper" }, ModItems.ingot_red_copper);
 
 		reg(new MaterialSpec("gold", "Gold", 0xF5D248, 920F, 1,
-				6.0F, 0.24F, 0.05F, 0.65F, 1.15F, DamageAffinity.PHYSICAL, 0.0F),
+				280F, 7.5F, 0.24F, 0.05F, 0.65F, 1.15F, DamageAffinity.PHYSICAL, 0.0F),
 				new String[] { "ingotGold", "dustGold", "plateGold" }, Items.gold_ingot);
 
 		reg(new MaterialSpec("lead", "Lead", 0x5E6478, 620F, 1,
-				6.8F, -0.14F, 0.04F, 1.25F, 1.45F, DamageAffinity.PHYSICAL, 0.0F),
+				620F, 8.5F, -0.14F, 0.04F, 1.25F, 1.48F, DamageAffinity.PHYSICAL, 0.0F),
 				new String[] { "ingotLead", "dustLead", "plateLead" }, ModItems.ingot_lead, ModItems.powder_lead);
 
 		reg(new MaterialSpec("aluminium", "Aluminium", 0xDCE6EE, 760F, 1,
-				6.0F, 0.22F, 0.05F, 0.95F, 1.15F, DamageAffinity.PHYSICAL, 0.0F),
+				380F, 7.2F, 0.22F, 0.05F, 0.95F, 1.15F, DamageAffinity.PHYSICAL, 0.0F),
 				new String[] { "ingotAluminum", "ingotAluminium", "dustAluminum", "dustAluminium" }, ModItems.ingot_aluminium);
 
 		reg(new MaterialSpec("zinc", "Zinc", 0xB8C8C4, 680F, 1,
-				6.4F, 0.08F, 0.05F, 0.95F, 1.15F, DamageAffinity.ACID, 0.18F),
+				400F, 7.8F, 0.08F, 0.05F, 0.95F, 1.15F, DamageAffinity.ACID, 0.18F),
 				new String[] { "ingotZinc", "dustZinc" });
 
 		reg(new MaterialSpec("arsenic_bronze", "Arsenic Bronze", 0xB58D62, 1060F, 1,
-				8.2F, 0.06F, 0.10F, 1.10F, 0.96F, DamageAffinity.ACID, 0.34F),
+				780F, 10.5F, 0.06F, 0.10F, 1.10F, 0.96F, DamageAffinity.ACID, 0.34F),
 				new String[] { "ingotArsenicBronze" }, ModItems.ingot_arsenic_bronze);
 
 		reg(new MaterialSpec("bismuth_bronze", "Bismuth Bronze", 0x7FA89B, 1100F, 1,
-				8.0F, 0.05F, 0.08F, 1.25F, 1.25F, DamageAffinity.PHYSICAL, 0.0F),
+				880F, 10.0F, 0.05F, 0.08F, 1.25F, 1.25F, DamageAffinity.PHYSICAL, 0.0F),
 				new String[] { "ingotBismuthBronze" }, ModItems.ingot_bismuth_bronze);
 
 		reg(new MaterialSpec("graphite", "Graphite", 0x4C5058, 1750F, 1,
-				7.2F, 0.10F, 0.10F, 1.00F, 1.20F, DamageAffinity.PHYSICAL, 0.0F),
+				640F, 9.2F, 0.10F, 0.10F, 1.00F, 1.20F, DamageAffinity.PHYSICAL, 0.0F),
 				new String[] { "ingotGraphite", "dustGraphite" }, ModItems.ingot_graphite);
 
 		reg(new MaterialSpec("silicon", "Silicon", 0x7A8496, 1320F, 1,
-				7.0F, 0.08F, 0.08F, 0.85F, 1.12F, DamageAffinity.ARC, 0.20F),
+				520F, 8.8F, 0.08F, 0.08F, 0.85F, 1.12F, DamageAffinity.ARC, 0.20F),
 				new String[] { "billetSilicon", "ingotSilicon", "dustSilicon" }, ModItems.billet_silicon);
 
 		reg(new MaterialSpec("sulfur", "Sulfur", 0xE6D84E, 650F, 1,
-				7.5F, 0.04F, 0.10F, 0.55F, 0.80F, DamageAffinity.ACID, 0.48F),
+				260F, 9.5F, 0.04F, 0.10F, 0.55F, 0.80F, DamageAffinity.ACID, 0.48F),
 				new String[] { "dustSulfur" }, ModItems.sulfur);
 
-		// ================= Tier 2 (钢砧 2 阶) =================
+		// ================= Tier 2 (钢砧 2 阶：耐久 950~4500 / 攻击 12~34) =================
 		reg(new MaterialSpec("steel", "Steel", 0x9AA2AE, 1480F, 2,
-				9.2F, 0.02F, 0.10F, 1.35F, 1.32F, DamageAffinity.PHYSICAL, 0.0F),
+				950F, 11.5F, 0.02F, 0.10F, 1.35F, 1.32F, DamageAffinity.PHYSICAL, 0.0F),
 				new String[] { "ingotSteel", "dustSteel", "plateSteel" }, ModItems.ingot_steel, ModItems.powder_steel);
 
 		reg(new MaterialSpec("advanced_alloy", "Advanced Alloy", 0xE88238, 1620F, 2,
-				11.2F, 0.06F, 0.16F, 1.50F, 1.28F, DamageAffinity.FIRE, 0.35F),
+				4200F, 19.0F, 0.06F, 0.16F, 1.55F, 1.28F, DamageAffinity.FIRE, 0.35F),
 				new String[] { "ingotAdvancedAlloy", "plateAdvancedAlloy", "dustAdvancedAlloy" },
 				com.makentmgreatagain.init.ModItems.ingot_advanced_alloy);
 
 		reg(new MaterialSpec("titanium", "Titanium", 0xC6D2E0, 1660F, 2,
-				10.4F, 0.16F, 0.14F, 1.55F, 1.35F, DamageAffinity.PHYSICAL, 0.0F),
+				1400F, 13.5F, 0.16F, 0.14F, 1.55F, 1.35F, DamageAffinity.PHYSICAL, 0.0F),
 				new String[] { "ingotTitanium", "dustTitanium", "plateTitanium" }, ModItems.ingot_titanium, ModItems.powder_titanium);
 
 		reg(new MaterialSpec("tungsten", "Tungsten", 0x586270, 2450F, 2,
-				12.5F, -0.10F, 0.22F, 1.65F, 1.35F, DamageAffinity.PHYSICAL, 0.0F),
+				2800F, 21.0F, -0.10F, 0.22F, 1.70F, 1.35F, DamageAffinity.PHYSICAL, 0.0F),
 				new String[] { "ingotTungsten", "dustTungsten" }, ModItems.ingot_tungsten, ModItems.powder_tungsten);
 
 		reg(new MaterialSpec("magnetized_tungsten", "Magnetized Tungsten", 0x4E687A, 2550F, 2,
-				13.4F, -0.04F, 0.26F, 1.60F, 1.22F, DamageAffinity.ARC, 0.52F),
+				3400F, 25.0F, -0.04F, 0.26F, 1.65F, 1.22F, DamageAffinity.ARC, 0.52F),
 				new String[] { "ingotMagnetizedTungsten", "dustMagnetizedTungsten" }, ModItems.ingot_magnetized_tungsten);
 
 		reg(new MaterialSpec("cobalt", "Cobalt", 0x4A88F0, 1580F, 2,
-				11.0F, 0.14F, 0.16F, 1.25F, 1.15F, DamageAffinity.ARC, 0.42F),
+				2400F, 17.5F, 0.14F, 0.16F, 1.30F, 1.15F, DamageAffinity.ARC, 0.42F),
 				new String[] { "ingotCobalt", "dustCobalt", "billetCobalt" }, ModItems.ingot_cobalt, ModItems.powder_cobalt);
 
 		reg(new MaterialSpec("beryllium", "Beryllium", 0xA8C89E, 1420F, 2,
-				9.8F, 0.20F, 0.15F, 1.05F, 1.00F, DamageAffinity.RADIATION, 0.28F),
+				1500F, 15.0F, 0.20F, 0.15F, 1.10F, 1.00F, DamageAffinity.RADIATION, 0.28F),
 				new String[] { "ingotBeryllium", "dustBeryllium", "billetBeryllium" }, ModItems.ingot_beryllium);
 
 		reg(new MaterialSpec("desh", "Desh", 0xD8503C, 1780F, 2,
-				12.4F, 0.08F, 0.18F, 1.40F, 1.18F, DamageAffinity.FIRE, 0.45F),
+				3200F, 21.0F, 0.08F, 0.18F, 1.45F, 1.18F, DamageAffinity.FIRE, 0.45F),
 				new String[] { "ingotDesh", "dustDesh" }, ModItems.ingot_desh, ModItems.powder_desh);
 
 		reg(new MaterialSpec("saturnite", "Saturnite", 0x86A4C4, 1720F, 2,
-				12.0F, 0.10F, 0.20F, 1.45F, 1.22F, DamageAffinity.FIRE, 0.50F),
+				3000F, 22.0F, 0.10F, 0.20F, 1.48F, 1.22F, DamageAffinity.FIRE, 0.50F),
 				new String[] { "ingotSaturnite", "plateSaturnite" }, ModItems.ingot_saturnite);
 
 		reg(new MaterialSpec("uranium", "Uranium", 0x6EE062, 1400F, 2,
-				12.8F, -0.06F, 0.22F, 1.10F, 0.78F, DamageAffinity.RADIATION, 0.65F),
-				new String[] { "ingotUranium", "ingotUranium238", "ingotUranium235", "dustUranium", "billetUranium" },
-				ModItems.ingot_uranium, ModItems.ingot_u238, ModItems.ingot_u235);
+				2600F, 24.0F, -0.06F, 0.22F, 1.15F, 0.80F, DamageAffinity.RADIATION, 0.65F),
+				new String[] { "ingotUranium", "ingotUranium238", "dustUranium", "billetUranium" },
+				ModItems.ingot_uranium, ModItems.ingot_u238, ModItems.billet_u238);
+
+		reg(new MaterialSpec("u235", "Uranium-235", 0x7CFF66, 1480F, 2,
+				3200F, 30.0F, -0.04F, 0.26F, 1.15F, 0.72F, DamageAffinity.RADIATION, 0.78F),
+				new String[] { "ingotUranium235", "ingotU235", "billetU235" },
+				ModItems.ingot_u235, ModItems.billet_u235);
+
+		reg(new MaterialSpec("u233", "Uranium-233", 0x88FF7A, 1500F, 2,
+				3300F, 32.0F, -0.02F, 0.28F, 1.15F, 0.70F, DamageAffinity.RADIATION, 0.80F),
+				new String[] { "ingotUranium233", "ingotU233", "billetU233" },
+				ModItems.ingot_u233, ModItems.billet_u233);
 
 		reg(new MaterialSpec("ferrouranium", "Ferrouranium", 0x628A62, 1560F, 2,
-				13.2F, -0.05F, 0.24F, 1.40F, 1.00F, DamageAffinity.RADIATION, 0.50F),
+				3400F, 26.0F, -0.05F, 0.24F, 1.45F, 1.02F, DamageAffinity.RADIATION, 0.50F),
 				new String[] { "ingotFerrouranium" }, ModItems.ingot_ferrouranium);
 
 		reg(new MaterialSpec("thorium", "Thorium", 0x9C7A52, 1680F, 2,
-				11.6F, -0.02F, 0.18F, 1.25F, 0.92F, DamageAffinity.RADIATION, 0.42F),
-				new String[] { "ingotThorium", "ingotTh232", "dustThorium" }, ModItems.ingot_th232);
+				2200F, 19.0F, -0.02F, 0.18F, 1.25F, 0.92F, DamageAffinity.RADIATION, 0.42F),
+				new String[] { "ingotThorium", "ingotTh232", "dustThorium" }, ModItems.ingot_th232, ModItems.billet_th232);
 
 		reg(new MaterialSpec("plutonium", "Plutonium", 0x88F098, 1280F, 2,
-				14.2F, -0.04F, 0.24F, 0.92F, 0.62F, DamageAffinity.RADIATION, 0.80F),
-				new String[] { "ingotPlutonium", "ingotPu239", "ingotPu238", "ingotPu240", "dustPlutonium" },
-				ModItems.ingot_plutonium, ModItems.ingot_pu239, ModItems.ingot_pu238);
+				3000F, 34.0F, -0.04F, 0.26F, 0.96F, 0.64F, DamageAffinity.RADIATION, 0.82F),
+				new String[] { "ingotPlutonium", "ingotPu239", "ingotPu238", "ingotPu240", "dustPlutonium", "billetPu239", "billetPu238" },
+				ModItems.ingot_plutonium, ModItems.ingot_pu239, ModItems.ingot_pu238, ModItems.billet_pu239, ModItems.billet_pu238);
 
 		reg(new MaterialSpec("tcalloy", "Tc-99 Alloy", 0xB8C6D8, 1850F, 2,
-				12.6F, 0.08F, 0.20F, 1.50F, 1.24F, DamageAffinity.ACID, 0.30F),
+				3600F, 24.0F, 0.08F, 0.20F, 1.50F, 1.24F, DamageAffinity.ACID, 0.30F),
 				new String[] { "ingotTechnetiumSteel", "ingotTCAlloy" }, ModItems.ingot_tcalloy);
 
 		reg(new MaterialSpec("cdalloy", "Cadmium Steel", 0x8C9EB2, 1760F, 2,
-				12.2F, 0.06F, 0.18F, 1.55F, 1.38F, DamageAffinity.PHYSICAL, 0.0F),
+				3500F, 23.0F, 0.06F, 0.18F, 1.55F, 1.38F, DamageAffinity.PHYSICAL, 0.0F),
 				new String[] { "ingotCadmiumSteel", "ingotCDAlloy" }, ModItems.ingot_cdalloy);
 
 		reg(new MaterialSpec("diamond", "Diamond", 0x6EF0F0, 2100F, 2,
-				11.8F, 0.12F, 0.26F, 0.90F, 1.05F, DamageAffinity.PHYSICAL, 0.0F),
+				2200F, 18.0F, 0.12F, 0.26F, 0.95F, 1.05F, DamageAffinity.PHYSICAL, 0.0F),
 				new String[] { "gemDiamond", "dustDiamond" }, Items.diamond, ModItems.powder_diamond);
 
 		reg(new MaterialSpec("phosphorus", "White Phosphorus", 0xF0E6A8, 860F, 2,
-				10.5F, 0.10F, 0.16F, 0.50F, 0.58F, DamageAffinity.FIRE, 0.78F),
+				1100F, 20.0F, 0.10F, 0.18F, 0.55F, 0.58F, DamageAffinity.FIRE, 0.78F),
 				new String[] { "ingotPhosphorus", "dustPhosphorus" }, ModItems.ingot_phosphorus, ModItems.powder_fire);
 
-		// ================= Tier 3 (Desh / 油阶铁砧 3 阶) =================
+		// ================= Tier 3 (Desh / 油阶铁砧 3 阶：耐久 3800~9500 / 攻击 32~70) =================
 		reg(new MaterialSpec("combine_steel", "CMB Steel", 0x4E5C7E, 2350F, 3,
-				16.5F, 0.06F, 0.30F, 1.95F, 1.45F, DamageAffinity.PHYSICAL, 0.0F),
+				8600F, 44.0F, 0.06F, 0.32F, 2.00F, 1.45F, DamageAffinity.PHYSICAL, 0.0F),
 				new String[] { "ingotCombineSteel", "plateCombineSteel", "dustCombineSteel" }, ModItems.ingot_combine_steel);
 
 		reg(new MaterialSpec("tungsten_carbide", "Tungsten Carbide", 0x444C58, 2850F, 3,
-				17.2F, -0.06F, 0.38F, 2.05F, 1.40F, DamageAffinity.PHYSICAL, 0.0F),
+				6800F, 52.0F, -0.06F, 0.40F, 2.10F, 1.42F, DamageAffinity.PHYSICAL, 0.0F),
 				new String[] { "ingotTungstenCarbide" },
 				com.makentmgreatagain.init.ModItems.powder_cobalt_tungsten_ingot);
 
 		reg(new MaterialSpec("starmetal", "Starmetal", 0x6CA8FF, 2400F, 3,
-				17.8F, 0.16F, 0.32F, 1.65F, 1.25F, DamageAffinity.ARC, 0.68F),
+				4200F, 36.0F, 0.16F, 0.32F, 1.70F, 1.25F, DamageAffinity.ARC, 0.68F),
 				new String[] { "ingotStarmetal", "ingotStar" }, ModItems.ingot_starmetal);
 
 		reg(new MaterialSpec("osmiridium", "Osmiridium", 0x8AD0E8, 2700F, 3,
-				18.5F, 0.04F, 0.36F, 2.15F, 1.42F, DamageAffinity.PHYSICAL, 0.0F),
+				9200F, 56.0F, 0.04F, 0.38F, 2.20F, 1.42F, DamageAffinity.PHYSICAL, 0.0F),
 				new String[] { "ingotOsmiridium" }, ModItems.ingot_osmiridium);
 
 		reg(new MaterialSpec("australium", "Australium", 0xFFD93B, 1980F, 3,
-				16.2F, 0.24F, 0.24F, 1.55F, 1.30F, DamageAffinity.ARC, 0.45F),
+				4800F, 38.0F, 0.24F, 0.26F, 1.55F, 1.30F, DamageAffinity.ARC, 0.45F),
 				new String[] { "ingotAustralium", "dustAustralium" }, ModItems.ingot_australium);
 
 		reg(new MaterialSpec("bismuth", "Bismuth", 0xB89CE0, 1450F, 3,
-				14.5F, 0.06F, 0.22F, 1.60F, 1.50F, DamageAffinity.PHYSICAL, 0.0F),
+				5200F, 34.0F, 0.06F, 0.24F, 1.65F, 1.50F, DamageAffinity.PHYSICAL, 0.0F),
 				new String[] { "ingotBismuth", "billetBismuth" }, ModItems.ingot_bismuth, ModItems.billet_bismuth);
 
 		reg(new MaterialSpec("platinum", "Platinum", 0xE2ECF4, 2050F, 3,
-				15.8F, 0.18F, 0.28F, 1.65F, 1.42F, DamageAffinity.ARC, 0.35F),
+				5800F, 42.0F, 0.18F, 0.28F, 1.70F, 1.42F, DamageAffinity.ARC, 0.38F),
 				new String[] { "ingotPlatinum", "dustPlatinum" },
 				com.makentmgreatagain.init.ModItems.ingot_platinum, com.makentmgreatagain.init.ModItems.powder_platinum);
 
 		reg(new MaterialSpec("erbium", "Erbium", 0xE892C8, 1920F, 3,
-				15.4F, 0.14F, 0.26F, 1.45F, 1.22F, DamageAffinity.ARC, 0.55F),
+				4600F, 40.0F, 0.14F, 0.28F, 1.45F, 1.22F, DamageAffinity.ARC, 0.55F),
 				new String[] { "ingotErbium", "dustErbium" },
 				com.makentmgreatagain.init.ModItems.ingot_erbium, com.makentmgreatagain.init.ModItems.powder_erbium);
 
+		reg(new MaterialSpec("au198", "Gold-198", 0xFFE45E, 1420F, 3,
+				4400F, 68.0F, 0.22F, 0.32F, 1.15F, 0.54F, DamageAffinity.RADIATION, 0.96F),
+				new String[] { "ingotAu198", "billetAu198", "dustAu198", "ingotGold198" },
+				ModItems.ingot_au198, ModItems.billet_au198, ModItems.powder_au198);
+
 		reg(new MaterialSpec("cobalt60", "Cobalt-60", 0x3C9EFF, 1700F, 3,
-				17.0F, 0.10F, 0.28F, 1.15F, 0.58F, DamageAffinity.RADIATION, 0.85F),
+				4500F, 52.0F, 0.10F, 0.30F, 1.20F, 0.60F, DamageAffinity.RADIATION, 0.88F),
 				new String[] { "ingotCo60", "billetCo60" }, ModItems.ingot_co60, ModItems.billet_co60);
 
 		reg(new MaterialSpec("polonium", "Polonium-210", 0xA8FF6E, 1380F, 3,
-				18.2F, 0.12F, 0.30F, 0.80F, 0.45F, DamageAffinity.RADIATION, 0.92F),
+				3800F, 58.0F, 0.12F, 0.32F, 0.90F, 0.48F, DamageAffinity.RADIATION, 0.94F),
 				new String[] { "ingotPolonium", "billetPolonium" }, ModItems.ingot_polonium, ModItems.billet_polonium);
 
 		reg(new MaterialSpec("neptunium", "Neptunium", 0x62C2B0, 1520F, 3,
-				16.4F, 0.04F, 0.28F, 1.05F, 0.66F, DamageAffinity.RADIATION, 0.78F),
+				4200F, 44.0F, 0.04F, 0.28F, 1.12F, 0.68F, DamageAffinity.RADIATION, 0.78F),
 				new String[] { "ingotNeptunium", "billetNeptunium" }, ModItems.ingot_neptunium, ModItems.billet_neptunium);
 
 		reg(new MaterialSpec("americium", "Americium", 0x8E8EA0, 1580F, 3,
-				16.8F, 0.04F, 0.30F, 1.10F, 0.62F, DamageAffinity.RADIATION, 0.82F),
-				new String[] { "ingotAmericium241", "ingotAmericium242", "billetAm241" },
-				ModItems.ingot_am241, ModItems.ingot_am242);
+				4400F, 48.0F, 0.04F, 0.30F, 1.15F, 0.64F, DamageAffinity.RADIATION, 0.82F),
+				new String[] { "ingotAmericium241", "ingotAmericium242", "billetAm241", "billetAm242" },
+				ModItems.ingot_am241, ModItems.ingot_am242, ModItems.billet_am241, ModItems.billet_am242);
+
+		reg(new MaterialSpec("ra226", "Radium-226", 0x98FFBA, 1350F, 3,
+				3600F, 46.0F, 0.10F, 0.28F, 1.00F, 0.62F, DamageAffinity.RADIATION, 0.85F),
+				new String[] { "ingotRa226", "billetRa226" }, ModItems.ingot_ra226, ModItems.billet_ra226);
 
 		reg(new MaterialSpec("acid_gland", "Europa Acid Gland", 0x86E842, 1180F, 3,
-				14.8F, 0.16F, 0.38F, 0.95F, 0.88F, DamageAffinity.ACID, 0.92F),
+				3200F, 38.0F, 0.16F, 0.40F, 1.05F, 0.88F, DamageAffinity.ACID, 0.92F),
 				null,
 				com.makentmgreatagain.init.ModItems.centipede_venom_gland,
 				com.makentmgreatagain.init.ModItems.pitcher_acid_gland);
 
 		reg(new MaterialSpec("threx", "Threx", 0x985CE8, 2500F, 3,
-				19.5F, 0.02F, 0.34F, 2.20F, 1.48F, DamageAffinity.RADIATION, 0.45F),
+				9600F, 62.0F, 0.02F, 0.36F, 2.25F, 1.50F, DamageAffinity.RADIATION, 0.48F),
 				new String[] { "ingotThrex", "dustThrex" },
 				com.makentmgreatagain.init.ModItems.ingot_threx, com.makentmgreatagain.init.ModItems.powder_threx);
 
 		reg(new MaterialSpec("aerogel", "Aerogel", 0xB8F0FF, 2300F, 3,
-				13.5F, 0.30F, 0.22F, 1.75F, 1.45F, DamageAffinity.ARC, 0.35F),
+				5400F, 34.0F, 0.30F, 0.24F, 1.80F, 1.45F, DamageAffinity.ARC, 0.35F),
 				new String[] { "ingotAerogel" }, com.makentmgreatagain.init.ModItems.ingot_aerogel);
 
-		// ================= Tier 4 (核砧 / Sa 阶铁砧 4 阶) =================
+		// ================= Tier 4 (核砧 / Sa 阶铁砧 4 阶：耐久 10000~32000 / 攻击 84~210) =================
 		reg(new MaterialSpec("schrabidium", "Schrabidium", 0x7CEEFF, 2650F, 4,
-				24.0F, 0.14F, 0.48F, 1.85F, 1.10F, DamageAffinity.ARC, 0.82F),
+				11500F, 84.0F, 0.14F, 0.48F, 1.90F, 1.12F, DamageAffinity.ARC, 0.82F),
 				new String[] { "ingotSchrabidium", "dustSchrabidium", "billetSchrabidium" },
-				ModItems.ingot_schrabidium, ModItems.powder_schrabidium);
+				ModItems.ingot_schrabidium, ModItems.powder_schrabidium, ModItems.billet_schrabidium);
 
 		reg(new MaterialSpec("schrabidate", "Ferric Schrabidate", 0x4EC0D4, 2750F, 4,
-				22.5F, 0.08F, 0.44F, 2.10F, 1.32F, DamageAffinity.ARC, 0.65F),
+				12500F, 78.0F, 0.08F, 0.44F, 2.15F, 1.32F, DamageAffinity.ARC, 0.65F),
 				new String[] { "ingotSchrabidate", "dustSchrabidate" }, ModItems.ingot_schrabidate);
 
 		reg(new MaterialSpec("solinium", "Solinium-327", 0x4E8E9E, 2550F, 4,
-				25.0F, 0.10F, 0.50F, 1.55F, 0.72F, DamageAffinity.RADIATION, 0.90F),
+				12000F, 96.0F, 0.10F, 0.52F, 1.60F, 0.72F, DamageAffinity.RADIATION, 0.92F),
 				new String[] { "ingotSolinium", "billetSolinium" }, ModItems.ingot_solinium, ModItems.billet_solinium);
 
 		reg(new MaterialSpec("euphemium", "Euphemium", 0xFF9EE0, 2900F, 4,
-				27.5F, 0.22F, 0.56F, 2.15F, 1.25F, DamageAffinity.TRUE_DMG, 0.80F),
+				16500F, 120.0F, 0.22F, 0.56F, 2.20F, 1.25F, DamageAffinity.TRUE_DMG, 0.82F),
 				new String[] { "ingotEuphemium", "dustEuphemium" }, ModItems.ingot_euphemium, ModItems.powder_euphemium);
 
 		reg(new MaterialSpec("dineutronium", "Dineutronium", 0x62728A, 3400F, 4,
-				30.0F, -0.06F, 0.62F, 2.50F, 1.40F, DamageAffinity.TRUE_DMG, 0.75F),
+				22000F, 148.0F, -0.06F, 0.62F, 2.50F, 1.40F, DamageAffinity.TRUE_DMG, 0.78F),
 				new String[] { "ingotDineutronium", "dustDineutronium" }, ModItems.ingot_dineutronium, ModItems.powder_dineutronium);
 
 		reg(new MaterialSpec("condensed_neutronium", "Condensed Neutronium", 0x7A94B8, 3550F, 4,
-				32.0F, 0.04F, 0.65F, 2.50F, 1.45F, DamageAffinity.HP_CUT, 0.82F),
+				28000F, 178.0F, 0.04F, 0.66F, 2.50F, 1.45F, DamageAffinity.HP_CUT, 0.84F),
 				null, com.makentmgreatagain.init.ModItems.ingot_condensed_neutronium);
 
 		reg(new MaterialSpec("balefire_gold", "Balefire Gold", 0x9EFF4E, 2600F, 4,
-				26.0F, 0.16F, 0.45F, 1.30F, 0.52F, DamageAffinity.FIRE, 0.95F),
+				11000F, 112.0F, 0.16F, 0.48F, 1.35F, 0.52F, DamageAffinity.FIRE, 0.95F),
 				new String[] { "ingotBalefireGold", "billetBalefireGold" }, ModItems.billet_balefire_gold, ModItems.egg_balefire_shard);
 
 		reg(new MaterialSpec("xen_crystal", "Xen Crystal", 0xC864FF, 2800F, 4,
-				26.5F, 0.24F, 0.52F, 1.40F, 0.78F, DamageAffinity.ARC, 0.88F),
+				13500F, 118.0F, 0.24F, 0.54F, 1.45F, 0.78F, DamageAffinity.ARC, 0.88F),
 				null,
 				com.makentmgreatagain.init.ModItems.crystal_xen_metastable,
 				com.makentmgreatagain.init.ModItems.crystal_xen);
 
 		reg(new MaterialSpec("digamma", "Digamma", 0xFF3642, 3100F, 4,
-				34.0F, 0.12F, 0.72F, 1.10F, 0.28F, DamageAffinity.HP_CUT, 1.00F),
+				18000F, 172.0F, 0.12F, 0.72F, 1.15F, 0.28F, DamageAffinity.HP_CUT, 1.00F),
 				new String[] { "ingotDigamma", "dustDigamma", "ingotSchraranium" },
 				ModItems.powder_magic, ModItems.particle_digamma);
 
 		reg(new MaterialSpec("tc388", "Tx-388", 0xFF66B8, 3600F, 4,
-				35.0F, 0.10F, 0.70F, 1.85F, 0.65F, DamageAffinity.TRUE_DMG, 0.95F),
+				32000F, 205.0F, 0.10F, 0.72F, 1.90F, 0.65F, DamageAffinity.TRUE_DMG, 0.96F),
 				null,
 				com.makentmgreatagain.init.ModItems.ingot_tc388,
 				com.makentmgreatagain.init.ModItems.powder_tc388);
 
 		reg(new MaterialSpec("helicopter", "Crashproof Alloy", 0xF2B840, 2600F, 4,
-				21.0F, 0.16F, 0.36F, 2.35F, 1.45F, DamageAffinity.PHYSICAL, 0.0F),
+				24000F, 76.0F, 0.16F, 0.38F, 2.40F, 1.48F, DamageAffinity.PHYSICAL, 0.0F),
 				new String[] { "ingotHelicopter" }, com.makentmgreatagain.init.ModItems.ingot_helicopter);
 
 		// 兼容原版/航天版反射补齐（缺失字段静默跳过，绝不崩服）
@@ -437,6 +509,85 @@ public final class ForgeMaterialRegistry {
 		regCompatItem("digamma", "billet_digamma");
 		regCompatItem("zinc", "powder_zinc");
 		regCompatItem("zinc", "ingot_zinc");
+		regCompatItem("advanced_alloy", "plate_advanced_alloy");
+	}
+
+	/** 从单个 HBM 原料中提取全部危害：保留非破坏危害，并将地形破坏类危害归并到 destructive 当量。 */
+	public static HazardBundle extractHazards(ItemStack stack) {
+		HazardBundle hb = new HazardBundle();
+		if(stack == null || stack.getItem() == null) return hb;
+		try {
+			// ItemDigamma（如迪伽马粒子）不走 HazardSystem，在 onUpdate 每 tick 施加 1/60 DRX（约 0.333 DRX/s）
+			Item item = stack.getItem();
+			if(item == ModItems.particle_digamma || "ItemDigamma".equals(item.getClass().getSimpleName())) {
+				hb.digamma += (1.0F / 3.0F);
+			}
+
+			// 必须遍历 getHazardsFromStack 并用 instanceof 判定类型，因为 CompositeTankHazardGuard
+			// 已将 HOT / BLINDING / EXPLOSIVE / HYDROACTIVE 包装为子类实例
+			List<HazardEntry> entries = HazardSystem.getHazardsFromStack(stack);
+			if(entries != null && !entries.isEmpty()) {
+				List<HazardTypeBase> seen = new ArrayList<HazardTypeBase>(entries.size());
+				for(int i = 0; i < entries.size(); i++) {
+					HazardEntry entry = entries.get(i);
+					if(entry == null) continue;
+					HazardTypeBase type = entry.getType();
+					if(type == null || seen.contains(type)) continue;
+					seen.add(type);
+
+					float lvl = HazardSystem.getHazardLevelFromStack(stack, type);
+					if(lvl <= 0.0F) continue;
+
+					if(type instanceof HazardTypeRadiation) {
+						hb.rad += lvl;
+					} else if(type instanceof HazardTypeDigamma) {
+						hb.digamma += lvl;
+					} else if(type instanceof HazardTypeHot) {
+						hb.hot = Math.max(hb.hot, lvl);
+					} else if(type instanceof HazardTypeBlinding) {
+						hb.blinding += lvl;
+					} else if(type instanceof HazardTypeExplosive) {
+						// 地形破坏 / 爆炸类危害：绝不直接挂在剑上炸地形，统一折算进 destructive 转为高阶战斗属性
+						hb.destructive += lvl * 2.5F;
+					} else if(type instanceof HazardTypeHydroactive) {
+						hb.destructive += lvl * 2.2F;
+					} else if(type instanceof HazardTypeAsbestos) {
+						hb.destructive += lvl * 0.45F;
+					} else if(type instanceof HazardTypeCoal) {
+						hb.destructive += lvl * 0.30F;
+					}
+				}
+			}
+
+			// 常见直接爆炸物兜底（如火药/TNT/C4/塞姆汀/白磷等未挂 HazardTypeExplosive 的物品）
+			if(item == Items.gunpowder) hb.destructive += 2.5F;
+			else if(item == Items.fire_charge || item == ModItems.powder_fire) hb.destructive += 3.0F;
+			else if(item == ModItems.ingot_phosphorus) { hb.hot = Math.max(hb.hot, 4.0F); hb.destructive += 4.0F; }
+			else if(item == ModItems.ball_dynamite || item == ModItems.stick_dynamite) hb.destructive += 6.0F;
+			else if(item == ModItems.ball_tnt || item == ModItems.stick_tnt) hb.destructive += 8.0F;
+			else if(item == ModItems.ingot_semtex || item == ModItems.stick_semtex) hb.destructive += 12.0F;
+			else if(item == ModItems.ingot_c4 || item == ModItems.stick_c4) hb.destructive += 16.0F;
+		} catch(Throwable ignored) {}
+		return hb;
+	}
+
+	/** 兼容旧存档尚未写入 HazTracked 的坯料/部件：按显式材质 ID 推算合理的默认危害快照。 */
+	private static void addLegacyFallbackHazards(String matId, double weight, float[] out5) {
+		if("u235".equals(matId)) { out5[0] += (float) (1.0D * weight); }
+		else if("u233".equals(matId)) { out5[0] += (float) (5.0D * weight); }
+		else if("uranium".equals(matId)) { out5[0] += (float) (0.35D * weight); }
+		else if("plutonium".equals(matId)) { out5[0] += (float) (5.0D * weight); }
+		else if("au198".equals(matId)) { out5[0] += (float) (500.0D * weight); out5[2] += (float) (5.0D * weight); }
+		else if("cobalt60".equals(matId)) { out5[0] += (float) (30.0D * weight); }
+		else if("polonium".equals(matId)) { out5[0] += (float) (75.0D * weight); }
+		else if("ra226".equals(matId)) { out5[0] += (float) (7.5D * weight); }
+		else if("neptunium".equals(matId)) { out5[0] += (float) (2.5D * weight); }
+		else if("americium".equals(matId)) { out5[0] += (float) (8.5D * weight); }
+		else if("schrabidium".equals(matId)) { out5[0] += (float) (15.0D * weight); out5[3] += (float) (3.0D * weight); }
+		else if("solinium".equals(matId)) { out5[0] += (float) (17.5D * weight); out5[3] += (float) (3.0D * weight); }
+		else if("balefire_gold".equals(matId)) { out5[0] += (float) (1000.0D * weight); out5[2] += (float) (8.0D * weight); }
+		else if("digamma".equals(matId)) { out5[1] += (float) (0.33D * weight); }
+		else if("phosphorus".equals(matId)) { out5[2] += (float) (4.0D * weight); out5[4] += (float) (4.0D * weight); }
 	}
 
 	/** 按材质 ID 取回 MaterialSpec（包括自动解析兜底生成的 ID）。 */
@@ -447,13 +598,12 @@ public final class ForgeMaterialRegistry {
 		if(spec != null) return spec;
 		spec = AUTO_CACHE.get(id);
 		if(spec != null) return spec;
-		// 反序列化存档里曾自动生成的未知材质 ID，给稳定确定性兜底
 		int h = id.hashCode();
 		int r = 110 + ((h >>> 16) & 0x7F);
 		int g = 110 + ((h >>> 8) & 0x7F);
 		int b = 110 + (h & 0x7F);
 		MaterialSpec fb = new MaterialSpec(id, id.replace("auto:", ""), (r << 16) | (g << 8) | b,
-				1350F, 2, 9.0F, 0.02F, 0.10F, 1.05F, 1.00F, DamageAffinity.PHYSICAL, 0.0F);
+				1350F, 2, 1400F, 14.0F, 0.02F, 0.12F, 1.10F, 1.00F, DamageAffinity.PHYSICAL, 0.0F);
 		AUTO_CACHE.put(id, fb);
 		return fb;
 	}
@@ -464,7 +614,6 @@ public final class ForgeMaterialRegistry {
 		if(stack == null || stack.getItem() == null) return null;
 		Item item = stack.getItem();
 
-		// 禁止把坯料、锻模、部件、定制剑本身当成原料重复套娃
 		if(item instanceof ItemAlloyBillet || item instanceof ItemSwordMold
 				|| item instanceof ItemSwordPart || item instanceof ItemCustomForgeSword) {
 			return null;
@@ -491,22 +640,9 @@ public final class ForgeMaterialRegistry {
 		}
 
 		// 3. 通用自动解析兜底：支持所有未显式列出的矿辞金属/晶体 与 HBM HazardSystem 危害物品
-		float rad = 0.0F;
-		float digamma = 0.0F;
-		float hot = 0.0F;
-		float explosive = 0.0F;
-		float hydro = 0.0F;
-		float blinding = 0.0F;
-		try {
-			rad = HazardSystem.getHazardLevelFromStack(stack, HazardRegistry.RADIATION);
-			digamma = HazardSystem.getHazardLevelFromStack(stack, HazardRegistry.DIGAMMA);
-			hot = HazardSystem.getHazardLevelFromStack(stack, HazardRegistry.HOT);
-			explosive = HazardSystem.getHazardLevelFromStack(stack, HazardRegistry.EXPLOSIVE);
-			hydro = HazardSystem.getHazardLevelFromStack(stack, HazardRegistry.HYDROACTIVE);
-			blinding = HazardSystem.getHazardLevelFromStack(stack, HazardRegistry.BLINDING);
-		} catch(Throwable ignored) {}
-
-		boolean hasHazard = (rad > 0.01F || digamma > 0.001F || hot > 0.1F || explosive > 0.1F || hydro > 0.1F || blinding > 0.1F);
+		HazardBundle hb = extractHazards(stack);
+		boolean hasHazard = (hb.rad > 0.01F || hb.digamma > 0.001F || hb.hot > 0.1F
+				|| hb.blinding > 0.1F || hb.destructive > 0.1F);
 		if(matchedOre == null && !hasHazard) {
 			return null;
 		}
@@ -515,7 +651,7 @@ public final class ForgeMaterialRegistry {
 		MaterialSpec cached = AUTO_CACHE.get(autoId);
 		if(cached != null) return cached;
 
-		MaterialSpec derived = deriveAutoSpec(autoId, matchedOre, stack, rad, digamma, hot, explosive, hydro, blinding);
+		MaterialSpec derived = deriveAutoSpec(autoId, matchedOre, stack, hb);
 		AUTO_CACHE.put(autoId, derived);
 		return derived;
 	}
@@ -526,8 +662,7 @@ public final class ForgeMaterialRegistry {
 				|| ore.startsWith("gem") || ore.startsWith("billet") || ore.startsWith("plate");
 	}
 
-	private static MaterialSpec deriveAutoSpec(String autoId, String oreName, ItemStack stack,
-			float rad, float digamma, float hot, float explosive, float hydro, float blinding) {
+	private static MaterialSpec deriveAutoSpec(String autoId, String oreName, ItemStack stack, HazardBundle hb) {
 		String label = oreName != null ? oreName : stack.getDisplayName();
 		int h = (oreName != null ? oreName : itemExactKey(stack)).hashCode();
 		int r = 120 + ((h >>> 16) & 0x6F);
@@ -536,68 +671,74 @@ public final class ForgeMaterialRegistry {
 
 		float maxTemp = 1320F + (Math.abs(h) % 650);
 		int tier = 1;
-		float atk = 8.0F;
+		float dur = 900F;
+		float atk = 11.0F;
 		float spd = 0.02F;
 		float pierce = 0.10F;
-		float tough = 1.05F;
+		float tough = 1.10F;
 		float stab = 1.05F;
 		DamageAffinity aff = DamageAffinity.PHYSICAL;
 		float affPow = 0.0F;
 
 		if(oreName != null) {
 			if(oreName.startsWith("crystal") || oreName.startsWith("gem")) {
-				atk += 2.2F;
-				pierce += 0.08F;
-				tough -= 0.15F;
+				dur = 1800F;
+				atk += 6.0F;
+				pierce += 0.10F;
+				tough -= 0.10F;
 				tier = 2;
 			} else if(oreName.startsWith("billet")) {
-				atk += 3.0F;
+				dur = 2200F;
+				atk += 8.0F;
 				tier = 2;
 			}
 		}
 
-		if(digamma > 0.001F) {
+		if(hb.digamma > 0.001F) {
 			r = 245; g = 55; b = 68;
 			tier = 4;
-			maxTemp = Math.max(maxTemp, 2850F);
-			atk += 18.0F + Math.min(8.0F, digamma * 20.0F);
-			pierce = Math.min(0.70F, pierce + 0.45F);
+			maxTemp = Math.max(maxTemp, 2900F);
+			dur = Math.max(dur, 14000F);
+			atk = Math.max(atk, 125.0F + Math.min(55.0F, hb.digamma * 40.0F));
+			pierce = Math.min(0.72F, pierce + 0.45F);
 			stab = 0.35F;
 			aff = DamageAffinity.HP_CUT;
-			affPow = 0.90F;
-		} else if(rad > 0.1F) {
-			float radLog = (float) Math.log10(1.0F + rad);
+			affPow = 0.92F;
+		} else if(hb.rad > 0.1F) {
+			float radLog = (float) Math.log10(1.0F + hb.rad);
 			r = 105; g = 235; b = 105;
-			tier = Math.max(tier, rad >= 50.0F ? 4 : (rad >= 5.0F ? 3 : 2));
-			maxTemp = Math.max(maxTemp, 1450F + radLog * 280F);
-			atk += 4.5F + Math.min(12.0F, radLog * 4.2F);
-			pierce = Math.min(0.50F, pierce + 0.10F + radLog * 0.07F);
-			stab = Math.max(0.40F, 1.00F - radLog * 0.18F);
+			tier = Math.max(tier, hb.rad >= 100.0F ? 4 : (hb.rad >= 5.0F ? 3 : 2));
+			maxTemp = Math.max(maxTemp, 1450F + radLog * 300F);
+			dur = Math.max(dur, 1800F + radLog * 2400F);
+			atk = Math.max(atk, 18.0F + Math.min(82.0F, radLog * 22.0F));
+			pierce = Math.min(0.55F, pierce + 0.10F + radLog * 0.09F);
+			stab = Math.max(0.42F, 1.00F - radLog * 0.16F);
 			aff = DamageAffinity.RADIATION;
-			affPow = Math.min(0.95F, 0.35F + radLog * 0.22F);
-		} else if(hot > 0.5F || explosive > 0.5F) {
+			affPow = Math.min(0.96F, 0.38F + radLog * 0.20F);
+		} else if(hb.hot > 0.5F || hb.destructive > 1.0F) {
 			r = 242; g = 128; b = 52;
-			tier = Math.max(tier, 2);
-			maxTemp = Math.max(maxTemp, 1750F);
-			atk += 4.0F;
+			tier = Math.max(tier, hb.destructive >= 10.0F ? 3 : 2);
+			maxTemp = Math.max(maxTemp, 1800F);
+			dur = Math.max(dur, 2200F);
+			atk = Math.max(atk, 22.0F + Math.min(38.0F, (float) Math.log10(1.0F + hb.destructive) * 18.0F));
 			stab = 0.72F;
 			aff = DamageAffinity.FIRE;
-			affPow = 0.65F;
-		} else if(hydro > 0.5F || blinding > 0.5F) {
-			r = 155; g = 235; b = 85;
-			tier = Math.max(tier, 2);
-			atk += 3.5F;
-			pierce += 0.12F;
-			stab = 0.80F;
-			aff = DamageAffinity.ACID;
-			affPow = 0.58F;
+			affPow = 0.68F;
+		} else if(hb.blinding > 0.5F) {
+			r = 140; g = 232; b = 255;
+			tier = Math.max(tier, 3);
+			dur = Math.max(dur, 5500F);
+			atk = Math.max(atk, 46.0F);
+			pierce += 0.16F;
+			aff = DamageAffinity.ARC;
+			affPow = 0.62F;
 		}
 
 		int rgb = ((r & 0xFF) << 16) | ((g & 0xFF) << 8) | (b & 0xFF);
-		return new MaterialSpec(autoId, label, rgb, maxTemp, tier, atk, spd, pierce, tough, stab, aff, affPow);
+		return new MaterialSpec(autoId, label, rgb, maxTemp, tier, dur, atk, spd, pierce, tough, stab, aff, affPow);
 	}
 
-	/** 从 NBT 化合物（ForgeAlloy）解析并结算加权合金属性快照。 */
+	/** 从 NBT 化合物（ForgeAlloy）解析并结算加权合金属性快照（含继承危害与破坏转化）。 */
 	public static AlloyProfile computeProfile(NBTTagCompound alloyTag) {
 		init();
 		Map<String, Integer> comp = new LinkedHashMap<String, Integer>();
@@ -621,12 +762,14 @@ public final class ForgeMaterialRegistry {
 			MaterialSpec iron = getById("iron");
 			comp.put(iron.id, Integer.valueOf(1));
 			return new AlloyProfile(comp, 1, iron.rgb, iron.maxTempC, iron.anvilTier,
-					iron.attack, iron.attackSpeed, iron.armorPierce, iron.toughness, iron.stability,
-					iron.affinity, iron.affinityStrength, 1.0F);
+					iron.baseDurability, iron.attack, iron.attackSpeed, iron.armorPierce,
+					iron.toughness, iron.stability, iron.affinity, iron.affinityStrength, 1.0F,
+					0F, 0F, 0F, 0F, 0F);
 		}
 
 		double rSum = 0.0D, gSum = 0.0D, bSum = 0.0D;
 		double tempSum = 0.0D;
+		double durSum = 0.0D;
 		double atkSum = 0.0D;
 		double spdSum = 0.0D;
 		double pierceSum = 0.0D;
@@ -644,6 +787,7 @@ public final class ForgeMaterialRegistry {
 			gSum += ((sp.rgb >> 8) & 0xFF) * w;
 			bSum += (sp.rgb & 0xFF) * w;
 			tempSum += sp.maxTempC * w;
+			durSum += sp.baseDurability * w;
 			atkSum += sp.attack * w;
 			spdSum += sp.attackSpeed * w;
 			pierceSum += sp.armorPierce * w;
@@ -676,12 +820,35 @@ public final class ForgeMaterialRegistry {
 		// 温和的对数堆料边际加成：1 份 -> 1.03x，8 份 -> 1.15x，32 份 -> 1.30x，256 份 -> ~1.58x（上限 1.65x）
 		float massMult = (float) Math.min(1.65D, 1.0D + 0.14D * Math.log(1.0D + total / 4.0D));
 
+		// 读取该坯料继承的加权 HBM 原生危害（存的是「总当量 ÷ 总份数」后的加权均值）；
+		// 若为旧版未写 HazTracked 的存档物品，按已知成分补算合理默认值
+		float hazRad, hazDig, hazHot, hazBli, hazDes;
+		if(alloyTag != null && alloyTag.getBoolean("HazTracked")) {
+			hazRad = alloyTag.getFloat(HazardTransformerForgeSword.NBT_HAZ_RAD);
+			hazDig = alloyTag.getFloat(HazardTransformerForgeSword.NBT_HAZ_DIGAMMA);
+			hazHot = alloyTag.getFloat(HazardTransformerForgeSword.NBT_HAZ_HOT);
+			hazBli = alloyTag.getFloat(HazardTransformerForgeSword.NBT_HAZ_BLINDING);
+			hazDes = alloyTag.getFloat(HazardTransformerForgeSword.NBT_HAZ_DESTRUCTIVE);
+		} else {
+			float[] fb = new float[5];
+			for(Map.Entry<String, Integer> e : comp.entrySet()) {
+				double w = (double) e.getValue().intValue() / (double) total;
+				addLegacyFallbackHazards(e.getKey(), w, fb);
+			}
+			hazRad = fb[0];
+			hazDig = fb[1];
+			hazHot = fb[2];
+			hazBli = fb[3];
+			hazDes = fb[4];
+		}
+
 		return new AlloyProfile(
 				comp,
 				total,
 				rgb,
 				(float) tempSum,
 				reqTier,
+				(float) durSum,
 				(float) atkSum,
 				(float) spdSum,
 				(float) pierceSum,
@@ -689,11 +856,18 @@ public final class ForgeMaterialRegistry {
 				(float) stabSum,
 				domAff,
 				domAff == DamageAffinity.PHYSICAL ? 0.0F : (float) Math.min(1.0D, bestAff * 1.15D),
-				massMult);
+				massMult,
+				hazRad,
+				hazDig,
+				hazHot,
+				hazBli,
+				hazDes);
 	}
 
-	/** 写回汇总缓存字段（RGB/MaxTempC/ReqTier/Total），方便 Tooltip 与渲染 O(1) 读取。 */
-	public static NBTTagCompound buildAlloyTag(Map<String, Integer> composition) {
+	/** 写回汇总缓存字段（含加权保留危害与破坏转化当量），方便 Tooltip 与 HazardTransformer O(1) 读取。 */
+	public static NBTTagCompound buildAlloyTag(Map<String, Integer> composition,
+			float totalRadSum, float totalDigammaSum, float totalHotSum,
+			float totalBlindingSum, float totalDestructiveSum) {
 		NBTTagCompound tag = new NBTTagCompound();
 		NBTTagCompound mats = new NBTTagCompound();
 		int total = 0;
@@ -705,10 +879,24 @@ public final class ForgeMaterialRegistry {
 		}
 		tag.setTag("Mats", mats);
 		tag.setInteger("Total", total);
+
+		float inv = total > 0 ? (1.0F / (float) total) : 0.0F;
+		tag.setBoolean("HazTracked", true);
+		tag.setFloat(HazardTransformerForgeSword.NBT_HAZ_RAD, Math.max(0.0F, totalRadSum * inv));
+		tag.setFloat(HazardTransformerForgeSword.NBT_HAZ_DIGAMMA, Math.max(0.0F, totalDigammaSum * inv));
+		tag.setFloat(HazardTransformerForgeSword.NBT_HAZ_HOT, Math.max(0.0F, totalHotSum * inv));
+		tag.setFloat(HazardTransformerForgeSword.NBT_HAZ_BLINDING, Math.max(0.0F, totalBlindingSum * inv));
+		tag.setFloat(HazardTransformerForgeSword.NBT_HAZ_DESTRUCTIVE, Math.max(0.0F, totalDestructiveSum * inv));
+
 		AlloyProfile p = computeProfile(tag);
 		tag.setInteger("RGB", p.rgb);
 		tag.setFloat("MaxTempC", p.maxTempC);
 		tag.setInteger("ReqTier", p.reqAnvilTier);
 		return tag;
+	}
+
+	/** 便捷重载（无危害样本坯料用）。 */
+	public static NBTTagCompound buildAlloyTag(Map<String, Integer> composition) {
+		return buildAlloyTag(composition, 0F, 0F, 0F, 0F, 0F);
 	}
 }

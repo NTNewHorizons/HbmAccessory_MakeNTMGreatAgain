@@ -48,6 +48,24 @@ public final class ForgeSwordRecipes {
 		GameRegistry.addRecipe(new RecipeQuenchForgeSword());
 		RecipeSorter.register("makentmgreatagain:forge_sword_quench", RecipeQuenchForgeSword.class,
 				RecipeSorter.Category.SHAPELESS, "after:minecraft:shapeless");
+
+		// 专属铸造锤：3 钢锭 + 2 木棍
+		if(ForgeSwordItems.forging_hammer != null) {
+			GameRegistry.addRecipe(new net.minecraftforge.oredict.ShapedOreRecipe(
+					new ItemStack(ForgeSwordItems.forging_hammer, 1),
+					"SSS", " R ", " R ",
+					'S', OreDictManager.STEEL.ingot(),
+					'R', "stickWood"));
+		}
+
+		// 1 阶钢锻造砧：3 钢块 + 4 钢锭
+		if(ForgeSwordItems.forge_anvil != null) {
+			GameRegistry.addRecipe(new net.minecraftforge.oredict.ShapedOreRecipe(
+					ItemBlockForgeAnvil.createForTier(1),
+					"BBB", " S ", "SSS",
+					'B', OreDictManager.STEEL.block(),
+					'S', OreDictManager.STEEL.ingot()));
+		}
 	}
 
 	/** 由 IRecipeRegisterListener 在 AnvilRecipes 加载/重载时及 postInit 兜底调用，按类型判重防重复注册。 */
@@ -173,12 +191,27 @@ public final class ForgeSwordRecipes {
 		@Override
 		public ItemStack getCraftingResult(InventoryCrafting inv) {
 			Map<String, Integer> comp = new LinkedHashMap<String, Integer>();
+			float totalRadSum = 0.0F;
+			float totalDigSum = 0.0F;
+			float totalHotSum = 0.0F;
+			float totalBliSum = 0.0F;
+			float totalDesSum = 0.0F;
+
 			for(int i = 0; i < inv.getSizeInventory(); i++) {
 				ItemStack st = inv.getStackInSlot(i);
 				if(st == null) continue;
 				if(st.getItem() == ForgeSwordItems.alloy_billet) {
 					NBTTagCompound alloy = ItemAlloyBillet.getAlloyTag(st);
 					if(alloy != null && alloy.hasKey("Mats")) {
+						int prevTotal = Math.max(0, alloy.getInteger("Total"));
+						if(prevTotal > 0) {
+							ForgeMaterialRegistry.AlloyProfile prevProf = ForgeMaterialRegistry.computeProfile(alloy);
+							totalRadSum += prevProf.hazRad * prevTotal;
+							totalDigSum += prevProf.hazDigamma * prevTotal;
+							totalHotSum += prevProf.hazHot * prevTotal;
+							totalBliSum += prevProf.hazBlinding * prevTotal;
+							totalDesSum += prevProf.hazDestructive * prevTotal;
+						}
 						NBTTagCompound mats = alloy.getCompoundTag("Mats");
 						@SuppressWarnings("unchecked")
 						Iterator<String> it = mats.func_150296_c().iterator();
@@ -196,10 +229,17 @@ public final class ForgeSwordRecipes {
 					if(spec == null) return null;
 					Integer prev = comp.get(spec.id);
 					comp.put(spec.id, Integer.valueOf((prev != null ? prev.intValue() : 0) + 1));
+
+					ForgeMaterialRegistry.HazardBundle hb = ForgeMaterialRegistry.extractHazards(st);
+					totalRadSum += hb.rad;
+					totalDigSum += hb.digamma;
+					totalHotSum += hb.hot;
+					totalBliSum += hb.blinding;
+					totalDesSum += hb.destructive;
 				}
 			}
 			if(comp.isEmpty()) return null;
-			return ItemAlloyBillet.createBillet(comp);
+			return ItemAlloyBillet.createBillet(comp, totalRadSum, totalDigSum, totalHotSum, totalBliSum, totalDesSum);
 		}
 
 		@Override
@@ -312,6 +352,7 @@ public final class ForgeSwordRecipes {
 		@Override
 		public ItemStack getCraftingResult(InventoryCrafting inv) {
 			ItemStack sword = null;
+			ItemStack container = null;
 			QuenchFluidType quench = null;
 			for(int i = 0; i < inv.getSizeInventory(); i++) {
 				ItemStack st = inv.getStackInSlot(i);
@@ -320,6 +361,7 @@ public final class ForgeSwordRecipes {
 					sword = st;
 				} else {
 					quench = QuenchFluidType.fromFluidContainer(st);
+					container = st;
 				}
 			}
 			if(sword == null || quench == null) return null;
@@ -327,7 +369,8 @@ public final class ForgeSwordRecipes {
 			ItemStack out = sword.copy();
 			// 记录入液温度并标记待落地掷骰（在 ItemCraftedEvent 结算淬裂）
 			float entryTemp = ItemCustomForgeSword.getCurrentTempC(sword, null);
-			ItemCustomForgeSword.applyQuenchPreview(out, quench);
+			int quenchColor = QuenchFluidType.getContainerFluidColor(container, quench);
+			ItemCustomForgeSword.applyQuenchPreview(out, quench, quenchColor);
 			out.getTagCompound().setString("PendingQuench", quench.id);
 			out.getTagCompound().setFloat("PendingQuenchTemp", entryTemp);
 			return out;

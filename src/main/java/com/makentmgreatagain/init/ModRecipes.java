@@ -6642,7 +6642,7 @@ public class ModRecipes {
 			"BCB",
 			"SDS",
 			"BCB",
-			'B', "nuggetPlatinum",
+			'B', "nuggetMngaPlatinum",
 			'C', MAGTUNG.wireDense(),
 			'S', com.hbm.inventory.OreDictManager.BIGMT.plateCast(),
 			'D', BSCCO.ingot()

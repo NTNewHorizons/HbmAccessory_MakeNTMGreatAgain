@@ -71,8 +71,8 @@ public final class ModPlatinumRecipes {
     /** 被替换的两种线。只有这两种。 */
     private static final String WIRE_GOLD = "wireFineGold";
     private static final String WIRE_LEAD = "wireFineLead";
-    /** 换成这个 —— 本模组 {@code MNGAMetals.registerOreDict()} 里 registerOne("Platinum", ...) 注册的矿辞。 */
-    private static final String WIRE_PLATINUM = "wireFinePlatinum";
+    /** 换成这个 —— 本模组 {@code MNGAMetals.registerOreDict()} 里 registerOne("MngaPlatinum", ...) 注册的矿辞。 */
+    private static final String WIRE_PLATINUM = "wireFineMngaPlatinum";
 
     /** 自有配方名前缀。 */
     private static final String PREFIX = "makentmgreatagain.pt.";
@@ -108,7 +108,7 @@ public final class ModPlatinumRecipes {
         if(OreDictionary.getOres(WIRE_PLATINUM).isEmpty()) {
             if(LOGGED.add(what)) {
                 com.makentmgreatagain.MakeNTMGreatAgain.LOG.warn(
-                        "铂细线替代：" + what + " 本次跳过 —— wireFinePlatinum 尚未注册（矿辞未就绪）");
+                        "铂细线替代：" + what + " 本次跳过 —— wireFineMngaPlatinum 尚未注册（矿辞未就绪）");
             }
             return;
         }
@@ -290,7 +290,7 @@ public final class ModPlatinumRecipes {
 
         ArcWelderRecipes.recipes.add(new ArcWelderRecipe(
                 new ItemStack(com.hbm.items.ModItems.motor, 4), 100, 400L,
-                new OreDictStack("wireDenseGold", 1), new OreDictStack("platePlatinum", 2)));
+                new OreDictStack("wireDenseGold", 1), new OreDictStack("plateMngaPlatinum", 2)));
     }
 
     // -------------------------------------------------------------------- 工具

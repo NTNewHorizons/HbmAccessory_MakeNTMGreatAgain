@@ -112,34 +112,51 @@ public final class DistillTowerRecipes {
 
 		// ==================== 一、石油一步精炼组（严格质量守恒，输出流体总和 <= 进料） ====================
 
-		// 1a. 冷原油常压初馏 (浅塔 >=3 级，省去油炉预热；总输出 1000 mB)
-		add(new ChemicalRecipe("cd.oil.shallow", "mnga.distill.recipe.oil_shallow",
-				f(Fluids.OIL, 1000), null,
-				false, 3.0F, 0.0F, 0.0F, 20, 60, 0L, 380.0F,
-				fl(f(Fluids.HEAVYOIL, 400), f(Fluids.NAPHTHA, 280), f(Fluids.LIGHTOIL, 190), f(Fluids.PETROLEUM, 130)),
-				sl(new ItemStack(ModItems.sulfur, 1))));
+		// 1. 重油常压多路精馏 (常压 + 塔板 >=6 + 铜网 >=2.0，700°C；总输出 1000 mB)
+		add(new ChemicalRecipe("cd.heavyoil.std", "mnga.distill.recipe.heavyoil_std",
+				f(Fluids.HEAVYOIL, 1000), null,
+				false, 6.0F, 2.0F, 0.0F, 40, 80, 0L, 700.0F,
+				fl(f(Fluids.LPG, 100), f(Fluids.DIESEL, 300), f(Fluids.LUBRICANT, 100),
+						f(Fluids.HEATINGOIL, 400), f(Fluids.GAS_COKER, 100)),
+				sl(new ItemStack(ModItems.sulfur, 1), coke(EnumCokeType.PETROLEUM, 1))));
 
-		// 1b. 冷原油常压深切 (深塔 >=8 级，一塔切穿炼油厂 + 4 座分馏塔；总输出 1000 mB)
-		add(new ChemicalRecipe("cd.oil.deep", "mnga.distill.recipe.oil_deep",
-				f(Fluids.OIL, 1000), null,
-				false, 8.0F, 0.0F, 0.0F, 60, 80, 0L, 560.0F,
-				fl(f(Fluids.DIESEL, 280), f(Fluids.KEROSENE, 140), f(Fluids.LUBRICANT, 180),
-						f(Fluids.HEATINGOIL, 240), f(Fluids.PETROLEUM, 160)),
-				sl(tar(EnumTarType.CRUDE, 1), new ItemStack(ModItems.sulfur, 1))));
-
-		// 2a. 冷原油真空减压精馏 (真空 + 塔板 >=6，免 2PU 加压器；总输出 1000 mB)
-		add(new ChemicalRecipe("cd.oil.vac", "mnga.distill.recipe.oil_vac",
-				f(Fluids.OIL, 1000), null,
-				true, 6.0F, 0.0F, 0.0F, 40, 80, 0L, 360.0F,
-				fl(f(Fluids.HEAVYOIL_VACUUM, 340), f(Fluids.REFORMATE, 300), f(Fluids.LIGHTOIL_VACUUM, 250), f(Fluids.SOURGAS, 110)),
-				sl(tar(EnumTarType.PARAFFIN, 1))));
-
-		// 2b. 冷原油真空脱硫精馏 (真空 + 塔板 >=6 + 铜网 >=4.0；总输出 1000 mB)
-		add(new ChemicalRecipe("cd.oil.vac_copper", "mnga.distill.recipe.oil_vac_copper",
-				f(Fluids.OIL, 1000), null,
-				true, 6.0F, 4.0F, 0.0F, 80, 90, 0L, 380.0F,
-				fl(f(Fluids.HEAVYOIL_VACUUM, 320), f(Fluids.REFORMATE, 300), f(Fluids.LIGHTOIL_VACUUM, 240), f(Fluids.REFORMGAS, 140)),
+		// 2. 减压重油真空脱硫精馏 (真空 + 塔板 >=10 + 铜网 >=6.0，500°C；总输出 1000 mB)
+		add(new ChemicalRecipe("cd.heavyoil_vac.ds", "mnga.distill.recipe.heavyoil_vac_ds",
+				f(Fluids.HEAVYOIL_VACUUM, 1000), null,
+				true, 10.0F, 6.0F, 0.0F, 80, 90, 0L, 500.0F,
+				fl(f(Fluids.NAPHTHA_DS, 400), f(Fluids.HEATINGOIL, 200), f(Fluids.AROMATICS, 200), f(Fluids.DIESEL, 200)),
 				sl(new ItemStack(ModItems.sulfur, 2))));
+
+		// 3. 重质燃油真空裂解精馏 (真空 + 塔板 >=3 + 铜网 >=2.0，800°C；总输出 1000 mB)
+		add(new ChemicalRecipe("cd.heatingoil_vac.std", "mnga.distill.recipe.heatingoil_vac_std",
+				f(Fluids.HEATINGOIL_VACUUM, 1000), null,
+				true, 3.0F, 2.0F, 0.0F, 60, 80, 0L, 800.0F,
+				fl(f(Fluids.HEAVYOIL_VACUUM, 400), f(Fluids.NAPHTHA_DS, 400), f(Fluids.AROMATICS, 200)),
+				sl(coke(EnumCokeType.PETROLEUM, 3))));
+
+		// 4. 润滑油真空回收精馏 (真空 + 塔板 >=3 + 铜网 >=6.0，1000°C；总输出 1000 mB)
+		FluidType methanol = addonFluid(ModFluids.METHANOL);
+		if(methanol != Fluids.NONE) {
+			add(new ChemicalRecipe("cd.lubricant.vac", "mnga.distill.recipe.lubricant_vac",
+					f(Fluids.LUBRICANT, 1000), null,
+					true, 3.0F, 6.0F, 0.0F, 70, 90, 0L, 1000.0F,
+					fl(f(Fluids.OIL, 800), f(methanol, 100), f(Fluids.SOLVENT, 100)),
+					sl(tar(EnumTarType.PARAFFIN, 4))));
+		}
+
+		// 5. 沥青常压热裂解 (常压 + 塔板 >=6，600°C；总输出 700 mB + 16 沥青方块)
+		add(new ChemicalRecipe("cd.bitumen.std", "mnga.distill.recipe.bitumen_std",
+				f(Fluids.BITUMEN, 1000), null,
+				false, 6.0F, 0.0F, 0.0F, 50, 80, 0L, 600.0F,
+				fl(f(Fluids.HEATINGOIL_VACUUM, 600), f(Fluids.COALOIL, 100)),
+				sl(new ItemStack(com.hbm.blocks.ModBlocks.asphalt, 16))));
+
+		// 6. 焦化气常压铅炭精馏 (常压 + 塔板 >=6 + 铅炭 >=2.0，600°C；总输出 1000 mB)
+		add(new ChemicalRecipe("cd.gas_coker.std", "mnga.distill.recipe.gas_coker_std",
+				f(Fluids.GAS_COKER, 1000), null,
+				false, 6.0F, 0.0F, 2.0F, 60, 75, 0L, 600.0F,
+				fl(f(Fluids.GAS, 400), f(Fluids.HYDROGEN, 300), f(Fluids.PETROLEUM, 200), f(Fluids.UNSATURATEDS, 100)),
+				sl()));
 
 		// 3a. 裂化油常压精馏 (塔板 >=5，免油炉直切；总输出 1000 mB)
 		add(new ChemicalRecipe("cd.crackoil.std", "mnga.distill.recipe.crackoil_std",
@@ -194,7 +211,6 @@ public final class DistillTowerRecipes {
 				sl(coke(EnumCokeType.PETROLEUM, 1), new ItemStack(ModItems.sulfur, 1))));
 
 		// 8. 木馏油真空精馏 (真空 + 塔板 >=5；总输出 1000 mB)
-		FluidType methanol = addonFluid(ModFluids.METHANOL);
 		FluidType acetic = addonFluid(ModFluids.ACETIC_ACID);
 		if(methanol != Fluids.NONE && acetic != Fluids.NONE) {
 			add(new ChemicalRecipe("cd.woodoil.vac", "mnga.distill.recipe.woodoil_vac",
@@ -202,6 +218,27 @@ public final class DistillTowerRecipes {
 					true, 5.0F, 0.0F, 0.0F, 50, 70, 0L, 220.0F,
 					fl(f(methanol, 320), f(acetic, 270), f(Fluids.HEATINGOIL, 240), f(Fluids.AROMATICS, 170)),
 					sl(new ItemStack(Items.coal, 1, 1))));
+		}
+
+		// 8b. 葵花籽油常压精馏 (常压 + 塔板 >=4 + 铅炭 >=1.0，250°C；总输出 1000 mB)
+		if(acetic != Fluids.NONE) {
+			add(new ChemicalRecipe("cd.sunfloweroil.std", "mnga.distill.recipe.sunfloweroil_std",
+					f(Fluids.SUNFLOWEROIL, 1000), null,
+					false, 4.0F, 0.0F, 1.0F, 40, 65, 0L, 250.0F,
+					fl(f(Fluids.ETHANOL, 200), f(acetic, 300), f(Fluids.NAPHTHA, 300),
+							f(Fluids.LUBRICANT, 100), f(Fluids.STEAM, 100)),
+					sl(new ItemStack(ModItems.powder_fertilizer, 1))));
+		}
+
+		// 8c. 生物原油常压精馏 (常压 + 塔板 >=8 + 铜网 >=2.0，300°C；总输出 1000 mB)
+		FluidType bioCrude = addonFluid(ModFluids.BIO_CRUDE);
+		FluidType glycerol = addonFluid(ModFluids.GLYCEROL);
+		if(bioCrude != Fluids.NONE && methanol != Fluids.NONE && glycerol != Fluids.NONE) {
+			add(new ChemicalRecipe("cd.biocrude.std", "mnga.distill.recipe.biocrude_std",
+					f(bioCrude, 1000), null,
+					false, 8.0F, 2.0F, 0.0F, 60, 80, 0L, 300.0F,
+					fl(f(Fluids.OIL, 500), f(methanol, 200), f(Fluids.ETHANOL, 200), f(glycerol, 100)),
+					sl()));
 		}
 
 		// ==================== 三、铅炭滤芯专属：剧毒 / 腐蚀 / 核工精馏组 ====================
@@ -285,14 +322,6 @@ public final class DistillTowerRecipes {
 					sl(com.makentmgreatagain.init.ModItems.powder_salt != null
 							? new ItemStack(com.makentmgreatagain.init.ModItems.powder_salt, 4) : null)));
 		}
-
-		// 16a. 原油 + 石灰石粉固硫深切 (常压 + 塔板 >=8，无需铜网亦可原位脱硫；总输出 1000 mB)
-		add(new ChemicalRecipe("cd.oil.limestone_ds", "mnga.distill.recipe.oil_limestone",
-				f(Fluids.OIL, 1000), new ItemStack(ModItems.powder_limestone, 2),
-				false, 8.0F, 0.0F, 0.0F, 100, 85, 0L, 620.0F,
-				fl(f(Fluids.NAPHTHA_DS, 320), f(Fluids.LIGHTOIL_DS, 250), f(Fluids.DIESEL, 230),
-						f(Fluids.PETROLEUM, 140), f(Fluids.BITUMEN, 60)),
-				sl(new ItemStack(ModItems.sulfur, 2), new ItemStack(ModItems.powder_calcium, 1))));
 
 		// 16b. 乙醇 + 盐粉盐析共沸精馏 (常压 + 塔板 >=6，农场乙醇转生物燃料+不饱和烃；总输出 950 mB)
 		if(com.makentmgreatagain.init.ModItems.powder_salt != null) {

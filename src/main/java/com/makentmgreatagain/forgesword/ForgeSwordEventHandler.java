@@ -96,8 +96,8 @@ public class ForgeSwordEventHandler {
 	private static void tickArcFurnace(TileEntityMachineArcFurnaceLarge te, World world) {
 		if(te.slots == null || te.slots.length < 30) return;
 
-		// A. 队列槽 slots[25..29] 自动送入熔炼格 slots[5..24]（无论炉盖开关或固液模式，只要未处于运行中就立刻上料）
-		if(!te.isProgressing) {
+		// A. 队列槽 slots[25..29] 自动送入熔炼格 slots[5..24]（仅在炉盖打开 lid > 0.0F 时上料）
+		if(te.lid > 0.0F) {
 			boolean moved = false;
 			for(int q = 25; q < 30; q++) {
 				ItemStack qs = te.slots[q];
@@ -114,42 +114,31 @@ public class ForgeSwordEventHandler {
 			if(moved) te.markDirty();
 		}
 
-		// 检查熔炼槽 slots[5..24] 中是否有待加热剑胚
+		// 检查熔炼槽 slots[5..24] 中是否有待加热剑胚以及是否有常规电弧炉配方物品
 		boolean hasHeatableSword = false;
+		boolean hasNormalRecipe = false;
 		for(int i = 5; i < 25; i++) {
-			if(ItemCustomForgeSword.isHeatable(te.slots[i])) {
+			ItemStack st = te.slots[i];
+			if(st == null) continue;
+			if(ItemCustomForgeSword.isHeatable(st)) {
 				hasHeatableSword = true;
-				break;
+			} else if(com.hbm.inventory.recipes.ArcFurnaceRecipes.getOutput(st, te.liquidMode) != null) {
+				hasNormalRecipe = true;
 			}
 		}
 		if(!hasHeatableSword) return;
+		if(!te.isProgressing) return;
 
-		// B. 若电弧炉里只放了剑胚（无其他标准矿石配方），抵消 updateEntity 刚加的开盖步长并自动合盖通电加热
-		boolean heatingActive = te.isProgressing;
-		if(!heatingActive && te.power > 0L && te.hasElectrodes() && te.liquids.isEmpty() && te.delay <= 0) {
-			long consumption = (long) (1000L * Math.pow(5, Math.max(0, te.upgrade)));
-			float lidStep = (float) (1.0D / (60.0D / (te.upgrade * 0.5D + 1.0D)));
-			if(te.lid > lidStep + 0.001F) {
-				// updateEntity 刚加过 1 倍 lidStep，这里扣 2 倍实现净平滑合盖
-				te.lid -= lidStep * 2.0F;
-				if(te.lid < 0.0F) te.lid = 0.0F;
-				te.hasMaterial = true;
-				te.networkPackNT(150);
-			} else if(te.power >= consumption) {
-				te.lid = 0.0F;
-				te.power -= consumption;
-				te.isProgressing = true;
-				te.hasMaterial = true;
-				te.decideElectrodeState();
-				te.networkPackNT(150);
-				heatingActive = true;
-			}
+		// B. 纯加热剑胚且无常规配方时，防止每周期 progress 满后自动开盖停机，保持炉盖闭合与电弧声连贯
+		boolean dirty = false;
+		if(!hasNormalRecipe && te.progress > 0.5F) {
+			te.progress = 0.0F;
+			dirty = true;
 		}
 
-		if(!heatingActive) return;
-
-		// C. 按对数减速 + 保底速率缓慢升温；超过上限温度立即销毁替换为 HBM 废料
-		boolean dirty = false;
+		// C. 按对数减速 + 保底速率缓慢升温，受电弧炉 1~3 级红色速度升级加成（与本体一致：1x / 3x / 5x / 7x）；超温即销毁为废料
+		int speedLvl = Math.max(0, Math.min(3, te.upgrade));
+		double speedMult = 1.0D + speedLvl * 2.0D;
 		for(int i = 5; i < 25; i++) {
 			ItemStack st = te.slots[i];
 			if(!ItemCustomForgeSword.isHeatable(st)) continue;
@@ -157,7 +146,7 @@ public class ForgeSwordEventHandler {
 			float tempC = ItemCustomForgeSword.getCurrentTempC(st, world);
 			float maxTempC = ItemCustomForgeSword.getMaxTempC(st);
 			double deltaT = Math.max(HEAT_MIN_RATE,
-					HEAT_K / Math.log(Math.E + Math.max(0.0D, tempC - 20.0D) / HEAT_SCALE));
+					HEAT_K / Math.log(Math.E + Math.max(0.0D, tempC - 20.0D) / HEAT_SCALE)) * speedMult;
 			float nextTemp = (float) (tempC + deltaT);
 
 			if(nextTemp > maxTempC) {
@@ -172,242 +161,6 @@ public class ForgeSwordEventHandler {
 		}
 		if(dirty) {
 			te.markDirty();
-		}
-	}
-
-	// =========================================================================
-	// 2. 分级铁砧架设剑胚 + HBM 粉碎锤锻打 + 世界流体淬火 (Forge Bus)
-	// =========================================================================
-
-	@SubscribeEvent
-	public void onPlayerInteract(PlayerInteractEvent event) {
-		if(event == null || event.entityPlayer == null || event.world == null) return;
-		EntityPlayer player = event.entityPlayer;
-		World world = event.world;
-		ItemStack held = player.getHeldItem();
-
-		// 2A. 铁砧交互（架设 / 取下 / 粉碎锤敲击）
-		if(event.action == PlayerInteractEvent.Action.RIGHT_CLICK_BLOCK
-				|| event.action == PlayerInteractEvent.Action.LEFT_CLICK_BLOCK) {
-			Block block = world.getBlock(event.x, event.y, event.z);
-			if(block instanceof NTMAnvil) {
-				EntityAnvilSword mounted = findMountedSword(world, event.x, event.y, event.z);
-
-				// Shift+右键架上剑胚（无须开 GUI）
-				if(event.action == PlayerInteractEvent.Action.RIGHT_CLICK_BLOCK && player.isSneaking()) {
-					if(mounted == null && held != null && held.getItem() instanceof ItemCustomForgeSword) {
-						event.useBlock = Result.DENY;
-						event.useItem = Result.DENY;
-						event.setCanceled(true);
-						if(!world.isRemote) {
-							int meta = world.getBlockMetadata(event.x, event.y, event.z);
-							ItemStack copy = held.copy();
-							copy.stackSize = 1;
-							EntityAnvilSword ent = new EntityAnvilSword(world, event.x, event.y, event.z, meta, copy);
-							world.spawnEntityInWorld(ent);
-							if(!player.capabilities.isCreativeMode) {
-								held.stackSize--;
-								if(held.stackSize <= 0) {
-									player.inventory.setInventorySlotContents(player.inventory.currentItem, null);
-								}
-								player.inventoryContainer.detectAndSendChanges();
-							}
-							world.playSoundEffect(event.x + 0.5D, event.y + 1.0D, event.z + 0.5D, "random.anvil_land", 0.55F, 1.25F);
-						}
-						return;
-					}
-					if(mounted != null && held == null) {
-						event.useBlock = Result.DENY;
-						event.useItem = Result.DENY;
-						event.setCanceled(true);
-						if(!world.isRemote) {
-							retrieveMountedSword(player, mounted);
-						}
-						return;
-					}
-				}
-
-				// 铁砧上架着剑胚 + 手持 HBM 粉碎锤（左键或右键均可敲击锻打）
-				if(mounted != null && isSmashingHammer(held)) {
-					event.useBlock = Result.DENY;
-					event.useItem = Result.DENY;
-					event.setCanceled(true);
-					if(!world.isRemote) {
-						tryHammerStrike(player, world, (NTMAnvil) block, mounted, held);
-					}
-					return;
-				}
-			}
-		}
-
-		// 2B. 可选流体淬火：手持已锻成型且趁热的剑胚右键世界流体方块
-		if((event.action == PlayerInteractEvent.Action.RIGHT_CLICK_AIR
-				|| event.action == PlayerInteractEvent.Action.RIGHT_CLICK_BLOCK)
-				&& held != null && held.getItem() instanceof ItemCustomForgeSword
-				&& ItemCustomForgeSword.getState(held) == ItemCustomForgeSword.STATE_FORGED) {
-			MovingObjectPosition mop = raytraceLiquid(world, player);
-			if(mop != null && mop.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK) {
-				Block fluidBlock = world.getBlock(mop.blockX, mop.blockY, mop.blockZ);
-				QuenchFluidType quench = QuenchFluidType.fromWorldBlock(fluidBlock);
-				if(quench != null) {
-					event.useBlock = Result.DENY;
-					event.useItem = Result.DENY;
-					event.setCanceled(true);
-					if(!world.isRemote) {
-						performWorldQuench(player, world, held, quench, mop.blockX + 0.5D, mop.blockY + 0.9D, mop.blockZ + 0.5D);
-					}
-				}
-			}
-		}
-	}
-
-	@SubscribeEvent
-	public void onEntityInteract(EntityInteractEvent event) {
-		if(event == null || !(event.target instanceof EntityAnvilSword)) return;
-		EntityPlayer player = event.entityPlayer;
-		EntityAnvilSword mounted = (EntityAnvilSword) event.target;
-		World world = player.worldObj;
-		ItemStack held = player.getHeldItem();
-
-		if(player.isSneaking() && held == null) {
-			event.setCanceled(true);
-			if(!world.isRemote) {
-				retrieveMountedSword(player, mounted);
-			}
-			return;
-		}
-		if(isSmashingHammer(held)) {
-			event.setCanceled(true);
-			if(!world.isRemote) {
-				Block b = world.getBlock(mounted.getAnvilX(), mounted.getAnvilY(), mounted.getAnvilZ());
-				if(b instanceof NTMAnvil) {
-					tryHammerStrike(player, world, (NTMAnvil) b, mounted, held);
-				}
-			}
-		}
-	}
-
-	@SubscribeEvent
-	public void onAttackEntity(AttackEntityEvent event) {
-		if(event == null || !(event.target instanceof EntityAnvilSword)) return;
-		EntityPlayer player = event.entityPlayer;
-		EntityAnvilSword mounted = (EntityAnvilSword) event.target;
-		ItemStack held = player.getHeldItem();
-		event.setCanceled(true);
-		if(!player.worldObj.isRemote && isSmashingHammer(held)) {
-			Block b = player.worldObj.getBlock(mounted.getAnvilX(), mounted.getAnvilY(), mounted.getAnvilZ());
-			if(b instanceof NTMAnvil) {
-				tryHammerStrike(player, player.worldObj, (NTMAnvil) b, mounted, held);
-			}
-		}
-	}
-
-	private static boolean isSmashingHammer(ItemStack stack) {
-		return stack != null && stack.getItem() != null && stack.getItem() == ModItems.smashing_hammer;
-	}
-
-	@SuppressWarnings("unchecked")
-	private static EntityAnvilSword findMountedSword(World world, int ax, int ay, int az) {
-		AxisAlignedBB box = AxisAlignedBB.getBoundingBox(ax, ay + 0.8D, az, ax + 1.0D, ay + 1.8D, az + 1.0D);
-		List<EntityAnvilSword> list = world.getEntitiesWithinAABB(EntityAnvilSword.class, box);
-		if(list == null || list.isEmpty()) return null;
-		for(int i = 0; i < list.size(); i++) {
-			EntityAnvilSword e = list.get(i);
-			if(e != null && !e.isDead) return e;
-		}
-		return null;
-	}
-
-	private static void retrieveMountedSword(EntityPlayer player, EntityAnvilSword mounted) {
-		ItemStack stack = mounted.getSwordStack();
-		if(stack != null) {
-			ItemStack copy = stack.copy();
-			if(player.getHeldItem() == null) {
-				player.inventory.setInventorySlotContents(player.inventory.currentItem, copy);
-			} else if(!player.inventory.addItemStackToInventory(copy)) {
-				player.dropPlayerItemWithRandomChoice(copy, false);
-			}
-			player.inventoryContainer.detectAndSendChanges();
-		}
-		mounted.setDead();
-		player.worldObj.playSoundAtEntity(player, "random.pop", 0.6F, 1.1F);
-	}
-
-	private static void tryHammerStrike(EntityPlayer player, World world, NTMAnvil anvil,
-			EntityAnvilSword mounted, ItemStack hammer) {
-		ItemStack sword = mounted.getSwordStack();
-		if(sword == null || !(sword.getItem() instanceof ItemCustomForgeSword)) return;
-
-		int state = ItemCustomForgeSword.getState(sword);
-		if(state != ItemCustomForgeSword.STATE_RAW_BLANK) {
-			sendNotice(player, EnumChatFormatting.GREEN, "mnga.forgesword.msg.already_forged");
-			return;
-		}
-
-		int reqTier = ItemCustomForgeSword.getReqAnvilTier(sword);
-		if(anvil.tier < reqTier) {
-			world.playSoundEffect(mounted.posX, mounted.posY, mounted.posZ, "random.anvil_land", 0.65F, 0.55F);
-			sendNotice(player, EnumChatFormatting.RED, "mnga.forgesword.msg.anvil_tier_low",
-					Integer.valueOf(reqTier), Integer.valueOf(anvil.tier));
-			return;
-		}
-
-		float temp = ItemCustomForgeSword.getCurrentTempC(sword, world);
-		float plastic = ItemCustomForgeSword.getPlasticThresholdC(sword);
-		if(temp < plastic) {
-			world.playSoundEffect(mounted.posX, mounted.posY, mounted.posZ, "random.anvil_land", 0.55F, 0.65F);
-			sendNotice(player, EnumChatFormatting.YELLOW, "mnga.forgesword.msg.too_cold",
-					Integer.valueOf(Math.round(temp)));
-			return;
-		}
-
-		boolean finished = ItemCustomForgeSword.applyHammerStrike(sword, world);
-		mounted.setSwordStack(sword);
-
-		if(!player.capabilities.isCreativeMode && hammer.isItemStackDamageable()) {
-			hammer.damageItem(1, player);
-		}
-
-		// 火星与铁砧音效
-		world.playSoundEffect(mounted.posX, mounted.posY, mounted.posZ,
-				finished ? "random.anvil_use" : "random.anvil_land",
-				1.0F, finished ? 1.18F : (0.95F + world.rand.nextFloat() * 0.25F));
-		spawnForgeSparks(world, mounted.posX, mounted.posY + 0.08D, mounted.posZ, finished ? 18 : 9);
-
-		if(finished) {
-			sendNotice(player, EnumChatFormatting.GREEN, "mnga.forgesword.msg.forge_complete");
-		} else {
-			ComputedStats st = ItemCustomForgeSword.computeStats(sword);
-			int pct = (st.forgeHits * 100) / Math.max(1, st.forgeMaxHits);
-			sendNotice(player, EnumChatFormatting.GOLD, "mnga.forgesword.msg.forge_progress",
-					Integer.valueOf(pct), Integer.valueOf(Math.round(ItemCustomForgeSword.getCurrentTempC(sword, world))));
-		}
-	}
-
-	private static void performWorldQuench(EntityPlayer player, World world, ItemStack sword,
-			QuenchFluidType quench, double fx, double fy, double fz) {
-		float temp = ItemCustomForgeSword.getCurrentTempC(sword, world);
-		if(temp < MIN_QUENCH_TEMP_C) {
-			sendNotice(player, EnumChatFormatting.YELLOW, "mnga.forgesword.msg.quench_too_cold",
-					Integer.valueOf(Math.round(temp)));
-			return;
-		}
-
-		boolean ok = ItemCustomForgeSword.applyQuench(sword, quench, world, world.rand);
-		world.playSoundEffect(fx, fy, fz, "random.fizz", 1.25F, 0.85F + world.rand.nextFloat() * 0.25F);
-		spawnQuenchSteam(world, fx, fy, fz, ok ? 16 : 24);
-
-		if(!ok) {
-			// 淬裂报废 -> 变为 HBM 废料
-			player.inventory.setInventorySlotContents(player.inventory.currentItem, new ItemStack(ModItems.scrap, 1));
-			player.inventoryContainer.detectAndSendChanges();
-			world.playSoundEffect(fx, fy, fz, "random.break", 1.1F, 0.75F);
-			sendNotice(player, EnumChatFormatting.RED, "mnga.forgesword.msg.quench_cracked");
-		} else {
-			player.inventoryContainer.detectAndSendChanges();
-			world.playSoundEffect(fx, fy, fz, "random.orb", 0.75F, 1.25F);
-			sendNotice(player, EnumChatFormatting.AQUA, "mnga.forgesword.msg.quench_success",
-					new ChatComponentTranslation(quench.getNameKey()));
 		}
 	}
 
@@ -461,36 +214,7 @@ public class ForgeSwordEventHandler {
 		}
 	}
 
-	private static MovingObjectPosition raytraceLiquid(World world, EntityPlayer player) {
-		float pitch = player.rotationPitch;
-		float yaw = player.rotationYaw;
-		double x = player.posX;
-		double y = player.posY + 1.62D - player.yOffset;
-		double z = player.posZ;
-		Vec3 start = Vec3.createVectorHelper(x, y, z);
-		float cosYaw = MathHelper.cos(-yaw * 0.017453292F - (float) Math.PI);
-		float sinYaw = MathHelper.sin(-yaw * 0.017453292F - (float) Math.PI);
-		float cosPitch = -MathHelper.cos(-pitch * 0.017453292F);
-		float sinPitch = MathHelper.sin(-pitch * 0.017453292F);
-		Vec3 end = start.addVector(sinYaw * cosPitch * 4.5D, sinPitch * 4.5D, cosYaw * cosPitch * 4.5D);
-		return world.func_147447_a(start, end, true, false, false);
-	}
-
-	private static void spawnForgeSparks(World world, double x, double y, double z, int count) {
-		if(!(world instanceof WorldServer)) return;
-		WorldServer ws = (WorldServer) world;
-		ws.func_147487_a("lava", x, y, z, count, 0.25D, 0.12D, 0.25D, 0.08D);
-		ws.func_147487_a("flame", x, y, z, count / 2, 0.20D, 0.10D, 0.20D, 0.04D);
-	}
-
-	private static void spawnQuenchSteam(World world, double x, double y, double z, int count) {
-		if(!(world instanceof WorldServer)) return;
-		WorldServer ws = (WorldServer) world;
-		ws.func_147487_a("cloud", x, y, z, count, 0.30D, 0.20D, 0.30D, 0.05D);
-		ws.func_147487_a("splash", x, y, z, count, 0.35D, 0.15D, 0.35D, 0.08D);
-	}
-
-	private static void sendNotice(EntityPlayer player, EnumChatFormatting color, String key, Object... args) {
+	public static void sendNotice(EntityPlayer player, EnumChatFormatting color, String key, Object... args) {
 		if(player == null) return;
 		ChatComponentTranslation msg = new ChatComponentTranslation(key, args);
 		msg.getChatStyle().setColor(color);
@@ -553,9 +277,12 @@ public class ForgeSwordEventHandler {
 			target.maxHurtResistantTime = targetHurts;
 		}
 
-		// 3) 破甲穿刺转化
-		float pierceDmg = dmg * Math.min(0.75F, st.armorPierce * 0.65F);
-		event.ammount = Math.max(1.0F, dmg - pierceDmg);
+		// 3) 破坏危害安全转化（绝对真伤）+ 破甲穿刺转化（绝不引发炸地形）
+		float convTrueDmg = (st.convertedTrueDmgRatio > 0.01F)
+				? (dmg * Math.min(0.35F, st.convertedTrueDmgRatio)) : 0.0F;
+		float remAfterTrue = Math.max(0.0F, dmg - convTrueDmg);
+		float pierceDmg = remAfterTrue * Math.min(0.82F, st.armorPierce * 0.72F);
+		event.ammount = Math.max(1.0F, remAfterTrue - pierceDmg);
 
 		enterSuppress();
 		try {
@@ -563,9 +290,16 @@ public class ForgeSwordEventHandler {
 				target.hurtResistantTime = 0;
 				target.attackEntityFrom(DamageSource.causePlayerDamage(attacker).setDamageBypassesArmor(), pierceDmg);
 			}
+			if(convTrueDmg > 0.4F) {
+				target.hurtResistantTime = 0;
+				target.attackEntityFrom(
+						DamageSource.causePlayerDamage(attacker).setDamageBypassesArmor().setDamageIsAbsolute(),
+						convTrueDmg);
+			}
 
-			// 4) 元素 / 特殊伤害转化
+			// 4) 元素 / 特殊伤害转化 + 继承自原料的 HBM 原生危害命中生效
 			applyAffinityEffect(attacker, target, st, dmg);
+			applyInheritedHazardHit(target, st);
 
 			// 5) 弯曲刃 / 长把顺劈 AoE
 			if(st.blade == SwordPartType.BLADE_CURVED || st.grip == SwordPartType.GRIP_LONG) {
@@ -609,6 +343,29 @@ public class ForgeSwordEventHandler {
 		}
 	}
 
+	/** 将继承自原料的非破坏性 HBM 危害（放射性、迪伽马、高温、致盲）直接施加到受击目标身上。 */
+	private static void applyInheritedHazardHit(EntityLivingBase target, ComputedStats st) {
+		if(target == null || !target.isEntityAlive()) return;
+		// 1) 放射性：U-235 (~9 RAD/击)、Sa-326 (~23 RAD/击)、Au-198 (~47 RAD/击)
+		if(st.hazRad > 0.05F) {
+			float radDose = (float) (4.0D + 16.0D * Math.log10(1.0D + st.hazRad));
+			ContaminationUtil.contaminate(target, HazardType.RADIATION, ContaminationType.CREATIVE, radDose);
+		}
+		// 2) 迪伽马辐射
+		if(st.hazDigamma > 0.001F) {
+			float digDose = Math.min(2.5F, 0.08F + st.hazDigamma * 0.65F);
+			ContaminationUtil.contaminate(target, HazardType.DIGAMMA, ContaminationType.CREATIVE, digDose);
+		}
+		// 3) 高温 / 自燃引燃
+		if(st.hazHot > 0.5F) {
+			target.setFire(Math.min(12, 2 + Math.round(st.hazHot * 0.8F)));
+		}
+		// 4) 致盲
+		if(st.hazBlinding > 0.5F) {
+			target.addPotionEffect(new PotionEffect(Potion.blindness.id, Math.min(100, 30 + Math.round(st.hazBlinding * 10.0F)), 0));
+		}
+	}
+
 	private static void applyAffinityEffect(EntityPlayer attacker, EntityLivingBase target, ComputedStats st, float baseDmg) {
 		if(st.affinity == DamageAffinity.PHYSICAL || st.affinityPower <= 0.05F) return;
 		float p = st.affinityPower;
@@ -619,7 +376,10 @@ public class ForgeSwordEventHandler {
 			target.addPotionEffect(new PotionEffect(Potion.poison.id, 70, p > 0.65F ? 1 : 0));
 			break;
 		case RADIATION:
-			ContaminationUtil.contaminate(target, HazardType.RADIATION, ContaminationType.CREATIVE, 8.0F + 28.0F * p);
+			// 若原料本身已携带强放射性，则由 applyInheritedHazardHit 按真实当量施加，此处仅补充少量基线剂量
+			if(st.hazRad <= 0.05F) {
+				ContaminationUtil.contaminate(target, HazardType.RADIATION, ContaminationType.CREATIVE, 8.0F + 28.0F * p);
+			}
 			break;
 		case FIRE:
 			target.setFire(3 + Math.round(5.0F * p));

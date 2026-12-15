@@ -45,6 +45,8 @@ public class ItemCustomForgeSword extends ItemSword {
 	public static final int STATE_RAW_BLANK = 0;
 	public static final int STATE_FORGED    = 1;
 	public static final int STATE_QUENCHED  = 2;
+	/** 数值/危害缓存版本号：用于自动升级旧存档里已锻造剑的耐久上限与危害词条缓存 */
+	private static final int STAT_VERSION   = 2;
 
 	public static final float AMBIENT_TEMP_C = 20.0F;
 	/** 离开电弧炉后的自然冷却系数（每秒按指数趋近 20°C，高温约 45~65 秒仍保持塑性） */
@@ -81,6 +83,16 @@ public class ItemCustomForgeSword extends ItemSword {
 		public DamageAffinity affinity;
 		public float affinityPower;
 		public float guardDefenseDR;
+		// 继承自原料的非破坏性 HBM 危害
+		public float hazRad;
+		public float hazDigamma;
+		public float hazHot;
+		public float hazBlinding;
+		// 地形破坏类危害安全转化后的战斗属性
+		public float hazDestructive;
+		public float convertedPierceBonus;
+		public float convertedTrueDmgRatio;
+		public float convertedBurstMult = 1.0F;
 	}
 
 	public ItemCustomForgeSword() {
@@ -178,7 +190,49 @@ public class ItemCustomForgeSword extends ItemSword {
 		data.setFloat("QualityMult", 1.0F);
 		data.setString("Quench", QuenchFluidType.NONE.id);
 		data.setInteger("MaxDurability", 200);
+		data.setInteger("StatVer", STAT_VERSION);
+		writeCombinedHazards(data, bp, gp, pp, gdp);
 		return sword;
+	}
+
+	private static float computeShieldFraction(AlloyProfile p) {
+		if(p == null || p.totalCount <= 0 || p.composition == null) return 0.0F;
+		int shielded = 0;
+		for(java.util.Map.Entry<String, Integer> e : p.composition.entrySet()) {
+			String k = e.getKey();
+			if("lead".equals(k) || "bismuth".equals(k) || "threx".equals(k)
+					|| "combine_steel".equals(k) || "tungsten".equals(k) || "tungsten_carbide".equals(k)) {
+				shielded += e.getValue().intValue();
+			}
+		}
+		return (float) shielded / (float) Math.max(1, p.totalCount);
+	}
+
+	private static void writeCombinedHazards(NBTTagCompound data, AlloyProfile bp, AlloyProfile gp,
+			AlloyProfile pp, AlloyProfile gdp) {
+		float wb = (gdp != null) ? 0.60F : 0.68F;
+		float wg = (gdp != null) ? 0.14F : 0.18F;
+		float wp = (gdp != null) ? 0.11F : 0.14F;
+		float wgd = (gdp != null) ? 0.15F : 0.0F;
+
+		float rad = bp.hazRad * wb + gp.hazRad * wg + pp.hazRad * wp + (gdp != null ? gdp.hazRad * wgd : 0.0F);
+		float dig = bp.hazDigamma * wb + gp.hazDigamma * wg + pp.hazDigamma * wp + (gdp != null ? gdp.hazDigamma * wgd : 0.0F);
+		float hot = Math.max(bp.hazHot * 0.85F,
+				bp.hazHot * wb + gp.hazHot * wg + pp.hazHot * wp + (gdp != null ? gdp.hazHot * wgd : 0.0F));
+		float bli = bp.hazBlinding * wb + gp.hazBlinding * wg + pp.hazBlinding * wp + (gdp != null ? gdp.hazBlinding * wgd : 0.0F);
+		float des = bp.hazDestructive * wb + gp.hazDestructive * wg + pp.hazDestructive * wp + (gdp != null ? gdp.hazDestructive * wgd : 0.0F);
+
+		float shield = computeShieldFraction(gp) * 0.16F + computeShieldFraction(pp) * 0.10F
+				+ (gdp != null ? computeShieldFraction(gdp) * 0.18F : 0.0F);
+		shield = Math.max(0.0F, Math.min(0.40F, shield));
+
+		data.setBoolean("HazTracked", true);
+		data.setFloat(HazardTransformerForgeSword.NBT_HAZ_RAD, Math.max(0.0F, rad));
+		data.setFloat(HazardTransformerForgeSword.NBT_HAZ_DIGAMMA, Math.max(0.0F, dig));
+		data.setFloat(HazardTransformerForgeSword.NBT_HAZ_HOT, Math.max(0.0F, hot));
+		data.setFloat(HazardTransformerForgeSword.NBT_HAZ_BLINDING, Math.max(0.0F, bli));
+		data.setFloat(HazardTransformerForgeSword.NBT_HAZ_DESTRUCTIVE, Math.max(0.0F, des));
+		data.setFloat("CarrierRadShield", shield);
 	}
 
 	private static NBTTagCompound copyAlloyOrDefault(ItemStack part) {
@@ -203,7 +257,7 @@ public class ItemCustomForgeSword extends ItemSword {
 
 	public static int getReqAnvilTier(ItemStack stack) {
 		NBTTagCompound data = getData(stack);
-		return data != null ? Math.max(1, Math.min(4, data.getInteger("ReqTier"))) : 1;
+		return data != null ? Math.max(1, Math.min(6, data.getInteger("ReqTier"))) : 1;
 	}
 
 	/** 塑性可锻打下限温度（不展示给玩家，按上限温度 48% 最低 350°C 判定）。 */
@@ -243,30 +297,46 @@ public class ItemCustomForgeSword extends ItemSword {
 		return st == STATE_RAW_BLANK || st == STATE_FORGED;
 	}
 
+	/** 获取在指定阶数锻造砧上的实际所需总锤击数（每高出 2 阶减少 1 锤，保底 5 锤）。 */
+	public static int getEffectiveForgeMaxHits(ItemStack stack, int anvilTier) {
+		NBTTagCompound data = getData(stack);
+		int baseMaxHits = (data != null) ? Math.max(6, data.getInteger("ForgeMaxHits")) : 10;
+		int tierDiff = Math.max(0, anvilTier - getReqAnvilTier(stack));
+		return Math.max(5, baseMaxHits - (tierDiff / 2));
+	}
+
 	/** 推进一次分级铁砧锤击锻打，返回是否刚好完成 100%。 */
 	public static boolean applyHammerStrike(ItemStack stack, World world) {
+		return applyHammerStrike(stack, world, getReqAnvilTier(stack));
+	}
+
+	/** 推进一次分级铁砧锤击锻打（含 6 阶锻造砧超阶红利），返回是否刚好完成 100%。 */
+	public static boolean applyHammerStrike(ItemStack stack, World world, int anvilTier) {
 		NBTTagCompound data = getOrCreateData(stack);
 		float temp = getCurrentTempC(stack, world);
 		float maxTemp = getMaxTempC(stack);
 		float plastic = getPlasticThresholdC(stack);
 
-		// 本锤品质评分：越贴近上限温度而不超温，隐藏锻打品质越高（0.85..1.35）
+		int tierDiff = Math.max(0, anvilTier - getReqAnvilTier(stack));
+		float maxQCap = Math.min(1.50F, 1.35F + 0.03F * tierDiff);
+
+		// 本锤品质评分：越贴近上限温度而不超温，隐藏锻打品质越高（0.85..maxQCap）
 		float ratio = (temp - plastic) / Math.max(1.0F, (maxTemp - plastic));
 		ratio = Math.max(0.0F, Math.min(1.0F, ratio));
-		// 越逼近上限曲线上升越明显（奖励大胆控温！）
-		float hitQuality = 0.85F + 0.50F * (float) Math.pow(ratio, 1.35D);
+		float hitQuality = 0.85F + (maxQCap - 0.85F) * (float) Math.pow(ratio, 1.35D);
 
 		int hits = data.getInteger("ForgeHits") + 1;
-		int maxHits = Math.max(6, data.getInteger("ForgeMaxHits"));
+		int maxHits = getEffectiveForgeMaxHits(stack, anvilTier);
 		float qSum = data.getFloat("QualitySum") + hitQuality;
 		data.setInteger("ForgeHits", Math.min(hits, maxHits));
 		data.setFloat("QualitySum", qSum);
 
-		// 锤击导热略微降温（便于玩家连续敲 8~12 下后可能需要回炉复温或直接趁热淬火）
-		setCurrentTempC(stack, Math.max(AMBIENT_TEMP_C, temp - 18.0F), world);
+		// 超阶红利：每高 1 阶导热降温更慢
+		float coolPerHit = 18.0F * Math.max(0.45F, 1.0F - 0.12F * tierDiff);
+		setCurrentTempC(stack, Math.max(AMBIENT_TEMP_C, temp - coolPerHit), world);
 
 		if(hits >= maxHits) {
-			float avgQ = Math.max(0.85F, Math.min(1.35F, qSum / maxHits));
+			float avgQ = Math.max(0.85F, Math.min(maxQCap, qSum / Math.max(1, hits)));
 			data.setFloat("QualityMult", avgQ);
 			data.setInteger("State", STATE_FORGED);
 			recomputeAndCacheDurability(stack);
@@ -275,8 +345,12 @@ public class ItemCustomForgeSword extends ItemSword {
 		return false;
 	}
 
-	/** 执行流体淬火；返回 true 表示成功淬火，false 表示淬裂报废！ */
 	public static boolean applyQuench(ItemStack stack, QuenchFluidType fluid, World world, java.util.Random rand) {
+		return applyQuench(stack, fluid, fluid != null ? fluid.glowRgb : 0xFFFFFF, world, rand);
+	}
+
+	/** 执行流体淬火；返回 true 表示成功淬火，false 表示淬裂报废！ */
+	public static boolean applyQuench(ItemStack stack, QuenchFluidType fluid, int quenchColor, World world, java.util.Random rand) {
 		if(stack == null || fluid == null || fluid == QuenchFluidType.NONE) return true;
 		ComputedStats st = computeStats(stack);
 		float temp = getCurrentTempC(stack, world);
@@ -286,16 +360,22 @@ public class ItemCustomForgeSword extends ItemSword {
 		}
 		NBTTagCompound data = getOrCreateData(stack);
 		data.setString("Quench", fluid.id);
+		data.setInteger("QuenchColor", quenchColor);
 		data.setInteger("State", STATE_QUENCHED);
 		setCurrentTempC(stack, AMBIENT_TEMP_C, world);
 		recomputeAndCacheDurability(stack);
 		return true;
 	}
 
-	/** 预览/直接写淬火状态（用于工作台预览展示，淬裂掷骰由 ItemCraftedEvent 落地）。 */
 	public static void applyQuenchPreview(ItemStack stack, QuenchFluidType fluid) {
+		applyQuenchPreview(stack, fluid, fluid != null ? fluid.glowRgb : 0xFFFFFF);
+	}
+
+	/** 预览/直接写淬火状态（用于工作台预览展示，淬裂掷骰由 ItemCraftedEvent 落地）。 */
+	public static void applyQuenchPreview(ItemStack stack, QuenchFluidType fluid, int quenchColor) {
 		NBTTagCompound data = getOrCreateData(stack);
 		data.setString("Quench", fluid.id);
+		data.setInteger("QuenchColor", quenchColor);
 		data.setInteger("State", STATE_QUENCHED);
 		data.setFloat("TempC", AMBIENT_TEMP_C);
 		recomputeAndCacheDurability(stack);
@@ -305,6 +385,13 @@ public class ItemCustomForgeSword extends ItemSword {
 		ComputedStats st = computeStats(stack);
 		NBTTagCompound data = getOrCreateData(stack);
 		data.setInteger("MaxDurability", Math.max(100, st.maxDurability));
+		data.setInteger("StatVer", STAT_VERSION);
+		AlloyProfile bp = ForgeMaterialRegistry.computeProfile(data.getCompoundTag("BladeAlloy"));
+		AlloyProfile gp = ForgeMaterialRegistry.computeProfile(data.getCompoundTag("GripAlloy"));
+		AlloyProfile pp = ForgeMaterialRegistry.computeProfile(data.getCompoundTag("PommelAlloy"));
+		AlloyProfile gdp = (data.hasKey("GuardAlloy"))
+				? ForgeMaterialRegistry.computeProfile(data.getCompoundTag("GuardAlloy")) : null;
+		writeCombinedHazards(data, bp, gp, pp, gdp);
 	}
 
 	/** 计算整把剑的综合战斗与工程面板。 */
@@ -350,7 +437,7 @@ public class ItemCustomForgeSword extends ItemSword {
 		out.reqAnvilTier = getReqAnvilTier(stack);
 		out.forgeHits = data.getInteger("ForgeHits");
 		out.forgeMaxHits = Math.max(6, data.getInteger("ForgeMaxHits"));
-		out.qualityMult = data.hasKey("QualityMult") ? Math.max(0.85F, Math.min(1.35F, data.getFloat("QualityMult"))) : 1.0F;
+		out.qualityMult = data.hasKey("QualityMult") ? Math.max(0.85F, Math.min(1.50F, data.getFloat("QualityMult"))) : 1.0F;
 		out.quench = QuenchFluidType.byId(data.getString("Quench"));
 
 		AlloyProfile bp = ForgeMaterialRegistry.computeProfile(data.getCompoundTag("BladeAlloy"));
@@ -359,11 +446,18 @@ public class ItemCustomForgeSword extends ItemSword {
 		AlloyProfile gdp = (out.guard != null && data.hasKey("GuardAlloy"))
 				? ForgeMaterialRegistry.computeProfile(data.getCompoundTag("GuardAlloy")) : null;
 
-		// 部件材质权重：剑刃主导伤害与破甲，把手/托手/护手主导攻速、韧性与稳定度
-		float baseAtk = bp.attack * bp.massBonusMult * 0.72F
-				+ gp.attack * gp.massBonusMult * 0.12F
-				+ pp.attack * pp.massBonusMult * 0.08F
-				+ (gdp != null ? gdp.attack * gdp.massBonusMult * 0.08F : bp.attack * 0.06F);
+		// 部件材质权重：剑刃主导伤害与破甲（78%~82%），把手/托手/护手主导攻速、韧性、稳定度与辐射屏蔽
+		float baseAtk;
+		if(gdp != null) {
+			baseAtk = bp.attack * bp.massBonusMult * 0.78F
+					+ gp.attack * gp.massBonusMult * 0.09F
+					+ pp.attack * pp.massBonusMult * 0.06F
+					+ gdp.attack * gdp.massBonusMult * 0.07F;
+		} else {
+			baseAtk = bp.attack * bp.massBonusMult * 0.82F
+					+ gp.attack * gp.massBonusMult * 0.11F
+					+ pp.attack * pp.massBonusMult * 0.07F;
+		}
 
 		float shapeDmgMult = out.blade.damageMod
 				* (1.0F + out.grip.damageMod + out.pommel.damageMod + (out.guard != null ? out.guard.damageMod : 0.04F));
@@ -384,15 +478,46 @@ public class ItemCustomForgeSword extends ItemSword {
 		stab *= out.blade.stabilityMod;
 		stab += out.grip.stabilityMod + out.pommel.stabilityMod + (out.guard != null ? out.guard.stabilityMod : -0.04F);
 
+		// 汇总继承危害与破坏转化加成
+		float wb = (gdp != null) ? 0.60F : 0.68F;
+		float wg = (gdp != null) ? 0.14F : 0.18F;
+		float wp = (gdp != null) ? 0.11F : 0.14F;
+		float wgd = (gdp != null) ? 0.15F : 0.0F;
+		out.hazRad = bp.hazRad * wb + gp.hazRad * wg + pp.hazRad * wp + (gdp != null ? gdp.hazRad * wgd : 0.0F);
+		out.hazDigamma = bp.hazDigamma * wb + gp.hazDigamma * wg + pp.hazDigamma * wp + (gdp != null ? gdp.hazDigamma * wgd : 0.0F);
+		out.hazHot = Math.max(bp.hazHot * 0.85F,
+				bp.hazHot * wb + gp.hazHot * wg + pp.hazHot * wp + (gdp != null ? gdp.hazHot * wgd : 0.0F));
+		out.hazBlinding = bp.hazBlinding * wb + gp.hazBlinding * wg + pp.hazBlinding * wp + (gdp != null ? gdp.hazBlinding * wgd : 0.0F);
+		out.hazDestructive = bp.hazDestructive * wb + gp.hazDestructive * wg + pp.hazDestructive * wp + (gdp != null ? gdp.hazDestructive * wgd : 0.0F);
+
+		if(out.hazDestructive > 0.05F) {
+			float norm = (float) Math.min(1.0D, Math.log10(1.0D + out.hazDestructive * 1.4D) / 2.1D);
+			out.convertedPierceBonus = norm * 0.34F;
+			out.convertedTrueDmgRatio = norm * 0.26F;
+			out.convertedBurstMult = 1.0F + norm * 0.28F;
+		} else {
+			out.convertedPierceBonus = 0.0F;
+			out.convertedTrueDmgRatio = 0.0F;
+			out.convertedBurstMult = 1.0F;
+		}
+
 		QuenchFluidType q = (out.state == STATE_QUENCHED) ? out.quench : QuenchFluidType.NONE;
-		float finalAtk = baseAtk * shapeDmgMult * out.qualityMult * q.damageMult;
-		pierce = Math.min(0.85F, pierce + q.pierceBonus);
+		float finalAtk = baseAtk * shapeDmgMult * out.qualityMult * q.damageMult * out.convertedBurstMult;
+		pierce = Math.min(0.90F, pierce + q.pierceBonus + out.convertedPierceBonus);
 		stab = Math.max(0.15F, stab + q.stabilityDelta);
 
-		// 耐久计算（风冷享受高耐久 1.25x，油淬 1.32x，低温/迪伽马变脆）
-		float durBase = 360.0F * tough * out.blade.durabilityMod
+		// 耐久计算（对齐 HBM 原版阶梯：钢 ~1200、CMB ~10000、Sa326+Au198 ~9000~12000、双中子素/Tc388 30000+）
+		float durWeighted;
+		if(gdp != null) {
+			durWeighted = bp.baseDurability * 0.68F + gp.baseDurability * 0.13F
+					+ pp.baseDurability * 0.08F + gdp.baseDurability * 0.11F;
+		} else {
+			durWeighted = bp.baseDurability * 0.74F + gp.baseDurability * 0.15F
+					+ pp.baseDurability * 0.11F;
+		}
+		float durBase = durWeighted * out.blade.durabilityMod
 				* (1.0F + out.grip.durabilityMod + out.pommel.durabilityMod + (out.guard != null ? out.guard.durabilityMod : 0.0F))
-				* (0.85F + 0.35F * bp.massBonusMult)
+				* (0.90F + 0.25F * bp.massBonusMult)
 				* out.qualityMult
 				* q.durabilityMult;
 
@@ -413,7 +538,7 @@ public class ItemCustomForgeSword extends ItemSword {
 		out.armorPierce = (out.state == STATE_RAW_BLANK) ? 0.0F : pierce;
 		out.toughness = tough;
 		out.stability = stab;
-		out.maxDurability = (out.state == STATE_RAW_BLANK) ? 200 : Math.max(180, Math.min(16000, Math.round(durBase)));
+		out.maxDurability = (out.state == STATE_RAW_BLANK) ? 200 : Math.max(250, Math.min(50000, Math.round(durBase)));
 		out.affinity = (out.state == STATE_RAW_BLANK) ? DamageAffinity.PHYSICAL : aff;
 		out.affinityPower = (out.state == STATE_RAW_BLANK) ? 0.0F : affPow;
 
@@ -433,8 +558,11 @@ public class ItemCustomForgeSword extends ItemSword {
 	@Override
 	public int getMaxDamage(ItemStack stack) {
 		NBTTagCompound data = getData(stack);
-		if(data != null && data.hasKey("MaxDurability")) {
-			return Math.max(100, data.getInteger("MaxDurability"));
+		if(data != null) {
+			if(data.getInteger("StatVer") >= STAT_VERSION && data.hasKey("MaxDurability")) {
+				return Math.max(100, data.getInteger("MaxDurability"));
+			}
+			return Math.max(100, computeStats(stack).maxDurability);
 		}
 		return 500;
 	}
@@ -442,9 +570,12 @@ public class ItemCustomForgeSword extends ItemSword {
 	@Override
 	public void onUpdate(ItemStack stack, World world, Entity entity, int slot, boolean isCurrentItem) {
 		if(world == null || world.isRemote) return;
+		NBTTagCompound data = getData(stack);
+		if(data != null && (data.getInteger("StatVer") < STAT_VERSION || !data.getBoolean("HazTracked"))) {
+			recomputeAndCacheDurability(stack);
+		}
 		// 每秒刷新一次自然降温（仅在温度高于常温时写入，避免手持物品抖动）
 		if((world.getTotalWorldTime() % 20L) == 0L) {
-			NBTTagCompound data = getData(stack);
 			if(data != null && data.getFloat("TempC") > AMBIENT_TEMP_C + 0.5F) {
 				float now = getCurrentTempC(stack, world);
 				setCurrentTempC(stack, now, world);
@@ -513,7 +644,6 @@ public class ItemCustomForgeSword extends ItemSword {
 			return guardId >= 0;
 		}
 		if(pass == 4) {
-			if(getClientTempC(stack) >= 450.0F) return true;
 			return data != null && data.getInteger("State") == STATE_QUENCHED
 					&& QuenchFluidType.byId(data.getString("Quench")) != QuenchFluidType.NONE;
 		}
@@ -536,8 +666,6 @@ public class ItemCustomForgeSword extends ItemSword {
 		case 2: return safePartIcon(bladeId);
 		case 3: return (guardId >= 0) ? safePartIcon(guardId) : this.emptyIcon;
 		case 4:
-			float temp = getClientTempC(stack);
-			if(temp >= 450.0F) return this.hotOverlayIcon;
 			if(data != null && data.getInteger("State") == STATE_QUENCHED
 					&& QuenchFluidType.byId(data.getString("Quench")) != QuenchFluidType.NONE) {
 				return this.quenchOverlayIcon;
@@ -554,33 +682,38 @@ public class ItemCustomForgeSword extends ItemSword {
 		return this.partIcons[id];
 	}
 
+	public static float getHeatFraction(ItemStack stack, World world) {
+		float temp = getCurrentTempC(stack, world);
+		float maxT = getMaxTempC(stack);
+		return Math.max(0.0F, Math.min(1.0F, (temp - 420.0F) / Math.max(200.0F, maxT - 420.0F)));
+	}
+
 	@Override
 	@SideOnly(Side.CLIENT)
 	public int getColorFromItemStack(ItemStack stack, int pass) {
 		NBTTagCompound data = getData(stack);
-		float temp = getClientTempC(stack);
-		float maxT = getMaxTempC(stack);
-		float heatFrac = Math.max(0.0F, Math.min(1.0F, (temp - 420.0F) / Math.max(200.0F, maxT - 420.0F)));
+		float heatFrac = getHeatFraction(stack, (Minecraft.getMinecraft() != null) ? Minecraft.getMinecraft().theWorld : null);
+		float heatAmt = heatFrac * 0.78F;
 
 		int baseColor;
 		switch(pass) {
 		case 0:
 			baseColor = (data != null && data.hasKey("PommelRGB")) ? data.getInteger("PommelRGB") : 0xB8C0CA;
-			return blendHeatColor(baseColor, heatFrac * 0.45F);
+			return blendHeatColor(baseColor, heatAmt);
 		case 1:
 			baseColor = (data != null && data.hasKey("GripRGB")) ? data.getInteger("GripRGB") : 0x9C7856;
-			return blendHeatColor(baseColor, heatFrac * 0.35F);
+			return blendHeatColor(baseColor, heatAmt);
 		case 2:
 			baseColor = (data != null && data.hasKey("BladeRGB")) ? data.getInteger("BladeRGB") : 0xCCD6E2;
-			return blendHeatColor(baseColor, heatFrac * 0.72F);
+			return blendHeatColor(baseColor, heatAmt);
 		case 3:
 			baseColor = (data != null && data.hasKey("GuardRGB")) ? data.getInteger("GuardRGB") : 0xD2AF5A;
-			return blendHeatColor(baseColor, heatFrac * 0.50F);
+			return blendHeatColor(baseColor, heatAmt);
 		case 4:
-			if(temp >= 450.0F) {
-				return computeIncandescentColor(heatFrac);
-			}
 			if(data != null && data.getInteger("State") == STATE_QUENCHED) {
+				if(data.hasKey("QuenchColor")) {
+					return data.getInteger("QuenchColor");
+				}
 				return QuenchFluidType.byId(data.getString("Quench")).glowRgb;
 			}
 			return 0xFFFFFF;
@@ -687,6 +820,13 @@ public class ItemCustomForgeSword extends ItemSword {
 						"mnga.forgesword.tooltip.affinity_line",
 						StatCollector.translateToLocal(st.affinity.getLangKey()),
 						String.format(Locale.ROOT, "%.0f%%", Float.valueOf(st.affinityPower * 100.0F))));
+			}
+			if(st.hazDestructive > 0.05F) {
+				list.add(EnumChatFormatting.LIGHT_PURPLE + StatCollector.translateToLocalFormatted(
+						"mnga.forgesword.tooltip.destructive_conv",
+						String.format(Locale.ROOT, "%.0f%%", Float.valueOf(st.convertedPierceBonus * 100.0F)),
+						String.format(Locale.ROOT, "%.0f%%", Float.valueOf(st.convertedTrueDmgRatio * 100.0F)),
+						String.format(Locale.ROOT, "%.0f%%", Float.valueOf((st.convertedBurstMult - 1.0F) * 100.0F))));
 			}
 			if(st.stability < 0.72F) {
 				list.add(EnumChatFormatting.DARK_RED + StatCollector.translateToLocal("mnga.forgesword.tooltip.unstable_warn"));

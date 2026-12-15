@@ -231,11 +231,11 @@ public final class IndustrialFermenterRecipes {
 				new ItemStack(ModItems.powder_ash, 2), null,
 				new FluidStack(Fluids.BIOGAS, 900), new FluidStack(Fluids.ETHANOL, 400),
 				240, 120L);
-		// 压缩生物质 + 水 → 生物原油 + 沼气 + 肥料
+		// 压缩生物质 + 水 → 生物原油 + 二氧化碳 + 肥料（不产沼气，防止与凝固机 250 mB 沼气 → 4× 压缩生物质形成无限闭环）
 		if(ModFluids.BIO_CRUDE.type != null) {
 			add(new ItemStack(ModItems.biomass_compressed, 4), new FluidStack(Fluids.WATER, 1000),
 					new ItemStack(ModItems.powder_fertilizer, 2), null,
-					new FluidStack(ModFluids.BIO_CRUDE.type, 1000), new FluidStack(Fluids.BIOGAS, 600),
+					new FluidStack(ModFluids.BIO_CRUDE.type, 1000), new FluidStack(Fluids.CARBONDIOXIDE, 500),
 					320, 200L);
 		}
 		// 锯末 + 硫酸 → 木浆 + 甲醇

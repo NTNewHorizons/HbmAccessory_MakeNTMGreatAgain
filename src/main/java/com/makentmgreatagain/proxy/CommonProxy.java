@@ -94,9 +94,6 @@ public class CommonProxy {
         cpw.mods.fml.common.registry.EntityRegistry.registerModEntity(
                 com.makentmgreatagain.herosword.EntityHeroSlashWave.class,
                 "mnga_hero_slash_wave", 16, MakeNTMGreatAgain.instance, 96, 20, false);
-        cpw.mods.fml.common.registry.EntityRegistry.registerModEntity(
-                com.makentmgreatagain.forgesword.EntityAnvilSword.class,
-                "mnga_anvil_sword", 17, MakeNTMGreatAgain.instance, 64, 5, false);
     }
 
     /** 主初始化：注册本模组自己的合成配方（原版工作台配方，不依赖 HBM）。 */
@@ -262,6 +259,7 @@ public class CommonProxy {
         // 必须在 HBM 把所有 hazard 注册完之后做，postInit 是能拿到完整注册表的最早时机。
         com.makentmgreatagain.hazard.CompositeTankHazardGuard.install();
         com.makentmgreatagain.hazard.HazardTransformerBrewBottle.install();
+        com.makentmgreatagain.forgesword.HazardTransformerForgeSword.install();
         com.makentmgreatagain.init.ModItems.registerRTGHazards();
         NTMCompat.init();
         // ===== 流体冷却机配对表 =====
