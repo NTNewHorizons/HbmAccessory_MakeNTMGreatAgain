@@ -77,7 +77,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 
     public static final String MODID = "makentmgreatagain";
     public static final String NAME = "Make NTM Great Again";
-    public static final String VERSION = "1.0.454_5894-5853H261";
+    public static final String VERSION = "1.0.46_5894-5853H261";
 
     /** 统一用这个 logger 打日志，输出会带上模组名，比 System.out.println 好排查。 */
     public static final Logger LOG = LogManager.getLogger(NAME);
@@ -601,6 +601,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 					ModRecipes.addCoreLineVanillaRecipes();// 地核线：铁晶体电解（幂等put）
 				}
 				if(recipeClassName.equals("AnvilRecipes")) {
+					com.makentmgreatagain.forgesword.ForgeSwordRecipes.registerAnvilRecipes();
 					com.makentmgreatagain.recipes.StoneBrickRecipeCompat.patchAnvilRecipes();
 					AnvilAssemblyTemplates.register();
 				}

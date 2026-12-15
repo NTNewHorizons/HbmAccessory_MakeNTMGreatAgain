@@ -94,6 +94,9 @@ public class CommonProxy {
         cpw.mods.fml.common.registry.EntityRegistry.registerModEntity(
                 com.makentmgreatagain.herosword.EntityHeroSlashWave.class,
                 "mnga_hero_slash_wave", 16, MakeNTMGreatAgain.instance, 96, 20, false);
+        cpw.mods.fml.common.registry.EntityRegistry.registerModEntity(
+                com.makentmgreatagain.forgesword.EntityAnvilSword.class,
+                "mnga_anvil_sword", 17, MakeNTMGreatAgain.instance, 64, 5, false);
     }
 
     /** 主初始化：注册本模组自己的合成配方（原版工作台配方，不依赖 HBM）。 */
@@ -105,6 +108,11 @@ public class CommonProxy {
         ModRecipes.init();
         com.makentmgreatagain.herosword.HeroSwordRecipes.registerStaticRecipes();
         MinecraftForge.EVENT_BUS.register(new com.makentmgreatagain.herosword.HeroSwordWorldEvents());
+        com.makentmgreatagain.forgesword.ForgeSwordRecipes.registerStaticRecipes();
+        com.makentmgreatagain.forgesword.ForgeSwordEventHandler forgeSwordHandler =
+                new com.makentmgreatagain.forgesword.ForgeSwordEventHandler();
+        MinecraftForge.EVENT_BUS.register(forgeSwordHandler);
+        cpw.mods.fml.common.FMLCommonHandler.instance().bus().register(forgeSwordHandler);
         cpw.mods.fml.common.registry.GameRegistry.addRecipe(new com.makentmgreatagain.brew.RecipeBlindBottle());
         net.minecraftforge.oredict.RecipeSorter.register(
                 "makentmgreatagain:blind_bottle",
@@ -285,6 +293,7 @@ public class CommonProxy {
         com.makentmgreatagain.recipes.RecipeLedger.get().begin();
         ModRecipes.injectAllFallback();
         com.makentmgreatagain.herosword.HeroSwordRecipes.registerAllMachineRecipesFallback();
+        com.makentmgreatagain.forgesword.ForgeSwordRecipes.registerAnvilRecipes();
         com.makentmgreatagain.recipes.RecipeLedger.get().end();
         // 所有配方（本体化工厂 + 热解炉附属配方 + 独占配方）都就绪后，重建大型机的配方表。
         // NEI 插件可能更早拿过这张表，但拿到的是同一个实例，重建后内容会一起刷新。

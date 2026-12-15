@@ -45,4 +45,12 @@ public class ElectrodeHook {
 		Item cmb = com.makentmgreatagain.init.ModItems.cmb_electrode;
 		return cmb != null && stack.getItem() == cmb;
 	}
+
+	/**
+	 * 判断是否为可入炉控温加热的定制锻刀剑胚（放行电弧炉 4×5 熔炼槽位 SlotArcFurnace.isItemValid）。
+	 */
+	public static boolean isHeatableForgeSword(Object obj) {
+		if (!(obj instanceof ItemStack)) return false;
+		return com.makentmgreatagain.forgesword.ItemCustomForgeSword.isHeatable((ItemStack) obj);
+	}
 }

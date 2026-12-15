@@ -1005,6 +1005,7 @@ desc.gui.satdock.desc=§bSat ID§r$Requires linked miner sat chip.$Cargo ship wi
 desc.gui.satlinker.chip=§2Linking§r$The first slot will copy the satellite/chip's$frequency and paste it to the second slot.
 desc.gui.satlinker.random=§bSetup§r$The third slot will randomize the$satellite/chip's frequency.
 desc.gui.soyuz.cargo=§4Cargo Mode$Drops cargo via parachute$over the designator's coordinates.$The Soyuz can be reused.
+desc.gui.soyuz.desc=Designator for Cargo Mode only$Payload for Satellite Mode
 desc.gui.soyuz.fueling=Fueling
 desc.gui.soyuz.idle=Idle
 desc.gui.soyuz.loading=Loading

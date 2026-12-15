@@ -256,6 +256,9 @@ public class ClientProxy extends CommonProxy {
         cpw.mods.fml.client.registry.RenderingRegistry.registerEntityRenderingHandler(
                 com.makentmgreatagain.herosword.EntityHeroSlashWave.class,
                 new com.makentmgreatagain.herosword.RenderHeroSlashWave());
+        cpw.mods.fml.client.registry.RenderingRegistry.registerEntityRenderingHandler(
+                com.makentmgreatagain.forgesword.EntityAnvilSword.class,
+                new com.makentmgreatagain.forgesword.RenderAnvilSword());
 
         // 弃用单方块电容：用附属自己的 OBJ 模型与五面贴图渲染，不依赖原版 RenderCapacitor
         com.makentmgreatagain.blocks.BlockAddonCapacitor.renderID =
@@ -747,6 +750,11 @@ public class ClientProxy extends CommonProxy {
         // 英雄剑 16 阶成长武器 + 7 款中间剑坯：原版星辉剑同款 32×32 像素挤出渲染
         com.makentmgreatagain.herosword.ItemRendererHeroSword heroSwordRenderer =
                 new com.makentmgreatagain.herosword.ItemRendererHeroSword();
+        if(com.makentmgreatagain.forgesword.ForgeSwordItems.custom_forge_sword != null) {
+            MinecraftForgeClient.registerItemRenderer(
+                    com.makentmgreatagain.forgesword.ForgeSwordItems.custom_forge_sword,
+                    new com.makentmgreatagain.forgesword.ItemRendererCustomForgeSword());
+        }
         for(com.makentmgreatagain.herosword.ItemHeroSword sw : com.makentmgreatagain.herosword.HeroSwordItems.getAllSwords()) {
             MinecraftForgeClient.registerItemRenderer(sw, heroSwordRenderer);
         }

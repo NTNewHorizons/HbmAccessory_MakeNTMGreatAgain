@@ -626,8 +626,8 @@ public class EuropaFishSpawner {
 		if(world.difficultySetting == net.minecraft.world.EnumDifficulty.PEACEFUL) return;
 		if(rand.nextInt(3) != 0) return;
 
-		// 骨棘酸蛛刷新率下调 >65%：外层 1/3 再叠加 1/3 节流（平均 18 秒尝试一次）、范围扩至 88 格且上限降至 2 只
-		if(rand.nextInt(3) == 0) {
+		// 骨棘酸蛛刷新概率再降低 65%（外层 1/3 + 内层 1/3 × 0.35 ≈ 3.9%/2s，平均 ~51 秒尝试一次）
+		if(rand.nextInt(3) == 0 && rand.nextFloat() < 0.35F) {
 			AxisAlignedBB spiderBox = AxisAlignedBB.getBoundingBox(
 					player.posX - 88.0D, 1.0D, player.posZ - 88.0D,
 					player.posX + 88.0D, 160.0D, player.posZ + 88.0D);
@@ -704,16 +704,36 @@ public class EuropaFishSpawner {
 		}
 
 		// 2) 荒岩与高污染区 -> 蚀雾捕酸笼（110 HP 扎根捕食植物，96 格内至多 3 株，高污染区刷新概率翻倍）
+		//    仅在远离初始基地（>64 格）的自然欧罗巴岩面刷新，且严禁在已驯服捕酸笼 64 格范围内刷新野生株
 		boolean highPoll = EuropaPollutionHelper.isHighPollution(world, sx, sy, sz);
-		if(rand.nextInt(highPoll ? 4 : 9) == 0 && hasClearHeadroom(world, sx, sy, sz, 1, 3)) {
+		if(rand.nextInt(highPoll ? 4 : 9) == 0
+				&& (long) sx * (long) sx + (long) sz * (long) sz > 64L * 64L
+				&& isNaturalEuropaRock(ground)
+				&& hasClearHeadroom(world, sx, sy, sz, 1, 3)) {
 			AxisAlignedBB box = AxisAlignedBB.getBoundingBox(
-					player.posX - 96.0D, 1.0D, player.posZ - 96.0D,
-					player.posX + 96.0D, 160.0D, player.posZ + 96.0D);
+					sx - 96.0D, 1.0D, sz - 96.0D,
+					sx + 96.0D, 160.0D, sz + 96.0D);
 			List<EntityAcidPitcher> pitchers = world.getEntitiesWithinAABB(EntityAcidPitcher.class, box);
 			int wildCount = 0;
 			if(pitchers != null) {
 				for(int i = 0; i < pitchers.size(); i++) {
-					if(!pitchers.get(i).isTamed()) wildCount++;
+					EntityAcidPitcher existing = pitchers.get(i);
+					if(existing == null || !existing.isEntityAlive()) continue;
+					double dx = existing.posX - (sx + 0.5D);
+					double dz = existing.posZ - (sz + 0.5D);
+					double horizDistSq = dx * dx + dz * dz;
+					if(existing.isTamed()) {
+						// 任何驯服捕酸笼 64 格范围内绝不刷新野生株
+						if(horizDistSq <= 64.0D * 64.0D) {
+							return;
+						}
+					} else {
+						// 野生株之间保持至少 24 格间距，避免扎堆
+						if(horizDistSq <= 24.0D * 24.0D) {
+							return;
+						}
+						wildCount++;
+					}
 				}
 			}
 			if(wildCount < MAX_ACID_PITCHER) {
@@ -724,6 +744,16 @@ public class EuropaFishSpawner {
 				}
 			}
 		}
+	}
+
+	/** 仅允许在自然欧罗巴岩面上刷出野生捕酸笼，禁止在玩家建造的混凝土/钢块地面上生长。 */
+	private static boolean isNaturalEuropaRock(Block b) {
+		if(b == null) return false;
+		if(ModBlocks.eeloo_rock != null && b == ModBlocks.eeloo_rock) return true;
+		if(com.hbm.blocks.ModBlocks.basalt != null && b == com.hbm.blocks.ModBlocks.basalt) return true;
+		if(com.hbm.blocks.ModBlocks.stone_gneiss != null && b == com.hbm.blocks.ModBlocks.stone_gneiss) return true;
+		if(com.hbm.blocks.ModBlocks.stone_resource != null && b == com.hbm.blocks.ModBlocks.stone_resource) return true;
+		return false;
 	}
 
 	/** 校验以 (cx, groundY, cz) 为中心的 5×5 区域是否全为裸露 HBM 石灰石地表（允许 ±1 格缓坡）。 */

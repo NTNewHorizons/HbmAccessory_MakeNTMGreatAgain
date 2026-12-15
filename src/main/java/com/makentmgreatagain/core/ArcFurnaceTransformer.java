@@ -23,6 +23,7 @@ public class ArcFurnaceTransformer implements IClassTransformer {
 	};
 
 	private static final String DAMAGE_CLASS = "com.hbm.items.machine.ItemArcElectrode";
+	private static final String SLOT_CLASS = "com.hbm.inventory.container.ContainerMachineArcFurnaceLarge$SlotArcFurnace";
 
 	@Override
 	public byte[] transform(String name, String transformedName, byte[] basicClass) {
@@ -33,6 +34,7 @@ public class ArcFurnaceTransformer implements IClassTransformer {
 				if (transformedName.equals(target)) return patchChecks(basicClass, transformedName);
 			}
 			if (transformedName.equals(DAMAGE_CLASS)) return patchDamage(basicClass);
+			if (transformedName.equals(SLOT_CLASS)) return patchSlotValid(basicClass);
 		} catch (Throwable t) {
 			// 兜底：换了 HBM 版本、字节码模式对不上时，放弃补丁返回原字节码，
 			// 而不是让异常冒到 LaunchWrapper 导致游戏启动直接崩溃
@@ -127,6 +129,51 @@ public class ArcFurnaceTransformer implements IClassTransformer {
 			return bytes;
 		}
 		System.out.println("[MakeNTMGreatAgain] ItemArcElectrode.damage 已短路，CMB 电极无耐久");
+
+		ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
+		node.accept(writer);
+		return writer.toByteArray();
+	}
+
+	/** 规则三：SlotArcFurnace.isItemValid(ItemStack) 开头放行可加热的定制锻刀剑胚 */
+	private byte[] patchSlotValid(byte[] bytes) {
+		ClassReader reader = new ClassReader(bytes);
+		ClassNode node = new ClassNode();
+		reader.accept(node, 0);
+
+		boolean done = false;
+		for (MethodNode m : node.methods) {
+			if (!m.desc.endsWith(")Z")) continue;
+			if (org.objectweb.asm.Type.getArgumentTypes(m.desc).length != 1) continue;
+			if (!m.name.equals("isItemValid") && !m.name.equals("func_75214_a") && !m.name.equals("a")) continue;
+
+			AbstractInsnNode first = m.instructions.getFirst();
+			while (first != null && (first instanceof LabelNode || first instanceof LineNumberNode)) {
+				first = first.getNext();
+			}
+			if (first == null) continue;
+
+			LabelNode cont = new LabelNode();
+			InsnList ins = new InsnList();
+			ins.add(new VarInsnNode(Opcodes.ALOAD, 1));
+			ins.add(new MethodInsnNode(Opcodes.INVOKESTATIC, HOOK,
+				"isHeatableForgeSword", "(Ljava/lang/Object;)Z", false));
+			ins.add(new JumpInsnNode(Opcodes.IFEQ, cont));
+			ins.add(new InsnNode(Opcodes.ICONST_1));
+			ins.add(new InsnNode(Opcodes.IRETURN));
+			ins.add(cont);
+			ins.add(new FrameNode(Opcodes.F_SAME, 0, null, 0, null));
+
+			m.instructions.insertBefore(first, ins);
+			done = true;
+			break;
+		}
+
+		if (!done) {
+			System.out.println("[MakeNTMGreatAgain] 警告: 未找到 SlotArcFurnace.isItemValid，定制剑胚将仅能从队列送入");
+			return bytes;
+		}
+		System.out.println("[MakeNTMGreatAgain] SlotArcFurnace.isItemValid 已放行定制锻刀剑胚");
 
 		ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
 		node.accept(writer);

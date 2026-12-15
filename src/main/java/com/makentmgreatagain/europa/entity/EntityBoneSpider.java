@@ -139,7 +139,7 @@ public class EntityBoneSpider extends EntityMob {
 		// 机动性提高 1 倍（×2.0）：0.33 -> 0.66
 		this.getEntityAttribute(SharedMonsterAttributes.movementSpeed).setBaseValue(0.66D);
 		this.getEntityAttribute(SharedMonsterAttributes.attackDamage).setBaseValue(9.0D);
-		this.getEntityAttribute(SharedMonsterAttributes.followRange).setBaseValue(32.0D);
+		this.getEntityAttribute(SharedMonsterAttributes.followRange).setBaseValue(22.0D);
 		this.getEntityAttribute(SharedMonsterAttributes.knockbackResistance).setBaseValue(0.55D);
 	}
 
@@ -564,7 +564,7 @@ public class EntityBoneSpider extends EntityMob {
 				this.attackEntityAsMob(target);
 			}
 
-			if(distSq > 2.2D || !inBiteArc) {
+			if(distSq > 1.75D || !inBiteArc) {
 				wantMove = true;
 			}
 		} else {
@@ -1203,16 +1203,16 @@ public class EntityBoneSpider extends EntityMob {
 		double dy = ty - cy;
 		double dz = tz - cz;
 		double distSq = dx * dx + dy * dy + dz * dz;
-		if(distSq > 9.6D) return false;
+		if(distSq > 4.41D) return false;
 
-		// 检查从口器前端（沿 F 偏移 1.05 格）到目标的咬合距离
-		double mouthX = cx + this.srvFwdX * 1.05D;
-		double mouthY = cy + this.srvFwdY * 1.05D;
-		double mouthZ = cz + this.srvFwdZ * 1.05D;
+		// 检查从口器前端（沿 F 偏移 0.90 格）到目标的贴身咬合距离（1.30 格）
+		double mouthX = cx + this.srvFwdX * 0.90D;
+		double mouthY = cy + this.srvFwdY * 0.90D;
+		double mouthZ = cz + this.srvFwdZ * 0.90D;
 		double mdx = tx - mouthX;
 		double mdy = ty - mouthY;
 		double mdz = tz - mouthZ;
-		if(mdx * mdx + mdy * mdy + mdz * mdz > 2.25D * 2.25D) return false;
+		if(mdx * mdx + mdy * mdy + mdz * mdz > 1.30D * 1.30D) return false;
 
 		return isMouthAlignedWithTarget(dx, dy, dz, 0.80D, 0.55D);
 	}
@@ -1243,8 +1243,8 @@ public class EntityBoneSpider extends EntityMob {
 		double distSq = this.getDistanceSqToEntity(target);
 		boolean enraged = isEnraged();
 
-		// 中距离（5.0 ~ 13.0 格）正面猛扑（必须嘴部正对目标才扑击；速度与频次配合双倍机动增强）
-		if(this.pounceCooldown <= 0 && isAttachedToSurface() && distSq >= 25.0D && distSq <= 169.0D
+		// 中近距离（4.0 ~ 8.0 格）正面猛扑（必须嘴部正对目标才扑击）
+		if(this.pounceCooldown <= 0 && isAttachedToSurface() && distSq >= 16.0D && distSq <= 64.0D
 				&& this.canEntityBeSeen(target)) {
 			double dx = target.posX - this.posX;
 			double dy = (target.posY + 0.5D) - (this.posY + this.height * 0.5D);
@@ -1255,8 +1255,8 @@ public class EntityBoneSpider extends EntityMob {
 			double horiz = Math.sqrt(dx * dx + dz * dz);
 			if(horiz > 0.1D) {
 				// 按目标水平距离自适应弹道初速，避免近距离一扑直接飞过头顶冲上高空
-				double basePower = MathHelper.clamp_double(horiz / 7.5D, 0.62D, 1.05D);
-				double power = enraged ? Math.min(1.18D, basePower * 1.12D) : basePower;
+				double basePower = MathHelper.clamp_double(horiz / 7.5D, 0.52D, 0.88D);
+				double power = enraged ? Math.min(1.02D, basePower * 1.12D) : basePower;
 				double wallPush = (this.srvNormY < 0.70D) ? 0.18D : 0.0D;
 				this.motionX = (dx / horiz) * power + this.srvNormX * wallPush;
 				this.motionZ = (dz / horiz) * power + this.srvNormZ * wallPush;
