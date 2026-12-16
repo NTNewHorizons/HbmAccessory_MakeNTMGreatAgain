@@ -771,6 +771,12 @@ public class ClientProxy extends CommonProxy {
                     com.makentmgreatagain.forgesword.TileEntityForgeAnvil.class,
                     new com.makentmgreatagain.forgesword.RenderForgeAnvil());
         }
+        if(ModBlocks.orbital_drop_beacon != null) {
+            int dropBeaconRenderId = cpw.mods.fml.client.registry.RenderingRegistry.getNextAvailableRenderId();
+            com.makentmgreatagain.europa.BlockOrbitalDropBeacon.renderID = dropBeaconRenderId;
+            cpw.mods.fml.client.registry.RenderingRegistry.registerBlockHandler(
+                    new com.makentmgreatagain.europa.RenderOrbitalDropBeacon(dropBeaconRenderId));
+        }
         for(com.makentmgreatagain.herosword.ItemHeroSword sw : com.makentmgreatagain.herosword.HeroSwordItems.getAllSwords()) {
             MinecraftForgeClient.registerItemRenderer(sw, heroSwordRenderer);
         }

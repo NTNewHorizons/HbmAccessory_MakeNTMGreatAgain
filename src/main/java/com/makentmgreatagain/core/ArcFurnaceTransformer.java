@@ -199,10 +199,13 @@ public class ArcFurnaceTransformer implements IClassTransformer {
 	}
 
 	/**
-	 * 规则四：TileEntityMachineArcFurnaceLarge 放行定制剑胚的原料判定与入槽判定
+	 * 规则四：TileEntityMachineArcFurnaceLarge 放行定制剑胚的原料判定与入槽判定，同时阻止物流系统/漏斗/AE2 抽走剑胚：
 	 * - hasIngredients()Z
 	 * - isItemValidForSlot(int, ItemStack)Z / func_94041_b / b
 	 * - canInsertItem(int, ItemStack, int)Z / func_102007_a / a
+	 * - canExtractItem(int, ItemStack, int)Z / func_102008_b / b
+	 * - collectRequested(ItemStack, boolean)ItemStack
+	 * - getAvailableItemFromSlot(int)ItemStack
 	 */
 	private byte[] patchLargeArcFurnaceMethods(byte[] bytes) {
 		ClassReader reader = new ClassReader(bytes);
@@ -212,10 +215,14 @@ public class ArcFurnaceTransformer implements IClassTransformer {
 		boolean patchedHasIng = false;
 		boolean patchedValid = false;
 		boolean patchedInsert = false;
+		boolean patchedExtract = false;
+		boolean patchedCollect = false;
+		boolean patchedAvailable = false;
 
 		for (MethodNode m : node.methods) {
-			if (!m.desc.endsWith(")Z")) continue;
 			org.objectweb.asm.Type[] args = org.objectweb.asm.Type.getArgumentTypes(m.desc);
+			boolean returnsBool = m.desc.endsWith(")Z");
+			boolean returnsObj = org.objectweb.asm.Type.getReturnType(m.desc).getSort() == org.objectweb.asm.Type.OBJECT;
 
 			AbstractInsnNode first = m.instructions.getFirst();
 			while (first != null && (first instanceof LabelNode || first instanceof LineNumberNode)) {
@@ -223,7 +230,7 @@ public class ArcFurnaceTransformer implements IClassTransformer {
 			}
 			if (first == null) continue;
 
-			if (!patchedHasIng && args.length == 0 && m.name.equals("hasIngredients")) {
+			if (!patchedHasIng && returnsBool && args.length == 0 && m.name.equals("hasIngredients")) {
 				LabelNode cont = new LabelNode();
 				InsnList ins = new InsnList();
 				ins.add(new VarInsnNode(Opcodes.ALOAD, 0));
@@ -235,7 +242,7 @@ public class ArcFurnaceTransformer implements IClassTransformer {
 				ins.add(cont);
 				m.instructions.insertBefore(first, ins);
 				patchedHasIng = true;
-			} else if (!patchedValid && args.length == 2
+			} else if (!patchedValid && returnsBool && args.length == 2
 					&& args[0].getSort() == org.objectweb.asm.Type.INT
 					&& (m.name.equals("isItemValidForSlot") || m.name.equals("func_94041_b") || m.name.equals("b"))) {
 				LabelNode cont = new LabelNode();
@@ -252,7 +259,7 @@ public class ArcFurnaceTransformer implements IClassTransformer {
 				ins.add(cont);
 				m.instructions.insertBefore(first, ins);
 				patchedValid = true;
-			} else if (!patchedInsert && args.length == 3
+			} else if (!patchedInsert && returnsBool && args.length == 3
 					&& args[0].getSort() == org.objectweb.asm.Type.INT
 					&& args[2].getSort() == org.objectweb.asm.Type.INT
 					&& (m.name.equals("canInsertItem") || m.name.equals("func_102007_a") || m.name.equals("a"))) {
@@ -270,15 +277,61 @@ public class ArcFurnaceTransformer implements IClassTransformer {
 				ins.add(cont);
 				m.instructions.insertBefore(first, ins);
 				patchedInsert = true;
+			} else if (!patchedExtract && returnsBool && args.length == 3
+					&& args[0].getSort() == org.objectweb.asm.Type.INT
+					&& args[2].getSort() == org.objectweb.asm.Type.INT
+					&& (m.name.equals("canExtractItem") || m.name.equals("func_102008_b") || m.name.equals("b"))) {
+				LabelNode cont = new LabelNode();
+				InsnList ins = new InsnList();
+				ins.add(new VarInsnNode(Opcodes.ALOAD, 2));
+				ins.add(new MethodInsnNode(Opcodes.INVOKESTATIC, HOOK,
+					"isHeatableForgeSword", "(Ljava/lang/Object;)Z", false));
+				ins.add(new JumpInsnNode(Opcodes.IFEQ, cont));
+				ins.add(new InsnNode(Opcodes.ICONST_0));
+				ins.add(new InsnNode(Opcodes.IRETURN));
+				ins.add(cont);
+				m.instructions.insertBefore(first, ins);
+				patchedExtract = true;
+			} else if (!patchedCollect && returnsObj && args.length == 2
+					&& args[1].getSort() == org.objectweb.asm.Type.BOOLEAN
+					&& m.name.equals("collectRequested")) {
+				LabelNode cont = new LabelNode();
+				InsnList ins = new InsnList();
+				ins.add(new VarInsnNode(Opcodes.ALOAD, 1));
+				ins.add(new MethodInsnNode(Opcodes.INVOKESTATIC, HOOK,
+					"isHeatableForgeSword", "(Ljava/lang/Object;)Z", false));
+				ins.add(new JumpInsnNode(Opcodes.IFEQ, cont));
+				ins.add(new InsnNode(Opcodes.ACONST_NULL));
+				ins.add(new InsnNode(Opcodes.ARETURN));
+				ins.add(cont);
+				m.instructions.insertBefore(first, ins);
+				patchedCollect = true;
+			} else if (!patchedAvailable && returnsObj && args.length == 1
+					&& args[0].getSort() == org.objectweb.asm.Type.INT
+					&& m.name.equals("getAvailableItemFromSlot")) {
+				LabelNode cont = new LabelNode();
+				InsnList ins = new InsnList();
+				ins.add(new VarInsnNode(Opcodes.ALOAD, 0));
+				ins.add(new VarInsnNode(Opcodes.ILOAD, 1));
+				ins.add(new MethodInsnNode(Opcodes.INVOKESTATIC, HOOK,
+					"isSlotHeatableForgeSword", "(Ljava/lang/Object;I)Z", false));
+				ins.add(new JumpInsnNode(Opcodes.IFEQ, cont));
+				ins.add(new InsnNode(Opcodes.ACONST_NULL));
+				ins.add(new InsnNode(Opcodes.ARETURN));
+				ins.add(cont);
+				m.instructions.insertBefore(first, ins);
+				patchedAvailable = true;
 			}
 		}
 
-		if (!patchedHasIng && !patchedValid && !patchedInsert) {
+		if (!patchedHasIng && !patchedValid && !patchedInsert && !patchedExtract && !patchedCollect && !patchedAvailable) {
 			System.out.println("[MakeNTMGreatAgain] 警告: TileEntityMachineArcFurnaceLarge 未命中任何剑胚入槽/原料补丁");
 			return bytes;
 		}
 		System.out.println("[MakeNTMGreatAgain] TileEntityMachineArcFurnaceLarge 剑胚补丁: hasIngredients="
-				+ patchedHasIng + ", isItemValidForSlot=" + patchedValid + ", canInsertItem=" + patchedInsert);
+				+ patchedHasIng + ", isItemValidForSlot=" + patchedValid + ", canInsertItem=" + patchedInsert
+				+ ", canExtractItem=" + patchedExtract + ", collectRequested=" + patchedCollect
+				+ ", getAvailableItemFromSlot=" + patchedAvailable);
 
 		ClassWriter writer = newSafeFrameWriter(reader);
 		node.accept(writer);

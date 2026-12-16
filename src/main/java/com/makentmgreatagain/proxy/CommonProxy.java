@@ -325,6 +325,7 @@ public class CommonProxy {
     /** 服务端启动时执行，注册命令用。 */
     public void serverStarting(FMLServerStartingEvent event) {
         event.registerServerCommand(new com.makentmgreatagain.europa.CommandEuropaStorm());
+        event.registerServerCommand(new com.makentmgreatagain.europa.CommandEuropaDrop());
     }
 
     /**

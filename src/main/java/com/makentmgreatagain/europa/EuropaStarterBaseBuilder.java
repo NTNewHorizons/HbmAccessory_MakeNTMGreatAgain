@@ -16,6 +16,7 @@ import com.hbm.handler.MultiblockHandlerXR;
 import com.hbm.inventory.fluid.Fluids;
 import com.hbm.items.ModItems;
 import com.hbm.items.armor.ArmorFSBPowered;
+import com.hbm.items.food.ItemConserve;
 import com.hbm.items.machine.ItemBatteryPack;
 import com.hbm.items.weapon.sedna.factory.GunFactory;
 import com.hbm.tileentity.machine.storage.TileEntityBatteryBase;
@@ -94,6 +95,46 @@ public final class EuropaStarterBaseBuilder {
 		return z == -16 || z == 0 || z == 14 || z == 25;
 	}
 
+	/** 南侧补给与起降平台（X ∈ [-23, +19], Z ∈ [37, 63]）的 9 根 3×3 深海沉箱立柱。 */
+	private static final int[][] SOUTH_CAISSON_LEGS = new int[][] {
+		{ -20, 41 }, { -10, 41 }, { 14, 41 },
+		{ -20, 50 }, { -10, 50 }, { 14, 50 },
+		{ -20, 59 }, { -10, 59 }, { 14, 59 }
+	};
+
+	private static boolean isSouthGirderX(int x) {
+		return x == -20 || x == -10 || x == 0 || x == 14;
+	}
+
+	private static boolean isSouthGirderZ(int z) {
+		return z == 41 || z == 50 || z == 59;
+	}
+
+	/** 南侧补给与起降平台外轮廓判定：对齐主基地 43 格宽度 (X ∈ [-23, +19])，Z ∈ [37, 63]，四角 5 格 45° 切角。 */
+	private static boolean inSouthPlatform(int x, int z) {
+		if(x < -23 || x > 19 || z < 37 || z > 63) return false;
+		int dxL = x + 23;
+		int dxR = 19 - x;
+		int dzN = z - 37;
+		int dzS = 63 - z;
+		if(dxL + dzN < 5) return false;
+		if(dxR + dzN < 5) return false;
+		if(dxL + dzS < 5) return false;
+		if(dxR + dzS < 5) return false;
+		return true;
+	}
+
+	private static boolean isSouthPlatformEdge(int x, int z) {
+		if(!inSouthPlatform(x, z)) return false;
+		for(int dx = -1; dx <= 1; dx++) {
+			for(int dz = -1; dz <= 1; dz++) {
+				if(dx == 0 && dz == 0) continue;
+				if(!inSouthPlatform(x + dx, z + dz)) return true;
+			}
+		}
+		return false;
+	}
+
 	/** 在 (0, 66, 0) 周围建造完整的火星救援风格海上科考孤台（含高挑温室、小二层生活区与全连接钢脚手架梁）。 */
 	public static void build(World world) {
 		if(world == null || world.isRemote) return;
@@ -111,6 +152,9 @@ public final class EuropaStarterBaseBuilder {
 			buildSouthAirlock(world);
 			buildNorthEngineeringDeck(world);
 			buildSouthWorkDeckAndPier(world);
+			buildSouthBridgeAndDepotPlatform(world);
+			buildSouthSupplyWarehouse(world);
+			buildSouthLandingPadAndTurretMounts(world);
 			buildRoofDetailsAndAccess(world);
 			installDoorsAndMachines(world);
 			furnishAndStockLoot(world);
@@ -166,10 +210,10 @@ public final class EuropaStarterBaseBuilder {
 		}
 	}
 
-	/** 清理海面以上至屋顶通讯塔高度的空间。 */
+	/** 清理海面以上至屋顶通讯塔高度的空间（含正南栈道与南侧补给起降平台）。 */
 	private static void clearAirEnvelope(World w) {
-		for(int x = -24; x <= 20; x++) {
-			for(int z = -23; z <= 31; z++) {
+		for(int x = -25; x <= 20; x++) {
+			for(int z = -23; z <= 65; z++) {
 				for(int y = DECK_Y - 1; y <= DECK_Y + 22; y++) {
 					w.setBlockToAir(x, y, z);
 				}
@@ -255,9 +299,10 @@ public final class EuropaStarterBaseBuilder {
 				if(!inPlatform(x, z)) continue;
 				if(isPlatformEdge(x, z)) {
 					set(w, x, DECK_Y, z, ext, EXT_STRIPE);
-					// 外围全圈连续工业金属护栏（南侧采样栈桥开口处除外）
-					boolean pierOpening = (z >= 29 && x >= -3 && x <= 3);
-					if(!pierOpening) {
+					// 外围全圈连续工业金属护栏（正南连接栈道口与西缘下海采样栈桥开口处除外）
+					boolean southBridgeOpening = (z >= 29 && x >= -2 && x <= 2);
+					boolean westPierOpening = (x <= -22 && z >= 16 && z <= 22);
+					if(!southBridgeOpening && !westPierOpening) {
 						set(w, x, INSIDE_Y, z, fence, 0);
 					}
 				} else if(isGirderX(x) || isGirderZ(z)) {
@@ -318,6 +363,14 @@ public final class EuropaStarterBaseBuilder {
 		for(int x = 5; x <= 8; x++) {
 			for(int z = 2; z <= 5; z++) {
 				boolean border = (x == 5 || x == 8 || z == 2 || z == 5);
+				set(w, x, FLOOR_Y, z, border ? ext : col, border ? EXT_HAZARD : COL_GRAY);
+			}
+		}
+
+		// 西北角室内预留设备/工作区警示框 (X = -8..-4, Z = -9..-5，原补给堆已迁往南侧物资仓库)
+		for(int x = -8; x <= -4; x++) {
+			for(int z = -9; z <= -5; z++) {
+				boolean border = (x == -8 || x == -4 || z == -9 || z == -5);
 				set(w, x, FLOOR_Y, z, border ? ext : col, border ? EXT_HAZARD : COL_GRAY);
 			}
 		}
@@ -743,7 +796,7 @@ public final class EuropaStarterBaseBuilder {
 		}
 	}
 
-	/** 8. 南侧「加长露天作业前甲板 + 下沉式下海采样栈桥」(Z ∈ [+14, +30])。 */
+	/** 8. 南侧「露天作业前甲板 + 正南贯通主道 + 西缘下沉式下海采样栈桥」(Z ∈ [+14, +30])。 */
 	private static void buildSouthWorkDeckAndPier(World w) {
 		Block col = ModBlocks.concrete_colored;
 		Block ext = ModBlocks.concrete_colored_ext;
@@ -751,9 +804,9 @@ public final class EuropaStarterBaseBuilder {
 		Block fence = ModBlocks.fence_metal;
 		Block cageLamp = ModBlocks.spotlight_incandescent;
 
-		// 气闸出口通向栈桥的加长混凝土步道 (X = -2..2, Z = 14..26)
-		fill(w, -2, DECK_Y, 14, 2, DECK_Y, 26, col, COL_GRAY);
-		for(int z = 14; z <= 26; z++) {
+		// 气闸出口向正南笔直贯通至连接栈道的混凝土主道 (X = -2..2, Z = 14..30)
+		fill(w, -2, DECK_Y, 14, 2, DECK_Y, 30, col, COL_GRAY);
+		for(int z = 14; z <= 30; z++) {
 			set(w, -3, DECK_Y, z, ext, EXT_HAZARD);
 			set(w,  3, DECK_Y, z, ext, EXT_HAZARD);
 		}
@@ -762,30 +815,403 @@ public final class EuropaStarterBaseBuilder {
 		fill(w, -16, DECK_Y, 15, -6, DECK_Y, 24, col, COL_LIGHT_GRAY);
 		fill(w,   6, DECK_Y, 15, 15, DECK_Y, 24, col, COL_LIGHT_GRAY);
 
-		// 下沉式下海采样栈桥 (X = -3..3, Z = 27..30, 降到 Y = 65 紧贴海面高 1 格)
-		for(int x = -3; x <= 3; x++) {
-			for(int z = 27; z <= 30; z++) {
+		// 连接西侧作业平板与西缘采样栈桥的短通道 (X = -19..-17, Z = 16..22)
+		fill(w, -19, DECK_Y, 17, -17, DECK_Y, 21, col, COL_GRAY);
+		for(int x = -19; x <= -17; x++) {
+			set(w, x, DECK_Y, 16, ext, EXT_HAZARD);
+			set(w, x, DECK_Y, 22, ext, EXT_HAZARD);
+		}
+
+		// 下沉式下海采样栈桥（改道至南甲板西缘 X = -23..-20, Z = 16..22，降到 Y = 65 紧贴西侧开阔酸海，亦便停靠气垫船）
+		for(int x = -23; x <= -20; x++) {
+			for(int z = 16; z <= 22; z++) {
 				w.setBlockToAir(x, INSIDE_Y, z);
 				w.setBlockToAir(x, DECK_Y, z);
-				if(z == 27 && Math.abs(x) <= 2) {
-					// 楼梯面向北(高侧在北，低侧在南，meta = 3)
-					set(w, x, DECK_Y, z, stairs, 3);
+				if(x == -20 && z >= 17 && z <= 21) {
+					// 楼梯高侧在东(+X)、低侧在西(-X)，向东上楼 / 向西下海 (meta = 0)
+					set(w, x, DECK_Y, z, stairs, 0);
 					set(w, x, DECK_Y - 1, z, ext, EXT_MACHINE);
 				} else {
-					boolean rim = (Math.abs(x) == 3 || z == 30);
+					boolean rim = (z == 16 || z == 22 || x == -23);
 					set(w, x, DECK_Y - 1, z, rim ? ext : col, rim ? EXT_HAZARD : COL_GRAY);
 				}
 			}
 		}
-		// 栈桥左右护栏与码头指示灯（正南 Z = 30 保持敞开，低头即可安全用铅陶罐舀酸海水）
-		for(int z = 27; z <= 29; z++) {
-			set(w, -3, DECK_Y, z, fence, 0);
-			set(w,  3, DECK_Y, z, fence, 0);
+		// 栈桥南北护栏与码头指示灯（正西 X = -23 保持敞开，低头即可安全用铅陶罐舀酸海水或下水气垫船）
+		for(int x = -22; x <= -20; x++) {
+			set(w, x, DECK_Y, 16, fence, 0);
+			set(w, x, DECK_Y, 22, fence, 0);
 		}
-		set(w, -3, DECK_Y, 30, col, COL_ORANGE);
-		set(w, -3, INSIDE_Y, 30, cageLamp, 2);
-		set(w,  3, DECK_Y, 30, col, COL_ORANGE);
-		set(w,  3, INSIDE_Y, 30, cageLamp, 2);
+		set(w, -23, DECK_Y, 16, col, COL_ORANGE);
+		set(w, -23, INSIDE_Y, 16, cageLamp, 2);
+		set(w, -23, DECK_Y, 22, col, COL_ORANGE);
+		set(w, -23, INSIDE_Y, 22, cageLamp, 2);
+	}
+
+	/** 8b. 正南跨海连接栈道 (Z ∈ [31, 36]) 与南侧「补给仓库 & 空投起降平台」(X ∈ [-23, +19], Z ∈ [37, 63]) 基桩与主甲板。 */
+	private static void buildSouthBridgeAndDepotPlatform(World w) {
+		Block pillar = ModBlocks.concrete_pillar != null ? ModBlocks.concrete_pillar : Blocks.stonebrick;
+		Block steel = ModBlocks.deco_steel != null ? ModBlocks.deco_steel : Blocks.iron_block;
+		Block conc = ModBlocks.concrete != null ? ModBlocks.concrete : Blocks.stone;
+		Block col = ModBlocks.concrete_colored;
+		Block ext = ModBlocks.concrete_colored_ext != null ? ModBlocks.concrete_colored_ext : conc;
+		Block scaffold = ModBlocks.steel_scaffold != null ? ModBlocks.steel_scaffold : steel;
+		Block grate = ModBlocks.steel_grate;
+		Block fence = ModBlocks.fence_metal;
+		Block cageLamp = ModBlocks.spotlight_incandescent;
+		Block acidSea = com.makentmgreatagain.init.ModBlocks.acid_nuclear_seawater;
+
+		int subY = DECK_Y - 1;
+
+		// ---- 1) 正南跨海连接栈道 (X ∈ [-3, +3], Z ∈ [31, 36]) ----
+		for(int z = 31; z <= 36; z++) {
+			// Y = 65 桥下承重梁
+			set(w, -3, subY, z, ext, EXT_MACHINE);
+			set(w,  3, subY, z, ext, EXT_MACHINE);
+			set(w,  0, subY, z, scaffold, 4); // 南北向钢脚手架主梁
+			if(z == 33 || z == 34) {
+				for(int x = -2; x <= 2; x++) {
+					if(x != 0) set(w, x, subY, z, scaffold, 12); // 东西横撑
+				}
+			}
+			// Y = 66 桥面
+			for(int x = -2; x <= 2; x++) {
+				set(w, x, DECK_Y, z, col, COL_GRAY);
+			}
+			set(w, -3, DECK_Y, z, ext, EXT_HAZARD);
+			set(w,  3, DECK_Y, z, ext, EXT_HAZARD);
+			// Y = 67 护栏（两端灯柱位由下方覆写）
+			set(w, -3, INSIDE_Y, z, fence, 0);
+			set(w,  3, INSIDE_Y, z, fence, 0);
+		}
+		// 栈道中段水下桥墩 (X = ±3, Z = 33..34 直抵海床)
+		int[][] bridgePiers = new int[][] { { -3, 33 }, { -3, 34 }, { 3, 33 }, { 3, 34 } };
+		for(int[] bp : bridgePiers) {
+			for(int y = DECK_Y - 1; y >= 5; y--) {
+				Block cur = w.getBlock(bp[0], y, bp[1]);
+				boolean liquidOrAir = (cur == Blocks.air || cur == Blocks.water
+						|| (acidSea != null && cur == acidSea));
+				if(!liquidOrAir && y < DECK_Y - 3) break;
+				if(y == DECK_Y - 1 || y == EuropaLostMode.SEA_LEVEL) {
+					set(w, bp[0], y, bp[1], ext, EXT_HAZARD);
+				} else {
+					set(w, bp[0], y, bp[1], steel, 0);
+				}
+			}
+		}
+		// 栈道两端 4 盏工业照明灯柱
+		int[][] bridgePosts = new int[][] { { -3, 31 }, { 3, 31 }, { -3, 36 }, { 3, 36 } };
+		for(int[] p : bridgePosts) {
+			set(w, p[0], INSIDE_Y,     p[1], col, COL_GRAY);
+			set(w, p[0], INSIDE_Y + 1, p[1], col, COL_ORANGE);
+			set(w, p[0], INSIDE_Y + 2, p[1], cageLamp, 2);
+		}
+
+		// ---- 2) 南侧平台 Y = 65 外圈承重裙边与钢脚手架桁架 ----
+		for(int x = -23; x <= 19; x++) {
+			for(int z = 37; z <= 63; z++) {
+				if(!inSouthPlatform(x, z)) continue;
+				if(isSouthPlatformEdge(x, z)) {
+					set(w, x, subY, z, ext, EXT_MACHINE);
+				} else {
+					boolean onX = isSouthGirderX(x);
+					boolean onZ = isSouthGirderZ(z);
+					if(onX && onZ) {
+						set(w, x, subY, z, ext, EXT_MACHINE);
+					} else if(onX) {
+						set(w, x, subY, z, scaffold, 4);
+					} else if(onZ) {
+						set(w, x, subY, z, scaffold, 12);
+					}
+				}
+			}
+		}
+
+		// ---- 3) 9 根 3×3 深海沉箱立柱直抵海床 ----
+		for(int i = 0; i < SOUTH_CAISSON_LEGS.length; i++) {
+			int cx = SOUTH_CAISSON_LEGS[i][0];
+			int cz = SOUTH_CAISSON_LEGS[i][1];
+			for(int dx = -1; dx <= 1; dx++) {
+				for(int dz = -1; dz <= 1; dz++) {
+					int lx = cx + dx;
+					int lz = cz + dz;
+					if(!inSouthPlatform(lx, lz)) continue;
+					boolean corner = (dx != 0 && dz != 0);
+					for(int y = DECK_Y - 1; y >= 5; y--) {
+						Block cur = w.getBlock(lx, y, lz);
+						boolean liquidOrAir = (cur == Blocks.air || cur == Blocks.water
+								|| (acidSea != null && cur == acidSea));
+						if(!liquidOrAir && y < DECK_Y - 3) break;
+						if(y == DECK_Y - 1 || y == EuropaLostMode.SEA_LEVEL) {
+							set(w, lx, y, lz, corner ? steel : ext, corner ? 0 : EXT_HAZARD);
+						} else if(corner) {
+							set(w, lx, y, lz, steel, 0);
+						} else if(dx == 0 && dz == 0) {
+							set(w, lx, y, lz, pillar, 0);
+						} else {
+							set(w, lx, y, lz, conc, 0);
+						}
+					}
+				}
+			}
+		}
+
+		// ---- 4) 南侧平台 Y = 66 主甲板 + 外围连续护栏 + 沉箱顶盖 ----
+		for(int x = -23; x <= 19; x++) {
+			for(int z = 37; z <= 63; z++) {
+				if(!inSouthPlatform(x, z)) continue;
+				if(isSouthPlatformEdge(x, z)) {
+					set(w, x, DECK_Y, z, ext, EXT_STRIPE);
+					boolean bridgeEntry = (z <= 38 && x >= -2 && x <= 2);
+					if(!bridgeEntry) {
+						set(w, x, INSIDE_Y, z, fence, 0);
+					}
+				} else if(isSouthGirderX(x) || isSouthGirderZ(z)) {
+					set(w, x, DECK_Y, z, ext, EXT_MACHINE);
+				} else {
+					set(w, x, DECK_Y, z, grate, 7);
+				}
+			}
+		}
+		for(int i = 0; i < SOUTH_CAISSON_LEGS.length; i++) {
+			int cx = SOUTH_CAISSON_LEGS[i][0];
+			int cz = SOUTH_CAISSON_LEGS[i][1];
+			for(int dx = -1; dx <= 1; dx++) {
+				for(int dz = -1; dz <= 1; dz++) {
+					int lx = cx + dx;
+					int lz = cz + dz;
+					if(!inSouthPlatform(lx, lz) || isSouthPlatformEdge(lx, lz)) continue;
+					boolean corner = (dx != 0 && dz != 0);
+					set(w, lx, DECK_Y, lz, corner ? steel : ext, corner ? 0 : EXT_MACHINE);
+				}
+			}
+		}
+
+		// ---- 5) 中央装卸主通道与北侧分流缓冲坪 ----
+		// 栈道上岛北侧分流通道 (X = -3..+3, Z = 37..41) 与中央装卸大道 (X = -3..0, Z = 42..59)
+		fill(w, -2, DECK_Y, 37, 2, DECK_Y, 41, col, COL_GRAY);
+		set(w, -3, DECK_Y, 37, ext, EXT_HAZARD);
+		set(w,  3, DECK_Y, 37, ext, EXT_HAZARD);
+		for(int z = 38; z <= 41; z++) {
+			set(w, -3, DECK_Y, z, ext, EXT_HAZARD);
+			set(w,  3, DECK_Y, z, ext, EXT_HAZARD);
+		}
+		// 中央南北货运道（夹在西侧仓库 X=-4 与东侧着陆坪 X=+1 之间）
+		fill(w, -3, DECK_Y, 42, 0, DECK_Y, 59, col, COL_GRAY);
+		// 仓库大门口装卸警示区 (X = -3..0, Z = 48..51)
+		for(int x = -3; x <= 0; x++) {
+			set(w, x, DECK_Y, 48, ext, EXT_HAZARD);
+			set(w, x, DECK_Y, 51, ext, EXT_HAZARD);
+		}
+	}
+
+	/**
+	 * 8c. 南侧平台西翼「挑高单层气密物资仓库」(X ∈ [-21, -4], Z ∈ [42, 58], 内净高 Y = 67..71, 屋顶 Y = 72..73)。
+	 * <p>延续主基地白/橙/工业灰航天涂装与全封闭气密壳体，但<strong>不预装空气洗涤机</strong>（东北内角预留警示机位）。</p>
+	 */
+	private static void buildSouthSupplyWarehouse(World w) {
+		Block col = ModBlocks.concrete_colored;
+		Block ext = ModBlocks.concrete_colored_ext;
+		Block conc = ModBlocks.concrete;
+		Block glass = glassBlock();
+		Block light = ModBlocks.spotlight_fluoro;
+		Block cageLamp = ModBlocks.spotlight_incandescent;
+		Block scaffold = ModBlocks.steel_scaffold != null ? ModBlocks.steel_scaffold : ModBlocks.deco_steel;
+
+		// 1) 室内全实心气密地坪 (Y = 66)
+		fill(w, -21, FLOOR_Y, 42, -4, FLOOR_Y, 58, col, COL_LIGHT_GRAY);
+		// 中央东西装卸通道纹路 (Z = 49..50, X = -19..-4)
+		fill(w, -19, FLOOR_Y, 49, -4, FLOOR_Y, 50, col, COL_GRAY);
+
+		// 东北内角 5×5「矿渣/散料堆放区」警示框 (X = -9..-5, Z = 43..47，用于堆放最高 3 层的 HBM 矿渣块)
+		for(int x = -9; x <= -5; x++) {
+			for(int z = 43; z <= 47; z++) {
+				boolean border = (x == -9 || x == -5 || z == 43 || z == 47);
+				set(w, x, FLOOR_Y, z, border ? ext : col, border ? EXT_HAZARD : COL_GRAY);
+			}
+		}
+
+		// 西北/西南双板条箱托盘区警示边框
+		for(int x = -20; x <= -14; x++) {
+			for(int z = 43; z <= 47; z++) {
+				boolean border = (x == -14 || z == 47);
+				if(border) set(w, x, FLOOR_Y, z, ext, EXT_HAZARD);
+			}
+		}
+		for(int x = -20; x <= -16; x++) {
+			for(int z = 53; z <= 57; z++) {
+				boolean border = (x == -16 || z == 53);
+				if(border) set(w, x, FLOOR_Y, z, ext, EXT_HAZARD);
+			}
+		}
+
+		// 2) 外墙 Y = 67..71（工业灰基座 + 洁白舱壁 + 橙色识别腰线 + 灰顶檐 + 周期结构肋柱）
+		for(int x = -21; x <= -4; x++) {
+			for(int z = 42; z <= 58; z++) {
+				boolean onX = (x == -21 || x == -4);
+				boolean onZ = (z == 42 || z == 58);
+				if(!onX && !onZ) continue;
+				boolean rib = (onX && onZ)
+						|| (onZ && (x == -17 || x == -12 || x == -8))
+						|| (onX && (z == 47 || z == 52));
+				for(int y = INSIDE_Y; y <= INSIDE_Y + 4; y++) {
+					int relY = y - INSIDE_Y;
+					if(rib) {
+						set(w, x, y, z, relY == 0 ? ext : col, relY == 0 ? EXT_MACHINE : COL_GRAY);
+					} else if(relY == 0) {
+						set(w, x, y, z, ext, EXT_STRIPE);
+					} else if(relY == 2) {
+						set(w, x, y, z, col, COL_ORANGE);
+					} else if(relY == 4) {
+						set(w, x, y, z, col, COL_GRAY);
+					} else {
+						set(w, x, y, z, col, COL_WHITE);
+					}
+				}
+			}
+		}
+
+		// 3) 铒玻璃高窗（Y = 69..70，保持气密且采光充沛，避开堆箱区底部与结构肋柱）
+		for(int y = INSIDE_Y + 2; y <= INSIDE_Y + 3; y++) {
+			// 北墙与南墙高窗
+			for(int x = -19; x <= -18; x++) {
+				set(w, x, y, 42, glass, 0);
+				set(w, x, y, 58, glass, 0);
+			}
+			for(int x = -15; x <= -14; x++) {
+				set(w, x, y, 42, glass, 0);
+				set(w, x, y, 58, glass, 0);
+			}
+			for(int x = -11; x <= -9; x++) {
+				set(w, x, y, 42, glass, 0);
+				set(w, x, y, 58, glass, 0);
+			}
+			// 西墙高窗
+			for(int z = 44; z <= 46; z++) set(w, -21, y, z, glass, 0);
+			for(int z = 48; z <= 51; z++) set(w, -21, y, z, glass, 0);
+			for(int z = 53; z <= 56; z++) set(w, -21, y, z, glass, 0);
+			// 东墙（滑门两侧观察窗，门洞 Z = 49..50 上方保持实心）
+			for(int z = 44; z <= 46; z++) set(w, -4, y, z, glass, 0);
+			for(int z = 53; z <= 56; z++) set(w, -4, y, z, glass, 0);
+		}
+
+		// 4) 阶梯屋顶 (Y = 72 外圈收边 + Y = 73 主屋面与两条铒玻璃采光天窗带)
+		int roofLow = INSIDE_Y + 5;  // Y = 72
+		int roofHigh = INSIDE_Y + 6; // Y = 73
+		for(int x = -21; x <= -4; x++) {
+			for(int z = 42; z <= 58; z++) {
+				boolean rim = (x == -21 || x == -4 || z == 42 || z == 58);
+				boolean innerRim = (x == -20 || x == -5 || z == 43 || z == 57);
+				if(rim) {
+					set(w, x, roofLow, z, col, COL_GRAY);
+				} else if(innerRim) {
+					set(w, x, roofLow, z, conc, 0);
+					set(w, x, roofHigh, z, col, COL_WHITE);
+				} else {
+					boolean skylight = (x >= -17 && x <= -8) && ((z >= 46 && z <= 47) || (z >= 53 && z <= 54));
+					set(w, x, roofHigh, z, skylight ? glass : col, skylight ? 0 : COL_WHITE);
+				}
+			}
+		}
+
+		// 5) 室内工业钢脚手架托盘分区立柱（贴顶承重感，不阻挡过道）
+		int[][] rackPosts = new int[][] { { -14, 43 }, { -14, 47 }, { -16, 53 }, { -16, 57 } };
+		for(int[] rp : rackPosts) {
+			for(int y = INSIDE_Y; y <= roofLow; y++) {
+				set(w, rp[0], y, rp[1], scaffold, 0);
+			}
+		}
+
+		// 6) 室内荧光灯带 (Y = 72 吸顶) + 屋顶四角低矮航空警示灯
+		int[] wLampXs = new int[] { -18, -12, -7 };
+		for(int lx : wLampXs) {
+			set(w, lx, roofLow, 45, light, 0);
+			set(w, lx, roofLow, 50, light, 0);
+			set(w, lx, roofLow, 55, light, 0);
+		}
+		int[][] roofBeacons = new int[][] { { -20, 43 }, { -5, 43 }, { -20, 57 }, { -5, 57 } };
+		for(int[] rb : roofBeacons) {
+			set(w, rb[0], roofHigh + 1, rb[1], col, COL_ORANGE);
+			set(w, rb[0], roofHigh + 2, rb[1], cageLamp, 2);
+		}
+	}
+
+	/**
+	 * 8d. 南侧平台东翼「17×17 露天着陆/空投坪」(X ∈ [1, 17], Z ∈ [42, 58]) 与 3 座外角预留空炮塔基座。
+	 */
+	private static void buildSouthLandingPadAndTurretMounts(World w) {
+		Block smooth = ModBlocks.concrete_smooth != null ? ModBlocks.concrete_smooth : ModBlocks.concrete;
+		Block col = ModBlocks.concrete_colored;
+		Block ext = ModBlocks.concrete_colored_ext;
+		Block cageLamp = ModBlocks.spotlight_incandescent;
+
+		// 1) 17×17 平滑混凝土净空着陆坪（中心 (9, 66, 50)，头顶零遮挡）
+		for(int x = 1; x <= 17; x++) {
+			for(int z = 42; z <= 58; z++) {
+				boolean border = (x == 1 || x == 17 || z == 42 || z == 58);
+				boolean westApproach = (x == 1 && z >= 49 && z <= 51);
+				if(westApproach) {
+					set(w, x, DECK_Y, z, col, COL_GRAY);
+				} else if(border) {
+					set(w, x, DECK_Y, z, ext, EXT_HAZARD);
+					set(w, x, DECK_Y - 1, z, ext, EXT_MACHINE);
+				} else {
+					set(w, x, DECK_Y, z, smooth, 0);
+				}
+			}
+		}
+
+		// 2) 中央高辨识度橙白着陆标线（中心 (9, 66, 50) H 字与十字靶标）
+		//    H 左右竖杠 (X = 6, 12; Z = 46..54) + 中间横杠 (X = 7..11; Z = 50) + 中心橙色靶点
+		for(int z = 46; z <= 54; z++) {
+			set(w, 6,  DECK_Y, z, col, COL_WHITE);
+			set(w, 12, DECK_Y, z, col, COL_WHITE);
+		}
+		for(int x = 7; x <= 11; x++) {
+			set(w, x, DECK_Y, 50, col, COL_WHITE);
+		}
+		set(w, 9, DECK_Y, 50, col, COL_ORANGE);
+		//    四角 3 格 L 形定位角标
+		int[][] cornerSigns = new int[][] {
+			{ 4, 45 }, { 5, 45 }, { 4, 46 },
+			{ 14, 45 }, { 13, 45 }, { 14, 46 },
+			{ 4, 55 }, { 5, 55 }, { 4, 54 },
+			{ 14, 55 }, { 13, 55 }, { 14, 54 }
+		};
+		for(int[] cs : cornerSigns) {
+			set(w, cs[0], DECK_Y, cs[1], col, COL_ORANGE);
+		}
+
+		// 2b) 着陆坪正中心预装可移动「轨道投放信标」(9, 67, 50)，绑定高空降落伞补给落点
+		if(com.makentmgreatagain.init.ModBlocks.orbital_drop_beacon != null) {
+			set(w, 9, INSIDE_Y, 50, com.makentmgreatagain.init.ModBlocks.orbital_drop_beacon, 0);
+			EuropaSupplyDropManager.setBeacon(w, 9, INSIDE_Y, 50);
+		}
+
+		// 3) 着陆坪外侧低矮航空导引灯柱（严禁侵入 17×17 着陆净空；NW 角让出跨海栈道入口不立柱）
+		int[][] padBeacons = new int[][] { { 17, 41 }, { 1, 59 }, { 17, 59 } };
+		for(int[] pb : padBeacons) {
+			set(w, pb[0], INSIDE_Y,     pb[1], col, COL_GRAY);
+			set(w, pb[0], INSIDE_Y + 1, pb[1], col, COL_ORANGE);
+			set(w, pb[0], INSIDE_Y + 2, pb[1], cageLamp, 2);
+		}
+
+		// 4) 平台外缘 3 座 2×2 抬高混凝土空炮塔基座（兼容 1×1 布朗哨兵炮塔与 2×2 麦克斯韦炮塔）
+		int[][] turretMounts = new int[][] {
+			{ 12, 39 }, // 停机坪东北外侧
+			{ 12, 60 }, // 停机坪东南外侧
+			{ -15, 60 } // 物资仓库西南外侧
+		};
+		for(int[] tm : turretMounts) {
+			int tx = tm[0], tz = tm[1];
+			// 基座下方与周边地坪补实
+			for(int dx = 0; dx <= 1; dx++) {
+				for(int dz = 0; dz <= 1; dz++) {
+					set(w, tx + dx, DECK_Y,   tz + dz, ext, EXT_HAZARD);
+					set(w, tx + dx, INSIDE_Y, tz + dz, ext, EXT_MACHINE);
+				}
+			}
+		}
 	}
 
 	/** 9. 屋顶 HBM 标准钢架通讯天线塔（零浮空结构：桁架底座 + 连续钢构主塔 + 内嵌双卫星接收盘 + 天线针顶）。 */
@@ -857,6 +1283,8 @@ public final class EuropaStarterBaseBuilder {
 		// 2) 主舱通往东翼(储罐舱)与西翼(生态温室)的双宽电动滑门 (qe_sliding_door, 2×2, Z = -2..-1)
 		placeDummyableDoor(w,  9, INSIDE_Y, -2, ModBlocks.qe_sliding_door, ForgeDirection.EAST);
 		placeDummyableDoor(w, -9, INSIDE_Y, -2, ModBlocks.qe_sliding_door, ForgeDirection.EAST);
+		// 2b) 南侧物资仓库东侧双宽电动气密滑门 (X = -4, Z = 49..50，朝东面向装卸大道与着陆坪)
+		placeDummyableDoor(w, -4, INSIDE_Y, 49, ModBlocks.qe_sliding_door, ForgeDirection.EAST);
 
 		// 3) 东翼贮藏室双大罐并排（面向西，中间留 1 格通道 Z=-2）：北罐满载淡水 (WATER)，南罐满载液氧 (LOX) 且内放氧气转轮
 		if(ModBlocks.machine_fluidtank instanceof MachineFluidTank) {
@@ -1030,12 +1458,8 @@ public final class EuropaStarterBaseBuilder {
 		set(w, -8, y2, 1, col, COL_GRAY);
 		if(ModBlocks.deco_computer != null) set(w, -8, y2 + 1, 0, ModBlocks.deco_computer, 12);
 
-		// ---- A2. 一楼西北角随机堆叠补给箱区 (X ∈ [-8, -3], Z ∈ [-9, -4], Y = 67..70) ----
-		//   · 每个新存档按种子随机数量：星辉补给箱 5~7、武器补给箱 2~5、罐头补给箱 9~15、危险品补给箱 3~7（合计 19~34 个）
-		//   · 严格逐层向上堆叠，确保 BlockFalling 类补给箱均有坚实支撑不塌落，且不挡西侧温室门与顶部灯具
-		buildRandomSupplyPile(w);
-
-		// ---- A3. 一楼北窗中段储物铁箱与终端区 (X = -2..0, Z = -9)：原西北铁箱与电脑移至中间位置 ----
+		// ---- A2. 一楼北窗中段基础生存铁箱与终端区 (X = -2..-1, Z = -9) ----
+		//   （原一楼补给板条箱堆与防御炮塔军械箱已全部迁至南侧物资仓库，一楼西北角腾空为室内预留机位）
 		// 铁箱 #1 (-2, 67, -9)：生存与探测物资（上方摆放电脑终端）
 		set(w, -2, INSIDE_Y, -9, crateIron, 0);
 		if(ModBlocks.deco_computer != null) set(w, -2, INSIDE_Y + 1, -9, ModBlocks.deco_computer, 4);
@@ -1045,32 +1469,11 @@ public final class EuropaStarterBaseBuilder {
 			new ItemStack(ModItems.canned_conserve, 12, 0),
 			new ItemStack(Items.iron_pickaxe, 1),
 			new ItemStack(Items.iron_shovel, 1),
+			ModItems.crowbar != null ? new ItemStack(ModItems.crowbar, 1) : null,
 			new ItemStack(Blocks.torch, 16)
 		});
-		// 铁箱 #2 (-1, 67, -9)：防御炮塔与弹药补给（5× 哨兵炮塔“布朗” + 10 组 9mm 普通弹 + 2× 高能微波炮塔“麦克斯韦” + 7× 炮塔 AI 芯片）
+		// 铁箱 #2 (-1, 67, -9)：空储物铁箱
 		set(w, -1, INSIDE_Y, -9, crateIron, 0);
-		List<ItemStack> defenseLoot = new ArrayList<ItemStack>(24);
-		if(ModBlocks.turret_sentry != null) {
-			defenseLoot.add(new ItemStack(ModBlocks.turret_sentry, 5));
-		}
-		if(ModItems.ammo_standard != null) {
-			int p9Meta = GunFactory.EnumAmmo.P9_SP.ordinal();
-			for(int s = 0; s < 10; s++) {
-				defenseLoot.add(new ItemStack(ModItems.ammo_standard, 64, p9Meta));
-			}
-		}
-		if(ModBlocks.turret_maxwell != null) {
-			defenseLoot.add(new ItemStack(ModBlocks.turret_maxwell, 2));
-		}
-		if(ModItems.turret_chip != null) {
-			// turret_chip 最大堆叠为 1，逐格放入 7 个
-			for(int c = 0; c < 7; c++) {
-				defenseLoot.add(new ItemStack(ModItems.turret_chip, 1));
-			}
-		}
-		fillCrate(w, -1, INSIDE_Y, -9, defenseLoot.toArray(new ItemStack[defenseLoot.size()]));
-		// 铁箱 #3 (0, 67, -9)：空储物铁箱
-		set(w, 0, INSIDE_Y, -9, crateIron, 0);
 
 		// ---- B. 主舱东北科研与加工区：工作台、双熔炉、铁砧、护甲台、终端 ----
 		set(w, 4, INSIDE_Y, -9, col, COL_GRAY);
@@ -1192,46 +1595,272 @@ public final class EuropaStarterBaseBuilder {
 				loc("mnga.europa.sign.airlock.2"),
 				loc("mnga.europa.sign.airlock.3"),
 				loc("mnga.europa.sign.airlock.4"));
+
+		// ---- H. 南侧物资仓库全套补给、存粮、军械、医疗防化与基建库存 ----
+		furnishAndStockSouthDepot(w);
 	}
 
-	/** 在一楼西北角按当前存档种子随机堆叠补给箱（星辉 5~7、武器 2~5、罐头 9~15、危险品 3~7）。 */
-	private static void buildRandomSupplyPile(World w) {
-		Random rng = new Random(w.getSeed() ^ 0x5E7A11F3C9B204D1L);
-		int ammoCount   = 5 + rng.nextInt(3); // 5..7 星辉补给箱
-		int weaponCount = 2 + rng.nextInt(4); // 2..5 武器补给箱
-		int canCount    = 9 + rng.nextInt(7); // 9..15 罐头补给箱
-		int leadCount   = 3 + rng.nextInt(5); // 3..7 危险品补给箱
+	/** 填充南侧物资仓库：翻倍随机补给板条箱（38~68 个）、炮塔军械箱、战备存粮区、医疗防化箱、基建管线箱与标牌。 */
+	private static void furnishAndStockSouthDepot(World w) {
+		Block crateIron = ModBlocks.crate_iron != null ? ModBlocks.crate_iron : Blocks.chest;
+		Block crateSteel = ModBlocks.crate_steel != null ? ModBlocks.crate_steel : Blocks.chest;
 
-		List<Block> crates = new ArrayList<Block>(34);
+		// 1) 西北 & 西南双托盘区：按种子随机堆叠大量补给板条箱（至少 3 层、最高 4 层，合计 82~103 个）
+		buildDoubledSupplyPileInWarehouse(w);
+
+		// 1b) 东北角 5×5 散料堆放区：堆放自然坡度的 HBM 矿渣块（最高 3 层）
+		buildCoalFuelStockpile(w);
+
+		// 2) 北墙军械与安防铁箱 (-13, 67, 43)：原主基地炮塔军械箱迁入（为 5×5 燃料区留出 X=-10 过道）
+		set(w, -13, INSIDE_Y, 43, crateIron, 0);
+		List<ItemStack> defenseLoot = new ArrayList<ItemStack>(24);
+		if(ModBlocks.turret_sentry != null) {
+			defenseLoot.add(new ItemStack(ModBlocks.turret_sentry, 5));
+		}
+		if(ModItems.ammo_standard != null) {
+			int p9Meta = GunFactory.EnumAmmo.P9_SP.ordinal();
+			for(int s = 0; s < 10; s++) {
+				defenseLoot.add(new ItemStack(ModItems.ammo_standard, 64, p9Meta));
+			}
+		}
+		if(ModBlocks.turret_maxwell != null) {
+			defenseLoot.add(new ItemStack(ModBlocks.turret_maxwell, 2));
+		}
+		if(ModItems.turret_chip != null) {
+			for(int c = 0; c < 7; c++) {
+				defenseLoot.add(new ItemStack(ModItems.turret_chip, 1));
+			}
+		}
+		fillCrate(w, -13, INSIDE_Y, 43, defenseLoot.toArray(new ItemStack[defenseLoot.size()]));
+
+		// 3) 北墙医疗与防化补给铁箱 (-11, 67, 43)
+		set(w, -11, INSIDE_Y, 43, crateIron, 0);
+		List<ItemStack> medLoot = new ArrayList<ItemStack>(16);
+		if(ModItems.radaway != null)               medLoot.add(new ItemStack(ModItems.radaway, 16));
+		if(ModItems.radaway_strong != null)        medLoot.add(new ItemStack(ModItems.radaway_strong, 8));
+		if(ModItems.syringe_metal_stimpak != null) medLoot.add(new ItemStack(ModItems.syringe_metal_stimpak, 16));
+		if(ModItems.med_bag != null)               medLoot.add(new ItemStack(ModItems.med_bag, 8));
+		for(int i = 0; i < 6; i++) {
+			medLoot.add(ItemAcidProofMod.createFull());
+		}
+		for(int i = 0; i < 2; i++) {
+			medLoot.add(ItemEuropaPLSS.createPreferredPlssStack(ItemEuropaPLSS.MAX_OXYGEN));
+		}
+		if(com.makentmgreatagain.init.ModItems.acid_carboy != null) {
+			medLoot.add(new ItemStack(com.makentmgreatagain.init.ModItems.acid_carboy, 4, ItemAcidCarboy.META_EMPTY));
+		}
+		fillCrate(w, -11, INSIDE_Y, 43, medLoot.toArray(new ItemStack[medLoot.size()]));
+
+		// 4) 南墙战备存粮区（3 箱：多口味 HBM 罐头主箱 + 干粮农产箱 + 饮品提神箱）
+		// 4a) 钢箱 (-14, 67, 57)：13 种安全风味 HBM 罐头各 32 罐
+		set(w, -14, INSIDE_Y, 57, crateSteel, 0);
+		if(ModItems.canned_conserve != null) {
+			ItemConserve.EnumFoodType[] safeCans = new ItemConserve.EnumFoodType[] {
+				ItemConserve.EnumFoodType.BEEF,
+				ItemConserve.EnumFoodType.TUNA,
+				ItemConserve.EnumFoodType.PASHTET,
+				ItemConserve.EnumFoodType.CHEESE,
+				ItemConserve.EnumFoodType.MILK,
+				ItemConserve.EnumFoodType.PIZZA,
+				ItemConserve.EnumFoodType.TOMATO,
+				ItemConserve.EnumFoodType.HOTDOGS,
+				ItemConserve.EnumFoodType.YOGURT,
+				ItemConserve.EnumFoodType.STEW,
+				ItemConserve.EnumFoodType.CHINESE,
+				ItemConserve.EnumFoodType.SPAM,
+				ItemConserve.EnumFoodType.FRIED
+			};
+			ItemStack[] canStacks = new ItemStack[safeCans.length];
+			for(int i = 0; i < safeCans.length; i++) {
+				canStacks[i] = new ItemStack(ModItems.canned_conserve, 32, safeCans[i].ordinal());
+			}
+			fillCrate(w, -14, INSIDE_Y, 57, canStacks);
+		}
+		// 4b) 铁箱 (-12, 67, 57)：原版干粮与种子主食储备
+		set(w, -12, INSIDE_Y, 57, crateIron, 0);
+		fillCrate(w, -12, INSIDE_Y, 57, new ItemStack[] {
+			new ItemStack(Items.bread, 64),
+			new ItemStack(Items.baked_potato, 64),
+			new ItemStack(Items.cooked_beef, 64),
+			new ItemStack(Items.cooked_porkchop, 48),
+			new ItemStack(Items.apple, 48),
+			new ItemStack(Items.wheat, 64),
+			new ItemStack(Items.potato, 64),
+			new ItemStack(Items.carrot, 48),
+			new ItemStack(Items.sugar, 32),
+			new ItemStack(Items.pumpkin_pie, 32)
+		});
+		// 4c) 铁箱 (-10, 67, 57)：HBM 咖啡、甜点与饮品补给
+		set(w, -10, INSIDE_Y, 57, crateIron, 0);
+		List<ItemStack> drinkLoot = new ArrayList<ItemStack>(10);
+		if(ModItems.coffee != null)         drinkLoot.add(new ItemStack(ModItems.coffee, 16));
+		if(ModItems.chocolate_milk != null) drinkLoot.add(new ItemStack(ModItems.chocolate_milk, 16));
+		if(ModItems.chocolate != null)      drinkLoot.add(new ItemStack(ModItems.chocolate, 32));
+		if(ModItems.twinkie != null)        drinkLoot.add(new ItemStack(ModItems.twinkie, 24));
+		if(ModItems.pudding != null)        drinkLoot.add(new ItemStack(ModItems.pudding, 16));
+		if(ModItems.bottle_nuka != null)    drinkLoot.add(new ItemStack(ModItems.bottle_nuka, 16));
+		if(ModItems.bottle_cherry != null)  drinkLoot.add(new ItemStack(ModItems.bottle_cherry, 16));
+		if(ModItems.bottle2_korl != null)   drinkLoot.add(new ItemStack(ModItems.bottle2_korl, 16));
+		fillCrate(w, -10, INSIDE_Y, 57, drinkLoot.toArray(new ItemStack[drinkLoot.size()]));
+
+		// 5) 东南角备用基建与管线区：1 钢箱建材管线 + 2 空铁箱 + 4 室内空钢桶 + 3 门外卸货空钢桶
+		set(w, -7, INSIDE_Y, 57, crateSteel, 0);
+		List<ItemStack> buildLoot = new ArrayList<ItemStack>(16);
+		if(ModBlocks.concrete_colored != null) {
+			buildLoot.add(new ItemStack(ModBlocks.concrete_colored, 64, COL_WHITE));
+			buildLoot.add(new ItemStack(ModBlocks.concrete_colored, 64, COL_GRAY));
+			buildLoot.add(new ItemStack(ModBlocks.concrete_colored, 64, COL_LIGHT_GRAY));
+			buildLoot.add(new ItemStack(ModBlocks.concrete_colored, 32, COL_ORANGE));
+		}
+		if(ModBlocks.concrete_colored_ext != null) {
+			buildLoot.add(new ItemStack(ModBlocks.concrete_colored_ext, 32, EXT_HAZARD));
+			buildLoot.add(new ItemStack(ModBlocks.concrete_colored_ext, 32, EXT_STRIPE));
+		}
+		if(ModBlocks.steel_grate != null)      buildLoot.add(new ItemStack(ModBlocks.steel_grate, 64, 7));
+		if(ModBlocks.fence_metal != null)      buildLoot.add(new ItemStack(ModBlocks.fence_metal, 32));
+		if(glassBlock() != null)               buildLoot.add(new ItemStack(glassBlock(), 32));
+		if(ModBlocks.red_cable != null)        buildLoot.add(new ItemStack(ModBlocks.red_cable, 64));
+		if(ModBlocks.fluid_duct_neo != null)   buildLoot.add(new ItemStack(ModBlocks.fluid_duct_neo, 64));
+		if(ModBlocks.barrel_steel != null)     buildLoot.add(new ItemStack(ModBlocks.barrel_steel, 4));
+		if(ModBlocks.spotlight_fluoro != null) buildLoot.add(new ItemStack(ModBlocks.spotlight_fluoro, 8));
+		buildLoot.add(new ItemStack(Blocks.torch, 64));
+		fillCrate(w, -7, INSIDE_Y, 57, buildLoot.toArray(new ItemStack[buildLoot.size()]));
+
+		set(w, -6, INSIDE_Y, 57, crateIron, 0);
+		set(w, -5, INSIDE_Y, 57, crateIron, 0);
+
+		if(ModBlocks.barrel_steel != null) {
+			// 仓内东南角空钢桶堆
+			set(w, -5, INSIDE_Y,     55, ModBlocks.barrel_steel, 0);
+			set(w, -5, INSIDE_Y,     54, ModBlocks.barrel_steel, 0);
+			set(w, -6, INSIDE_Y,     55, ModBlocks.barrel_steel, 0);
+			set(w, -5, INSIDE_Y + 1, 55, ModBlocks.barrel_steel, 0);
+			// 仓库东门外卸货缓冲空钢桶
+			set(w, -3, INSIDE_Y,     46, ModBlocks.barrel_steel, 0);
+			set(w, -3, INSIDE_Y,     47, ModBlocks.barrel_steel, 0);
+			set(w, -3, INSIDE_Y + 1, 46, ModBlocks.barrel_steel, 0);
+		}
+
+		// 6) 仓库内外工业标识牌
+		// 6a) 东北固体燃料堆放区标牌（贴东内墙 X=-5, Z=48 紧邻燃料区南缘，面向西 meta=4，不被煤堆遮挡）
+		placeWallSign(w, -5, INSIDE_Y + 1, 48, 4,
+				loc("mnga.europa.sign.depot_fuel.1"),
+				loc("mnga.europa.sign.depot_fuel.2"),
+				loc("mnga.europa.sign.depot_fuel.3"),
+				loc("mnga.europa.sign.depot_fuel.4"));
+		// 6b) 存粮区标牌（贴南内墙 Z=57 上方，面向北 meta=2）
+		placeWallSign(w, -12, INSIDE_Y + 1, 57, 2,
+				loc("mnga.europa.sign.depot_rations.1"),
+				loc("mnga.europa.sign.depot_rations.2"),
+				loc("mnga.europa.sign.depot_rations.3"),
+				loc("mnga.europa.sign.depot_rations.4"));
+		// 6c) 门外货仓铭牌（贴东外墙 X=-3，面向东 meta=5）
+		placeWallSign(w, -3, INSIDE_Y + 1, 48, 5,
+				loc("mnga.europa.sign.depot_exterior.1"),
+				loc("mnga.europa.sign.depot_exterior.2"),
+				loc("mnga.europa.sign.depot_exterior.3"),
+				loc("mnga.europa.sign.depot_exterior.4"));
+		// 6d) 门外着陆坪指引牌（贴东外墙 X=-3，面向东 meta=5）
+		placeWallSign(w, -3, INSIDE_Y + 1, 51, 5,
+				loc("mnga.europa.sign.pad.1"),
+				loc("mnga.europa.sign.pad.2"),
+				loc("mnga.europa.sign.pad.3"),
+				loc("mnga.europa.sign.pad.4"));
+	}
+
+	/** 在南侧物资仓库西北/西南双托盘区按当前存档种子随机堆叠大量补给箱（星辉 20~26、武器 10~14、罐头 38~46、危险品 14~17，合计 82~103 个，两侧保底达到 3 层、高档达 4 层）。 */
+	private static void buildDoubledSupplyPileInWarehouse(World w) {
+		Random rng = new Random(w.getSeed() ^ 0x5E7A11F3C9B204D1L);
+		int ammoCount   = 20 + rng.nextInt(7); // 20..26 星辉补给箱
+		int weaponCount = 10 + rng.nextInt(5); // 10..14 武器补给箱
+		int canCount    = 38 + rng.nextInt(9); // 38..46 罐头补给箱
+		int leadCount   = 14 + rng.nextInt(4); // 14..17 危险品补给箱
+
+		List<Block> crates = new ArrayList<Block>(103);
 		for(int i = 0; i < ammoCount && ModBlocks.crate_ammo != null; i++)     crates.add(ModBlocks.crate_ammo);
 		for(int i = 0; i < weaponCount && ModBlocks.crate_weapon != null; i++) crates.add(ModBlocks.crate_weapon);
 		for(int i = 0; i < canCount && ModBlocks.crate_can != null; i++)       crates.add(ModBlocks.crate_can);
 		for(int i = 0; i < leadCount && ModBlocks.crate_lead != null; i++)     crates.add(ModBlocks.crate_lead);
 		Collections.shuffle(crates, rng);
 
-		// 34 个严格自底向上、靠西北内墙逐级收窄的堆叠槽位（第 1 层 19 格，第 2 层 10 格，第 3 层 4 格，第 4 层 1 格）
-		int[][] slots = new int[][] {
-			// 第 1 层 (Y = INSIDE_Y, 共 19 格，最小总数 19 时恰好铺满底座)
-			{ -8, 0, -9 }, { -7, 0, -9 }, { -6, 0, -9 }, { -5, 0, -9 }, { -4, 0, -9 }, { -3, 0, -9 },
-			{ -8, 0, -8 }, { -7, 0, -8 }, { -6, 0, -8 }, { -5, 0, -8 }, { -4, 0, -8 },
-			{ -8, 0, -7 }, { -7, 0, -7 }, { -6, 0, -7 },
-			{ -8, 0, -6 }, { -7, 0, -6 }, { -6, 0, -6 },
-			{ -8, 0, -5 }, { -8, 0, -4 },
-			// 第 2 层 (Y = INSIDE_Y + 1, 共 10 格，均坐落于第 1 层之上)
-			{ -8, 1, -9 }, { -7, 1, -9 }, { -6, 1, -9 }, { -5, 1, -9 },
-			{ -8, 1, -8 }, { -7, 1, -8 }, { -6, 1, -8 },
-			{ -8, 1, -7 }, { -7, 1, -7 },
-			{ -8, 1, -6 },
-			// 第 3 层 (Y = INSIDE_Y + 2, 共 4 格，均坐落于第 2 层之上)
-			{ -8, 2, -9 }, { -7, 2, -9 }, { -8, 2, -8 }, { -7, 2, -8 },
-			// 第 4 层 (Y = INSIDE_Y + 3, 1 格，坐落于第 3 层之上)
-			{ -8, 3, -9 }
-		};
+		// 103 个严格自底向上、分置于西北托盘区 (X=-20..-15, Z=43..46) 与西南托盘区 (X=-20..-17, Z=54..57) 的堆叠槽位：
+		// 第 1 层 40 格（西北 24 + 西南 16），第 2 层 32 格（西北 20 + 西南 12），
+		// 第 3 层 21 格（西北 12 + 西南 9，左右交替写入确保两侧保底叠到第 3 层），第 4 层 10 格（西北 6 + 西南 4，交替写入）
+		List<int[]> slots = new ArrayList<int[]>(103);
+		// Layer 0 (Y = INSIDE_Y, 40 slots)
+		for(int z = 43; z <= 46; z++) {
+			for(int x = -20; x <= -15; x++) slots.add(new int[] { x, 0, z });
+		}
+		for(int z = 54; z <= 57; z++) {
+			for(int x = -20; x <= -17; x++) slots.add(new int[] { x, 0, z });
+		}
+		// Layer 1 (Y = INSIDE_Y + 1, 32 slots)
+		for(int z = 43; z <= 46; z++) {
+			for(int x = -20; x <= -16; x++) slots.add(new int[] { x, 1, z });
+		}
+		for(int z = 55; z <= 57; z++) {
+			for(int x = -20; x <= -17; x++) slots.add(new int[] { x, 1, z });
+		}
+		// Layer 2 (Y = INSIDE_Y + 2, 21 slots — 西北 12 与西南 9 交替排布，保底两侧均叠满第 3 层)
+		List<int[]> nwL2 = new ArrayList<int[]>(12);
+		for(int z = 43; z <= 45; z++) {
+			for(int x = -20; x <= -17; x++) nwL2.add(new int[] { x, 2, z });
+		}
+		List<int[]> swL2 = new ArrayList<int[]>(9);
+		for(int z = 55; z <= 57; z++) {
+			for(int x = -20; x <= -18; x++) swL2.add(new int[] { x, 2, z });
+		}
+		for(int i = 0; i < Math.max(nwL2.size(), swL2.size()); i++) {
+			if(i < nwL2.size()) slots.add(nwL2.get(i));
+			if(i < swL2.size()) slots.add(swL2.get(i));
+		}
+		// Layer 3 (Y = INSIDE_Y + 3, 10 slots — 西北 6 与西南 4 交替排布)
+		List<int[]> nwL3 = new ArrayList<int[]>(6);
+		for(int z = 43; z <= 44; z++) {
+			for(int x = -20; x <= -18; x++) nwL3.add(new int[] { x, 3, z });
+		}
+		List<int[]> swL3 = new ArrayList<int[]>(4);
+		for(int z = 56; z <= 57; z++) {
+			for(int x = -20; x <= -19; x++) swL3.add(new int[] { x, 3, z });
+		}
+		for(int i = 0; i < Math.max(nwL3.size(), swL3.size()); i++) {
+			if(i < nwL3.size()) slots.add(nwL3.get(i));
+			if(i < swL3.size()) slots.add(swL3.get(i));
+		}
 
-		int count = Math.min(crates.size(), slots.length);
+		int count = Math.min(crates.size(), slots.size());
 		for(int i = 0; i < count; i++) {
-			int[] p = slots[i];
+			int[] p = slots.get(i);
 			set(w, p[0], INSIDE_Y + p[1], p[2], crates.get(i), 0);
+		}
+	}
+
+	/** 在南侧物资仓库东北角 5×5 堆放区 (X = -9..-5, Z = 43..47) 堆放最高 3 层的 HBM 矿渣块散料堆。 */
+	private static void buildCoalFuelStockpile(World w) {
+		Block slagBlock = ModBlocks.block_slag != null ? ModBlocks.block_slag : Blocks.coal_block;
+		Random rng = new Random(w.getSeed() ^ 0x3C91F4A72D8E6B15L);
+		// 以东北墙角 (-5, 43) 为最高峰，向西南逐级递减，严格落在 5×5 范围内且高度为 1~3 层
+		for(int x = -9; x <= -5; x++) {
+			for(int z = 43; z <= 47; z++) {
+				int dist = (-5 - x) + (z - 43); // 0(东北角) .. 8(西南角)
+				int height;
+				if(dist <= 2) {
+					height = 3; // 顶峰 3 层（紧贴东北角）
+				} else if(dist == 3) {
+					height = rng.nextInt(2) == 0 ? 3 : 2;
+				} else if(dist <= 5) {
+					height = 2; // 中段 2 层
+				} else if(dist == 6) {
+					height = rng.nextInt(3) == 0 ? 2 : 1;
+				} else if(dist == 7) {
+					height = 1; // 外缘 1 层
+				} else {
+					height = rng.nextInt(2); // 最外角 (-9, 47) 0 或 1 块，营造散堆层次
+				}
+				for(int dy = 0; dy < height; dy++) {
+					set(w, x, INSIDE_Y + dy, z, slagBlock, 0);
+				}
+			}
 		}
 	}
 

@@ -1094,10 +1094,12 @@ public class ChunkProviderEuropaLost implements IChunkProvider {
 				populateEuropaNativePlants(baseX, baseZ, centerTerrain, nearVolcano);
 			}
 
+			// 亚历山大变石矿：按欧罗巴朱砂矿脉数量的约 1/3 生成（普通区块 1 脉/区块，火山区块 2 脉/区块，矿脉规模对齐朱砂）
 			Block alexOre = ModBlocks.eeloo_ore_alexandrite != null ? ModBlocks.eeloo_ore_alexandrite : com.hbm.blocks.ModBlocks.ore_alexandrite;
-			if(alexOre != null && WorldConfig.alexandriteSpawn > 0
-					&& this.rand.nextInt(scaleChanceDenom(WorldConfig.alexandriteSpawn, 1.15D)) == 0) {
-				genHbmOre(alexOre, 0, 1, scaleVeinSize(3), 5, 18, eelooRock, baseX, baseZ, 0);
+			if(alexOre != null && WorldConfig.alexandriteSpawn > 0) {
+				int cinnebarVeins = scaleVeins(Math.max(3, WorldConfig.cinnebarSpawn) + (centerTerrain == TERRAIN_VOLCANO ? 3 : 0), 1.15D);
+				int alexVeins = Math.max(1, Math.round(cinnebarVeins / 3.0F));
+				genHbmOre(alexOre, 0, alexVeins, scaleVeinSize(4), 5, 24, eelooRock, baseX, baseZ, 0);
 			}
 
 			// 1c) HBM 片麻岩深沟与火山脊伴生矿（仅在含片麻岩的火山/蓝洞/深沟海底区块生成，跳过浅海 64 次空扫）
@@ -1154,6 +1156,21 @@ public class ChunkProviderEuropaLost implements IChunkProvider {
 							worldObj.setBlock(px, py, pz, ModBlocks.deep_sea_nodule, 0, 2);
 						}
 					}
+				}
+			}
+
+			// 4. HBM 原版「奇怪的石头」(ModBlocks.stone_keyhole，供红钥匙开启红房间)：
+			//    对齐 HbmWorldGen 频率（每区块 1/4 概率，Y=12..35），兼容欧罗巴地下岩层并严格留在当前区块内防级联生成
+			if(com.hbm.blocks.ModBlocks.stone_keyhole != null && this.rand.nextInt(4) == 0) {
+				int kx = baseX + 2 + this.rand.nextInt(12);
+				int kz = baseZ + 2 + this.rand.nextInt(12);
+				int maxKy = Math.min(35, Math.max(12, getSeabedHeight(kx, kz) - 2));
+				int ky = 12 + this.rand.nextInt(Math.max(1, maxKy - 12 + 1));
+				Block host = this.worldObj.getBlock(kx, ky, kz);
+				if(host == eelooRock || host == Blocks.stone
+						|| (stoneGneiss != null && host == stoneGneiss)
+						|| (com.hbm.blocks.ModBlocks.basalt != null && host == com.hbm.blocks.ModBlocks.basalt)) {
+					this.worldObj.setBlock(kx, ky, kz, com.hbm.blocks.ModBlocks.stone_keyhole, 0, 2);
 				}
 			}
 		} finally {

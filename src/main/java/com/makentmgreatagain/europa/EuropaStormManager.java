@@ -589,8 +589,9 @@ public final class EuropaStormManager {
 			if(!world.blockExists(cx, cy, cz)) continue;
 			Block blk = world.getBlock(cx, cy, cz);
 			if(!isStormVulnerableMachine(world, te, blk, cx, cy, cz)) continue;
-			// 所有防御炮塔与多用途大气采集机在暴风中免疫风蚀损毁（但露天酸雨仍会正常腐蚀）
+			// 所有防御炮塔、原版与附属排液管及多用途大气采集机在暴风中免疫风蚀损毁（但露天酸雨仍会正常腐蚀）
 			if(isTurretMachine(te, blk)) continue;
+			if(isDrainPipeMachine(te, blk)) continue;
 			if(te instanceof com.makentmgreatagain.tileentity.TileEntitySelectiveIntake) continue;
 
 			// 正压洁净室内完全受墙体与气压保护
@@ -765,6 +766,15 @@ public final class EuropaStormManager {
 		if(te instanceof TileEntityTurretBaseNT) return true;
 		if(te != null && te.getClass().getName().startsWith("com.hbm.tileentity.turret.")) return true;
 		if(blk != null && blk.getClass().getName().startsWith("com.hbm.blocks.turret.")) return true;
+		return false;
+	}
+
+	/** 判定该 TileEntity/方块是否属于 HBM 原版排液管或本附属 4 种排液管（暴风中免疫风蚀，但露天酸雨仍正常腐蚀）。 */
+	private static boolean isDrainPipeMachine(TileEntity te, Block blk) {
+		if(te instanceof com.hbm.tileentity.machine.TileEntityMachineDrain) return true;
+		if(te instanceof com.makentmgreatagain.tileentity.TileEntityMachineDrain) return true;
+		if(blk == com.hbm.blocks.ModBlocks.machine_drain) return true;
+		if(blk instanceof com.makentmgreatagain.blocks.BlockMachineDrain) return true;
 		return false;
 	}
 

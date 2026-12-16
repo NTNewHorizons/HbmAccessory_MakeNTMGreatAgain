@@ -72,6 +72,9 @@ public class ForgeSwordEventHandler {
 		int starHitCount;
 		long lastSurgeTick = -200L;
 		long lastVampTick = -200L;
+		long bladeArtCooldownUntil = 0L;
+		long katanaCounterUntil = 0L;
+		float katanaCounterDmg = 0.0F;
 	}
 
 	private static final Map<UUID, PlayerCombatState> COMBAT_STATES =
@@ -118,12 +121,200 @@ public class ForgeSwordEventHandler {
 		if(event.phase != TickEvent.Phase.END || event.player == null || event.player.worldObj == null) return;
 		if(event.player.worldObj.isRemote) return;
 		EntityPlayer player = event.player;
+		long now = player.worldObj.getTotalWorldTime();
 		PlayerCombatState pcs = getCombatState(player);
 		boolean blocking = player.isBlocking();
 		if(blocking && !pcs.wasBlocking) {
-			pcs.blockStartTick = player.worldObj.getTotalWorldTime();
+			pcs.blockStartTick = now;
 		}
 		pcs.wasBlocking = blocking;
+
+		// 武士刀瞬身居合架势若自然结束未受击，返还 40% 剩余冷却
+		if(pcs.katanaCounterUntil > 0L && now > pcs.katanaCounterUntil) {
+			pcs.katanaCounterUntil = 0L;
+			long rem = pcs.bladeArtCooldownUntil - now;
+			if(rem > 0L) {
+				pcs.bladeArtCooldownUntil = now + (rem * 60L) / 100L;
+			}
+		}
+	}
+
+	/** 5 种剑刃专属潜行+右键轻量战技（短 CD 战斗手势，与普通右键格挡/护手弹反互不冲突）。 */
+	public static void tryTriggerBladeArt(EntityPlayer player, World world, ItemStack stack) {
+		if(player == null || world == null || world.isRemote || stack == null) return;
+		ComputedStats st = ItemCustomForgeSword.computeStats(stack);
+		if(st.state == ItemCustomForgeSword.STATE_RAW_BLANK) return;
+
+		long now = world.getTotalWorldTime();
+		PlayerCombatState pcs = getCombatState(player);
+		if(now < pcs.bladeArtCooldownUntil) {
+			float remSec = (pcs.bladeArtCooldownUntil - now) / 20.0F;
+			sendNotice(player, EnumChatFormatting.YELLOW, "mnga.forgesword.msg.art_cd",
+					String.format(java.util.Locale.ROOT, "%.1f", Float.valueOf(remSec)));
+			return;
+		}
+
+		Vec3 look = player.getLookVec();
+		double hx = look.xCoord;
+		double hz = look.zCoord;
+		double hLen = Math.max(0.001D, Math.sqrt(hx * hx + hz * hz));
+		hx /= hLen;
+		hz /= hLen;
+		float baseDmg = Math.max(6.0F, st.attackDamage);
+
+		if(!player.capabilities.isCreativeMode) {
+			stack.damageItem(2, player);
+		}
+		player.swingItem();
+
+		enterSuppress();
+		try {
+			switch(st.blade) {
+			case BLADE_VANILLA: {
+				// 疾步突刺：向前小突进 + 3.6 格直线穿甲突刺 (3.5s CD)
+				pcs.bladeArtCooldownUntil = now + 70L;
+				player.addVelocity(hx * 0.92D, player.onGround ? 0.18D : 0.08D, hz * 0.92D);
+				player.velocityChanged = true;
+				world.playSoundAtEntity(player, "random.bow", 0.9F, 1.35F);
+				for(int step = 1; step <= 3; step++) {
+					double px = player.posX + hx * (step * 1.1D);
+					double py = player.posY + 1.0D;
+					double pz = player.posZ + hz * (step * 1.1D);
+					spawnParticles(world, "crit", px, py, pz, 6, 0.25D, 0.25D);
+					AxisAlignedBB box = AxisAlignedBB.getBoundingBox(px - 0.9D, py - 1.0D, pz - 0.9D, px + 0.9D, py + 1.1D, pz + 0.9D);
+					@SuppressWarnings("unchecked")
+					List<EntityLivingBase> hits = world.getEntitiesWithinAABB(EntityLivingBase.class, box);
+					for(int i = 0; i < hits.size(); i++) {
+						EntityLivingBase e = hits.get(i);
+						if(!canAreaAffect(player, e)) continue;
+						dealArtDamage(player, e, baseDmg * 1.15F, 0.50F, false);
+						e.addVelocity(hx * 0.45D, 0.16D, hz * 0.45D);
+					}
+				}
+				break;
+			}
+			case BLADE_LONG_WC: {
+				// 重劈破甲：前方 4.5 格高破甲重斩 + 虚弱与易伤 (4.5s CD)
+				pcs.bladeArtCooldownUntil = now + 90L;
+				world.playSoundAtEntity(player, "mob.irongolem.throw", 0.95F, 0.78F);
+				double cx = player.posX + hx * 2.4D;
+				double cy = player.posY + 1.0D;
+				double cz = player.posZ + hz * 2.4D;
+				spawnParticles(world, "largesmoke", cx, cy, cz, 12, 0.9D, 0.3D);
+				spawnParticles(world, "crit", cx, cy, cz, 14, 0.8D, 0.4D);
+				AxisAlignedBB box = AxisAlignedBB.getBoundingBox(cx - 2.3D, cy - 1.2D, cz - 2.3D, cx + 2.3D, cy + 1.6D, cz + 2.3D);
+				@SuppressWarnings("unchecked")
+				List<EntityLivingBase> hits = world.getEntitiesWithinAABB(EntityLivingBase.class, box);
+				for(int i = 0; i < hits.size(); i++) {
+					EntityLivingBase e = hits.get(i);
+					if(!canAreaAffect(player, e)) continue;
+					double dx = e.posX - player.posX;
+					double dz = e.posZ - player.posZ;
+					double dist = Math.max(0.1D, Math.sqrt(dx * dx + dz * dz));
+					if((dx * hx + dz * hz) / dist < 0.25D) continue;
+					dealArtDamage(player, e, baseDmg * 1.45F, 0.65F, false);
+					e.addPotionEffect(new PotionEffect(Potion.weakness.id, 80, 1));
+					e.getEntityData().setLong("mnga_long_vuln_until", now + 100L);
+				}
+				break;
+			}
+			case BLADE_CURVED: {
+				// 旋风横扫：360° 3.8 格环身顺劈 + 按命中人数叠加迅捷 (4.0s CD)
+				pcs.bladeArtCooldownUntil = now + 80L;
+				world.playSoundAtEntity(player, "mob.enderdragon.wings", 0.75F, 1.55F);
+				for(int k = 0; k < 12; k++) {
+					double ang = k * (Math.PI * 2.0D / 12.0D);
+					spawnParticles(world, "magicCrit",
+							player.posX + Math.cos(ang) * 2.8D, player.posY + 1.0D, player.posZ + Math.sin(ang) * 2.8D,
+							2, 0.15D, 0.15D);
+				}
+				AxisAlignedBB box = player.boundingBox.expand(3.8D, 1.4D, 3.8D);
+				@SuppressWarnings("unchecked")
+				List<EntityLivingBase> hits = world.getEntitiesWithinAABB(EntityLivingBase.class, box);
+				int count = 0;
+				for(int i = 0; i < hits.size(); i++) {
+					EntityLivingBase e = hits.get(i);
+					if(!canAreaAffect(player, e)) continue;
+					dealArtDamage(player, e, baseDmg * 1.05F, 0.35F, false);
+					double dx = e.posX - player.posX;
+					double dz = e.posZ - player.posZ;
+					double len = Math.max(0.1D, Math.sqrt(dx * dx + dz * dz));
+					e.addVelocity((dx / len) * 0.55D, 0.18D, (dz / len) * 0.55D);
+					count++;
+				}
+				if(count > 0) {
+					int dur = Math.min(80, 30 * count);
+					player.addPotionEffect(new PotionEffect(Potion.moveSpeed.id, dur, count >= 3 ? 1 : 0));
+				}
+				break;
+			}
+			case BLADE_KRIS: {
+				// 蛇牙撕裂：前方 3.8 格血色连斩，直接叠 +2 层撕裂（满 3 层立爆绝对真伤）+ 凋零 II (4.0s CD)
+				pcs.bladeArtCooldownUntil = now + 80L;
+				world.playSoundAtEntity(player, "random.fizz", 0.85F, 1.45F);
+				double cx = player.posX + hx * 2.0D;
+				double cy = player.posY + 1.0D;
+				double cz = player.posZ + hz * 2.0D;
+				spawnParticles(world, "reddust", cx, cy, cz, 18, 0.9D, 0.45D);
+				AxisAlignedBB box = AxisAlignedBB.getBoundingBox(cx - 2.0D, cy - 1.1D, cz - 2.0D, cx + 2.0D, cy + 1.4D, cz + 2.0D);
+				@SuppressWarnings("unchecked")
+				List<EntityLivingBase> hits = world.getEntitiesWithinAABB(EntityLivingBase.class, box);
+				for(int i = 0; i < hits.size(); i++) {
+					EntityLivingBase e = hits.get(i);
+					if(!canAreaAffect(player, e)) continue;
+					dealArtDamage(player, e, baseDmg * 0.85F, 0.45F, false);
+					e.addPotionEffect(new PotionEffect(Potion.wither.id, 60, 1));
+					NBTTagCompound tnbt = e.getEntityData();
+					int tear = tnbt.getInteger("mnga_kris_tear") + 2;
+					if(tear >= 3) {
+						tnbt.setInteger("mnga_kris_tear", 0);
+						dealArtDamage(player, e, Math.max(3.0F, baseDmg * 0.60F), 1.0F, true);
+						spawnParticles(world, "reddust", e.posX, e.posY + 1.0D, e.posZ, 14, 0.35D, 0.35D);
+						world.playSoundAtEntity(e, "random.break", 0.8F, 1.35F);
+					} else {
+						tnbt.setInteger("mnga_kris_tear", tear);
+					}
+				}
+				break;
+			}
+			case BLADE_KATANA:
+			default: {
+				// 瞬身居合：进入 1.2 秒 (24t) 居合反击架势（受近战减伤 80% 并立刻 1.8x 穿甲反斩；未受击返还 40% CD）
+				pcs.bladeArtCooldownUntil = now + 90L;
+				pcs.katanaCounterUntil = now + 24L;
+				pcs.katanaCounterDmg = baseDmg;
+				player.addVelocity(-hx * 0.42D, player.onGround ? 0.12D : 0.04D, -hz * 0.42D);
+				player.velocityChanged = true;
+				world.playSoundAtEntity(player, "random.anvil_land", 0.55F, 1.85F);
+				spawnParticles(world, "magicCrit", player.posX, player.posY + 1.0D, player.posZ, 12, 0.35D, 0.35D);
+				break;
+			}
+			}
+		} finally {
+			exitSuppress();
+		}
+	}
+
+	private static void dealArtDamage(EntityPlayer attacker, EntityLivingBase target,
+			float totalDmg, float bypassRatio, boolean absolute) {
+		if(target == null || !target.isEntityAlive()) return;
+		if(absolute) {
+			target.hurtResistantTime = 0;
+			target.attackEntityFrom(
+					DamageSource.causePlayerDamage(attacker).setDamageBypassesArmor().setDamageIsAbsolute(),
+					totalDmg);
+			return;
+		}
+		float pierce = totalDmg * Math.max(0.0F, Math.min(1.0F, bypassRatio));
+		float phys = Math.max(0.0F, totalDmg - pierce);
+		if(phys > 0.25F) {
+			target.hurtResistantTime = 0;
+			target.attackEntityFrom(DamageSource.causePlayerDamage(attacker), phys);
+		}
+		if(pierce > 0.25F && target.isEntityAlive()) {
+			target.hurtResistantTime = 0;
+			target.attackEntityFrom(DamageSource.causePlayerDamage(attacker).setDamageBypassesArmor(), pierce);
+		}
 	}
 
 	private static void enterSuppress() {
@@ -284,11 +475,7 @@ public class ForgeSwordEventHandler {
 		}
 
 		float entryTemp = ItemCustomForgeSword.computeCooledTempC(savedTemp, savedTick, world);
-		ComputedStats st = ItemCustomForgeSword.computeStats(crafted);
-		float crackChance = quench.computeCrackChance(entryTemp, st.maxTempC, st.toughness, st.stability);
-		if(st.synergies.contains(AlloySynergy.THERMAL_SHOCK_ALLOY)) {
-			crackChance *= 0.70F;
-		}
+		float crackChance = ItemCustomForgeSword.computeEffectiveCrackChance(crafted, quench, entryTemp);
 		returnEmptyContainerFromMatrix(event);
 		world.playSoundAtEntity(player, "random.fizz", 1.1F, 0.9F);
 
@@ -406,6 +593,26 @@ public class ForgeSwordEventHandler {
 					if(!event.source.isDamageAbsolute() && event.source != DamageSource.outOfWorld) {
 						long now = def.worldObj.getTotalWorldTime();
 						PlayerCombatState dpcs = getCombatState(def);
+
+						// 武士刀瞬身居合反击架势触发（减伤 80% + 立即 1.8x 穿甲反斩攻击者）
+						if(dpcs.katanaCounterUntil >= now && !event.source.isProjectile()
+								&& event.source.getEntity() instanceof EntityLivingBase) {
+							dpcs.katanaCounterUntil = 0L;
+							event.ammount *= 0.20F;
+							EntityLivingBase attackerMob = (EntityLivingBase) event.source.getEntity();
+							enterSuppress();
+							try {
+								float counterDmg = Math.max(8.0F, dpcs.katanaCounterDmg * 1.80F);
+								dealArtDamage(def, attackerMob, counterDmg, 0.65F, false);
+								spawnParticles(def.worldObj, "crit", attackerMob.posX, attackerMob.posY + 1.0D, attackerMob.posZ, 18, 0.45D, 0.45D);
+								spawnParticles(def.worldObj, "magicCrit", def.posX, def.posY + 1.0D, def.posZ, 12, 0.35D, 0.35D);
+								def.worldObj.playSoundAtEntity(def, "random.anvil_land", 1.0F, 1.65F);
+								def.worldObj.playSoundAtEntity(def, "random.bow", 0.9F, 1.55F);
+							} finally {
+								exitSuppress();
+							}
+						}
+
 						float dr = 0.0F;
 						if(dst.guard == SwordPartType.GUARD_WING_UP && event.source.isProjectile()) {
 							dr = def.isBlocking() ? 0.60F : 0.25F;
@@ -519,6 +726,7 @@ public class ForgeSwordEventHandler {
 			pcs.hardenExpireTick = now + 120L;
 			dmg *= (1.0F + 0.04F * pcs.hardenStacks);
 		}
+		boolean triggerCriticalPulse = false;
 		if(st.synergies.contains(AlloySynergy.MODERATED_CORE)) {
 			if(pcs.lastHitTargetId == target.getEntityId()) {
 				pcs.moderatedCombo = Math.min(5, pcs.moderatedCombo + 1);
@@ -527,6 +735,10 @@ public class ForgeSwordEventHandler {
 				pcs.moderatedCombo = 1;
 			}
 			dmg *= (1.0F + 0.08F * Math.max(0, pcs.moderatedCombo - 1));
+			if(pcs.moderatedCombo >= 5) {
+				pcs.moderatedCombo = 0;
+				triggerCriticalPulse = true;
+			}
 		}
 		if(st.synergies.contains(AlloySynergy.HYPER_DENSE_EDGE) && target.getMaxHealth() >= 60.0F) {
 			dmg *= 1.20F;
@@ -760,6 +972,35 @@ public class ForgeSwordEventHandler {
 					spawnParticles(world, "portal", bx, by + 1.0D, bz, 12, 0.4D, 0.5D);
 					world.playSoundAtEntity(attacker, "mob.endermen.portal", 0.7F, 1.3F);
 				}
+			}
+
+			// 8b) 合金相变协同进阶效果（硬质合金重甲破防 / 慢化增殖第 5 击临界脉冲 / 失稳过载高危反噬）
+			if(st.synergies.contains(AlloySynergy.CEMENTED_CARBIDE) && target.getTotalArmorValue() >= 10) {
+				target.hurtResistantTime = 0;
+				target.attackEntityFrom(DamageSource.causePlayerDamage(attacker).setDamageBypassesArmor(), dmg * 0.12F);
+				spawnParticles(world, "crit", target.posX, target.posY + 1.0D, target.posZ, 8, 0.3D, 0.3D);
+			}
+			if(triggerCriticalPulse) {
+				AxisAlignedBB pBox = target.boundingBox.expand(3.5D, 1.8D, 3.5D);
+				@SuppressWarnings("unchecked")
+				List<EntityLivingBase> pNear = world.getEntitiesWithinAABB(EntityLivingBase.class, pBox);
+				for(int i = 0; i < pNear.size(); i++) {
+					EntityLivingBase e = pNear.get(i);
+					if(!canAreaAffect(attacker, e)) continue;
+					e.hurtResistantTime = 0;
+					e.attackEntityFrom(DamageSource.causePlayerDamage(attacker).setDamageBypassesArmor(), dmg * 0.45F);
+					ContaminationUtil.contaminate(e, HazardType.RADIATION, ContaminationType.CREATIVE, 25.0F);
+				}
+				spawnParticles(world, "happyVillager", target.posX, target.posY + 1.0D, target.posZ, 18, 0.9D, 0.45D);
+				spawnParticles(world, "magicCrit", target.posX, target.posY + 1.0D, target.posZ, 14, 0.8D, 0.45D);
+				world.playSoundAtEntity(target, "random.orb", 0.85F, 1.85F);
+			}
+			if(st.synergies.contains(AlloySynergy.UNSTABLE_OVERCLOCK)
+					&& !attacker.capabilities.isCreativeMode
+					&& world.rand.nextFloat() < 0.18F) {
+				attacker.attackEntityFrom(DamageSource.magic, 1.5F);
+				spawnParticles(world, "portal", attacker.posX, attacker.posY + 1.0D, attacker.posZ, 10, 0.35D, 0.35D);
+				world.playSoundAtEntity(attacker, "random.fizz", 0.55F, 1.55F);
 			}
 
 			// 9) 低稳定度高危合金反噬（Shielded Stability 协同 ×0.2，重水淬火减半辐射反噬）

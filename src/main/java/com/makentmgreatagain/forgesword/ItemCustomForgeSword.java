@@ -132,6 +132,25 @@ public class ItemCustomForgeSword extends ItemSword {
 		public EnumSet<AlloySynergy> synergies;
 		public float moveSpeedBonus;
 		public float critDamageBonus;
+		public boolean clayCoated;
+		public boolean clayQuenched;
+		public boolean masterwork;
+	}
+
+	/** 单锤锻打结果（用于驱动分级锻造砧的温区音画反馈与大师锻造判定）。 */
+	public static final class StrikeResult {
+		public final boolean finished;
+		/** 2 = 极佳塑性温区(完美一锤), 1 = 标准塑性温区, 0 = 濒冷警告温区 */
+		public final int grade;
+		public final float tempRatio;
+		public final boolean masterwork;
+
+		public StrikeResult(boolean finished, int grade, float tempRatio, boolean masterwork) {
+			this.finished = finished;
+			this.grade = grade;
+			this.tempRatio = tempRatio;
+			this.masterwork = masterwork;
+		}
 	}
 
 	public ItemCustomForgeSword() {
@@ -353,6 +372,179 @@ public class ItemCustomForgeSword extends ItemSword {
 		recomputeAndCacheDurability(stack);
 	}
 
+	public static boolean isClayCoated(ItemStack stack) {
+		NBTTagCompound data = getData(stack);
+		return data != null && data.getBoolean("ClayCoated");
+	}
+
+	public static void setClayCoated(ItemStack stack, boolean coated) {
+		NBTTagCompound data = getOrCreateData(stack);
+		data.setBoolean("ClayCoated", coated);
+	}
+
+	public static boolean isClayQuenched(ItemStack stack) {
+		NBTTagCompound data = getData(stack);
+		return data != null && data.getBoolean("ClayQuenched");
+	}
+
+	public static boolean isMasterwork(ItemStack stack) {
+		NBTTagCompound data = getData(stack);
+		return data != null && data.getBoolean("Masterwork");
+	}
+
+	/** 统一计算含合金协同与覆土烧刃减免后的最终淬裂报废率。 */
+	public static float computeEffectiveCrackChance(ItemStack stack, QuenchFluidType fluid, float entryTemp) {
+		if(stack == null || fluid == null || fluid == QuenchFluidType.NONE) return 0.0F;
+		ComputedStats st = computeStats(stack);
+		float crackChance = fluid.computeCrackChance(entryTemp, st.maxTempC, st.toughness, st.stability);
+		if(st.synergies.contains(AlloySynergy.THERMAL_SHOCK_ALLOY)) {
+			crackChance *= 0.70F;
+		}
+		if(st.synergies.contains(AlloySynergy.LOW_MELT_TEMPER)) {
+			crackChance *= 0.65F;
+		}
+		if(isClayCoated(stack) || isClayQuenched(stack)) {
+			crackChance *= 0.45F;
+		}
+		return Math.max(0.0F, Math.min(0.95F, crackChance));
+	}
+
+	/**
+	 * 在锻造砧上对已成型/已淬火成品剑进行单部件无损替换，返回被拆下的旧部件（若原护手槽为空则返回 null）。
+	 * 保留原有锻造品质、淬火、二次热处理、覆土烧刃与剩余耐久比例。
+	 */
+	public static ItemStack replacePart(ItemStack sword, ItemStack newPart) {
+		if(sword == null || !(sword.getItem() instanceof ItemCustomForgeSword) || newPart == null) return null;
+		SwordPartType newType = ItemSwordPart.getPartType(newPart);
+		if(newType == null) return null;
+
+		NBTTagCompound data = getOrCreateData(sword);
+		int oldMaxDur = Math.max(1, getMaxDamageValue(sword));
+		float dmgRatio = Math.max(0.0F, Math.min(1.0F, (float) sword.getItemDamage() / (float) oldMaxDur));
+
+		ItemStack oldPartOut = null;
+		NBTTagCompound newAlloy = copyAlloyOrDefault(newPart);
+		AlloyProfile newProf = ForgeMaterialRegistry.computeProfile(newAlloy);
+
+		switch(newType.category) {
+		case BLADE: {
+			SwordPartType oldT = SwordPartType.byMeta(data.getInteger("BladeId"));
+			NBTTagCompound oldAlloy = data.hasKey("BladeAlloy") ? (NBTTagCompound) data.getCompoundTag("BladeAlloy").copy() : null;
+			oldPartOut = buildPartStack(oldT, oldAlloy);
+			data.setInteger("BladeId", newType.meta);
+			data.setTag("BladeAlloy", newAlloy);
+			data.setInteger("BladeRGB", newProf.rgb);
+			break;
+		}
+		case GRIP: {
+			SwordPartType oldT = SwordPartType.byMeta(data.getInteger("GripId"));
+			NBTTagCompound oldAlloy = data.hasKey("GripAlloy") ? (NBTTagCompound) data.getCompoundTag("GripAlloy").copy() : null;
+			oldPartOut = buildPartStack(oldT, oldAlloy);
+			data.setInteger("GripId", newType.meta);
+			data.setTag("GripAlloy", newAlloy);
+			data.setInteger("GripRGB", newProf.rgb);
+			break;
+		}
+		case POMMEL: {
+			SwordPartType oldT = SwordPartType.byMeta(data.getInteger("PommelId"));
+			NBTTagCompound oldAlloy = data.hasKey("PommelAlloy") ? (NBTTagCompound) data.getCompoundTag("PommelAlloy").copy() : null;
+			oldPartOut = buildPartStack(oldT, oldAlloy);
+			data.setInteger("PommelId", newType.meta);
+			data.setTag("PommelAlloy", newAlloy);
+			data.setInteger("PommelRGB", newProf.rgb);
+			break;
+		}
+		case GUARD: {
+			int oldGuardId = data.hasKey("GuardId") ? data.getInteger("GuardId") : -1;
+			if(oldGuardId >= 0) {
+				SwordPartType oldT = SwordPartType.byMeta(oldGuardId);
+				NBTTagCompound oldAlloy = data.hasKey("GuardAlloy") ? (NBTTagCompound) data.getCompoundTag("GuardAlloy").copy() : null;
+				oldPartOut = buildPartStack(oldT, oldAlloy);
+			}
+			data.setInteger("GuardId", newType.meta);
+			data.setTag("GuardAlloy", newAlloy);
+			data.setInteger("GuardRGB", newProf.rgb);
+			break;
+		}
+		}
+
+		// 重算综合上限温度、铁砧阶数、耐久与危害
+		AlloyProfile bp = ForgeMaterialRegistry.computeProfile(data.getCompoundTag("BladeAlloy"));
+		AlloyProfile gp = ForgeMaterialRegistry.computeProfile(data.getCompoundTag("GripAlloy"));
+		AlloyProfile pp = ForgeMaterialRegistry.computeProfile(data.getCompoundTag("PommelAlloy"));
+		boolean hasGuard = data.hasKey("GuardId") && data.getInteger("GuardId") >= 0 && data.hasKey("GuardAlloy");
+		AlloyProfile gdp = hasGuard ? ForgeMaterialRegistry.computeProfile(data.getCompoundTag("GuardAlloy")) : null;
+
+		float compositeMaxTemp = (gdp != null)
+				? (bp.maxTempC * 0.60F + gp.maxTempC * 0.14F + pp.maxTempC * 0.11F + gdp.maxTempC * 0.15F)
+				: (bp.maxTempC * 0.68F + gp.maxTempC * 0.18F + pp.maxTempC * 0.14F);
+		int maxTier = Math.max(bp.reqAnvilTier, Math.max(gp.reqAnvilTier, pp.reqAnvilTier));
+		if(gdp != null && gdp.reqAnvilTier > maxTier) maxTier = gdp.reqAnvilTier;
+
+		data.setFloat("MaxTempC", compositeMaxTemp);
+		data.setInteger("ReqTier", maxTier);
+		recomputeAndCacheDurability(sword);
+
+		int newMaxDur = Math.max(1, getMaxDamageValue(sword));
+		sword.setItemDamage(Math.max(0, Math.min(newMaxDur - 1, Math.round(dmgRatio * newMaxDur))));
+		return oldPartOut;
+	}
+
+	private static ItemStack buildPartStack(SwordPartType type, NBTTagCompound alloyTag) {
+		if(type == null || ForgeSwordItems.sword_part == null) return null;
+		ItemStack st = new ItemStack(ForgeSwordItems.sword_part, 1, type.meta);
+		NBTTagCompound root = new NBTTagCompound();
+		if(alloyTag != null) {
+			root.setTag(ItemAlloyBillet.NBT_ALLOY, alloyTag);
+		} else {
+			ItemStack sample = ItemAlloyBillet.createSampleBillet("steel", 4);
+			root.setTag(ItemAlloyBillet.NBT_ALLOY, ItemAlloyBillet.getAlloyTag(sample).copy());
+		}
+		st.setTagCompound(root);
+		return st;
+	}
+
+	private static int getMaxDamageValue(ItemStack sword) {
+		NBTTagCompound data = getData(sword);
+		if(data != null && data.hasKey("MaxDurability")) {
+			return Math.max(100, data.getInteger("MaxDurability"));
+		}
+		return Math.max(100, computeStats(sword).maxDurability);
+	}
+
+	/**
+	 * 在锻造砧上使用合金坯料复锻修复受损成品剑（同料重合度越高修复比例越大：25% ~ 75% 最大耐久），返回实际修复点数。
+	 */
+	public static int repairWithBillet(ItemStack sword, ItemStack billet) {
+		if(sword == null || billet == null || sword.getItemDamage() <= 0) return 0;
+		NBTTagCompound data = getData(sword);
+		NBTTagCompound billetAlloy = ItemAlloyBillet.getAlloyTag(billet);
+		if(data == null || billetAlloy == null) return 0;
+
+		AlloyProfile bladeProf = ForgeMaterialRegistry.computeProfile(data.getCompoundTag("BladeAlloy"));
+		AlloyProfile billetProf = ForgeMaterialRegistry.computeProfile(billetAlloy);
+
+		float overlap = 0.0F;
+		if(bladeProf.composition != null && billetProf.composition != null
+				&& bladeProf.totalCount > 0 && billetProf.totalCount > 0) {
+			for(java.util.Map.Entry<String, Integer> e : bladeProf.composition.entrySet()) {
+				Integer bCnt = billetProf.composition.get(e.getKey());
+				if(bCnt != null && bCnt.intValue() > 0) {
+					float shareA = (float) e.getValue().intValue() / (float) bladeProf.totalCount;
+					float shareB = (float) bCnt.intValue() / (float) billetProf.totalCount;
+					overlap += Math.min(shareA, shareB);
+				}
+			}
+		}
+		overlap = Math.max(0.0F, Math.min(1.0F, overlap));
+		float repairFrac = 0.25F + 0.50F * overlap;
+		int maxDur = getMaxDamageValue(sword);
+		int curDmg = sword.getItemDamage();
+		int heal = Math.min(curDmg, Math.max(25, Math.round(maxDur * repairFrac)));
+		sword.setItemDamage(Math.max(0, curDmg - heal));
+		return heal;
+	}
+
 	/** 获取在指定阶数锻造砧上的实际所需总锤击数（每高出 2 阶减少 1 锤，保底 5 锤）。 */
 	public static int getEffectiveForgeMaxHits(ItemStack stack, int anvilTier) {
 		NBTTagCompound data = getData(stack);
@@ -368,6 +560,11 @@ public class ItemCustomForgeSword extends ItemSword {
 
 	/** 推进一次分级铁砧锤击锻打（含 6 阶锻造砧超阶红利），返回是否刚好完成 100%。 */
 	public static boolean applyHammerStrike(ItemStack stack, World world, int anvilTier) {
+		return applyHammerStrikeEx(stack, world, anvilTier).finished;
+	}
+
+	/** 推进一次分级铁砧锤击锻打并返回温区评级（完美/标准/濒冷）与大师锻造判定。 */
+	public static StrikeResult applyHammerStrikeEx(ItemStack stack, World world, int anvilTier) {
 		NBTTagCompound data = getOrCreateData(stack);
 		float temp = getCurrentTempC(stack, world);
 		float maxTemp = getMaxTempC(stack);
@@ -379,6 +576,7 @@ public class ItemCustomForgeSword extends ItemSword {
 		// 本锤品质评分：越贴近上限温度而不超温，隐藏锻打品质越高（0.85..maxQCap）
 		float ratio = (temp - plastic) / Math.max(1.0F, (maxTemp - plastic));
 		ratio = Math.max(0.0F, Math.min(1.0F, ratio));
+		int grade = (ratio >= 0.78F) ? 2 : (ratio >= 0.35F ? 1 : 0);
 		float hitQuality = 0.85F + (maxQCap - 0.85F) * (float) Math.pow(ratio, 1.35D);
 
 		int hits = data.getInteger("ForgeHits") + 1;
@@ -393,12 +591,14 @@ public class ItemCustomForgeSword extends ItemSword {
 
 		if(hits >= maxHits) {
 			float avgQ = Math.max(0.85F, Math.min(maxQCap, qSum / Math.max(1, hits)));
+			boolean masterwork = avgQ >= 1.28F;
 			data.setFloat("QualityMult", avgQ);
+			data.setBoolean("Masterwork", masterwork);
 			data.setInteger("State", STATE_FORGED);
 			recomputeAndCacheDurability(stack);
-			return true;
+			return new StrikeResult(true, grade, ratio, masterwork);
 		}
-		return false;
+		return new StrikeResult(false, grade, ratio, false);
 	}
 
 	public static boolean applyQuench(ItemStack stack, QuenchFluidType fluid, World world, java.util.Random rand) {
@@ -408,9 +608,8 @@ public class ItemCustomForgeSword extends ItemSword {
 	/** 执行流体淬火；返回 true 表示成功淬火，false 表示淬裂报废！ */
 	public static boolean applyQuench(ItemStack stack, QuenchFluidType fluid, int quenchColor, World world, java.util.Random rand) {
 		if(stack == null || fluid == null || fluid == QuenchFluidType.NONE) return true;
-		ComputedStats st = computeStats(stack);
 		float temp = getCurrentTempC(stack, world);
-		float crackChance = fluid.computeCrackChance(temp, st.maxTempC, st.toughness, st.stability);
+		float crackChance = computeEffectiveCrackChance(stack, fluid, temp);
 		if(rand != null && rand.nextFloat() < crackChance) {
 			return false;
 		}
@@ -418,6 +617,10 @@ public class ItemCustomForgeSword extends ItemSword {
 		data.setString("Quench", fluid.id);
 		data.setInteger("QuenchColor", quenchColor);
 		data.setInteger("State", STATE_QUENCHED);
+		if(data.getBoolean("ClayCoated")) {
+			data.setBoolean("ClayCoated", false);
+			data.setBoolean("ClayQuenched", true);
+		}
 		setCurrentTempC(stack, AMBIENT_TEMP_C, world);
 		recomputeAndCacheDurability(stack);
 		return true;
@@ -433,6 +636,10 @@ public class ItemCustomForgeSword extends ItemSword {
 		data.setString("Quench", fluid.id);
 		data.setInteger("QuenchColor", quenchColor);
 		data.setInteger("State", STATE_QUENCHED);
+		if(data.getBoolean("ClayCoated")) {
+			data.setBoolean("ClayCoated", false);
+			data.setBoolean("ClayQuenched", true);
+		}
 		data.setFloat("TempC", AMBIENT_TEMP_C);
 		recomputeAndCacheDurability(stack);
 	}
@@ -609,6 +816,32 @@ public class ItemCustomForgeSword extends ItemSword {
 		if(out.synergies.contains(AlloySynergy.THERMAL_SHOCK_ALLOY)) {
 			synDmgMult *= 1.10F;
 		}
+		if(out.synergies.contains(AlloySynergy.LOW_MELT_TEMPER)) {
+			stab += 0.18F;
+			synDurMult *= 1.15F;
+		}
+		if(out.synergies.contains(AlloySynergy.UNSTABLE_OVERCLOCK)) {
+			synDmgMult *= 1.28F;
+			pierce += 0.10F;
+			stab -= 0.15F;
+		}
+
+		// 覆土烧刃（刚刃韧背）与大师锻造加成
+		out.clayCoated = data.getBoolean("ClayCoated");
+		out.clayQuenched = data.getBoolean("ClayQuenched");
+		out.masterwork = data.getBoolean("Masterwork");
+		float craftExtraDmg = 1.0F;
+		float craftExtraDur = 1.0F;
+		if(out.clayQuenched) {
+			pierce += 0.08F;
+			critBonus += (out.blade == SwordPartType.BLADE_KATANA || out.blade == SwordPartType.BLADE_CURVED) ? 0.20F : 0.15F;
+			stab += 0.12F;
+			craftExtraDur *= 1.22F;
+		}
+		if(out.masterwork) {
+			craftExtraDmg *= 1.06F;
+			craftExtraDur *= 1.10F;
+		}
 
 		// 二次热处理工艺加成
 		float htDmgMult = 1.0F;
@@ -625,7 +858,8 @@ public class ItemCustomForgeSword extends ItemSword {
 			}
 		}
 
-		float finalAtk = baseAtk * shapeDmgMult * out.qualityMult * q.damageMult * out.convertedBurstMult * balDmgMult * synDmgMult * htDmgMult;
+		float finalAtk = baseAtk * shapeDmgMult * out.qualityMult * q.damageMult * out.convertedBurstMult
+				* balDmgMult * synDmgMult * htDmgMult * craftExtraDmg;
 		pierce = Math.min(0.90F, pierce + q.pierceBonus + out.convertedPierceBonus);
 		stab = Math.max(0.15F, stab + q.stabilityDelta);
 
@@ -645,7 +879,8 @@ public class ItemCustomForgeSword extends ItemSword {
 				* q.durabilityMult
 				* balDurMult
 				* synDurMult
-				* htDurMult;
+				* htDurMult
+				* craftExtraDur;
 
 		DamageAffinity aff = bp.dominantAffinity;
 		float affPow = bp.affinityPower;
@@ -728,6 +963,44 @@ public class ItemCustomForgeSword extends ItemSword {
 					new AttributeModifier(MOVE_SPEED_UUID, "Custom forge sword speed", st.moveSpeedBonus, 2));
 		}
 		return map;
+	}
+
+	@Override
+	public ItemStack onItemRightClick(ItemStack stack, World world, EntityPlayer player) {
+		int state = getState(stack);
+		// 1. 潜行 + 右键：触发 5 种剑刃专属轻量战技（与普通右键举剑格挡/护手弹反互不冲突）
+		if(player != null && player.isSneaking() && state != STATE_RAW_BLANK) {
+			if(!world.isRemote) {
+				ForgeSwordEventHandler.tryTriggerBladeArt(player, world, stack);
+			}
+			return stack;
+		}
+		// 2. 趁热对准世界内流体方块直接右键淬火（支持水/油/强酸核海/低温/巴尔之火/迪伽马）
+		if(player != null && state == STATE_FORGED) {
+			net.minecraft.util.MovingObjectPosition mop = this.getMovingObjectPositionFromPlayer(world, player, true);
+			if(mop != null && mop.typeOfHit == net.minecraft.util.MovingObjectPosition.MovingObjectType.BLOCK) {
+				net.minecraft.block.Block blk = world.getBlock(mop.blockX, mop.blockY, mop.blockZ);
+				QuenchFluidType qf = QuenchFluidType.fromWorldBlock(blk);
+				if(qf != null && qf != QuenchFluidType.NONE) {
+					float temp = getCurrentTempC(stack, world);
+					if(temp >= ForgeSwordEventHandler.MIN_QUENCH_TEMP_C) {
+						if(!world.isRemote) {
+							world.playSoundAtEntity(player, "random.fizz", 1.15F, 0.9F);
+							boolean ok = applyQuench(stack, qf, qf.glowRgb, world, world.rand);
+							if(!ok) {
+								world.playSoundAtEntity(player, "random.break", 1.0F, 0.75F);
+								ForgeSwordEventHandler.sendNotice(player, EnumChatFormatting.RED, "mnga.forgesword.msg.quench_cracked");
+								return new ItemStack(com.hbm.items.ModItems.scrap, 1);
+							}
+							ForgeSwordEventHandler.sendNotice(player, EnumChatFormatting.AQUA, "mnga.forgesword.msg.quench_success",
+									new net.minecraft.util.ChatComponentTranslation(qf.getNameKey()));
+						}
+						return stack;
+					}
+				}
+			}
+		}
+		return super.onItemRightClick(stack, world, player);
 	}
 
 	@Override
@@ -971,11 +1244,22 @@ public class ItemCustomForgeSword extends ItemSword {
 			list.add(EnumChatFormatting.YELLOW + StatCollector.translateToLocalFormatted(
 					"mnga.forgesword.tooltip.req_anvil", Integer.valueOf(st.reqAnvilTier)));
 		} else if(st.state == STATE_FORGED) {
-			list.add(EnumChatFormatting.GREEN + StatCollector.translateToLocal("mnga.forgesword.tooltip.state_forged"));
+			String forgedText = StatCollector.translateToLocal("mnga.forgesword.tooltip.state_forged");
+			if(st.masterwork) {
+				forgedText = forgedText + " " + EnumChatFormatting.GOLD + StatCollector.translateToLocal("mnga.forgesword.tooltip.masterwork_tag");
+			}
+			list.add(EnumChatFormatting.GREEN + forgedText);
+			if(st.clayCoated) {
+				list.add(EnumChatFormatting.YELLOW + StatCollector.translateToLocal("mnga.forgesword.tooltip.clay_coated"));
+			}
 		} else {
-			list.add(EnumChatFormatting.AQUA + StatCollector.translateToLocalFormatted(
+			String qText = StatCollector.translateToLocalFormatted(
 					"mnga.forgesword.tooltip.state_quenched",
-					StatCollector.translateToLocal(st.quench.getNameKey())));
+					StatCollector.translateToLocal(st.quench.getNameKey()));
+			if(st.masterwork) {
+				qText = qText + " " + EnumChatFormatting.GOLD + StatCollector.translateToLocal("mnga.forgesword.tooltip.masterwork_tag");
+			}
+			list.add(EnumChatFormatting.AQUA + qText);
 		}
 
 		if(st.state != STATE_RAW_BLANK) {
@@ -995,6 +1279,9 @@ public class ItemCustomForgeSword extends ItemSword {
 
 			if(st.state != STATE_RAW_BLANK) {
 				String craftText = StatCollector.translateToLocal(st.quench.getNameKey());
+				if(st.clayQuenched) {
+					craftText = craftText + " · " + StatCollector.translateToLocal("mnga.forgesword.tooltip.clay_quenched_tag");
+				}
 				if(st.heatTreatment != HeatTreatment.NONE) {
 					craftText = craftText + " · " + StatCollector.translateToLocal(st.heatTreatment.getNameKey());
 				}
@@ -1002,6 +1289,7 @@ public class ItemCustomForgeSword extends ItemSword {
 						"mnga.forgesword.tooltip.balance_craft",
 						StatCollector.translateToLocal(st.balance.getNameKey()),
 						craftText));
+				list.add(EnumChatFormatting.GOLD + StatCollector.translateToLocal("mnga.forgesword.art." + st.blade.id));
 
 				if(st.affinity != DamageAffinity.PHYSICAL) {
 					list.add(EnumChatFormatting.LIGHT_PURPLE + StatCollector.translateToLocalFormatted(

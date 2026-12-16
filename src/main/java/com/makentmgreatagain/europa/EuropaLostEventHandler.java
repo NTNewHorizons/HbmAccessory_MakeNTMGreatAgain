@@ -709,6 +709,7 @@ public class EuropaLostEventHandler {
 		if(EuropaLostMode.isEuropaWorld(world)) {
 			guardNonEnvironmentPumps(world);
 			EuropaStormManager.tickWorld(world);
+			EuropaSupplyDropManager.tickWorld(world);
 			if((world.getTotalWorldTime() % 10L) == 0L) {
 				EuropaCleanRoomManager.tickResidualZones(world);
 			}

@@ -1920,14 +1920,14 @@ public class ModRecipes {
 				.outputFluids(new FluidStack(acetic, 1_000)));
 		}
 
-		// 难②：乙酸加氢制乙醇（1500 进 1500 出，不产水）
+		// 难②：乙酸加氢制乙醇（1000 乙酸 + 1000 氢 → 1000 乙醇 + 1000 水）
 		if(!hasChemRecipe("makentmgreatagain.ethanol.acetic_hydrogenation")) {
 			RecipeRegistrar.add(ChemicalPlantRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.ethanol.acetic_hydrogenation")
 				.setNamed()
-				.setIcon(com.hbm.items.machine.ItemFluidIcon.make(Fluids.ETHANOL, 1500))
+				.setIcon(com.hbm.items.machine.ItemFluidIcon.make(Fluids.ETHANOL, 1000))
 				.setup(200, 2_000)
-				.inputFluids(new FluidStack(acetic, 1_000), new FluidStack(Fluids.HYDROGEN, 500))
-				.outputFluids(new FluidStack(Fluids.ETHANOL, 1_500)));
+				.inputFluids(new FluidStack(acetic, 1_000), new FluidStack(Fluids.HYDROGEN, 1_000))
+				.outputFluids(new FluidStack(Fluids.ETHANOL, 1_000), new FluidStack(Fluids.WATER, 1_000)));
 		}
 	}
 
@@ -1950,10 +1950,10 @@ public class ModRecipes {
 		carbonylation.input2 = new FluidStack(Fluids.SYNGAS, 500);
 		appendMixerRecipe(acetic, carbonylation);
 
-		// 乙酸加氢：1000 乙酸 + 500 氢 → 1500 乙醇
-		AddonMixerRecipe hydrogenation = new AddonMixerRecipe(1_500, 200);
+		// 乙酸加氢：1000 乙酸 + 1000 氢 → 1000 乙醇
+		AddonMixerRecipe hydrogenation = new AddonMixerRecipe(1_000, 200);
 		hydrogenation.input1 = new FluidStack(acetic, 1_000);
-		hydrogenation.input2 = new FluidStack(Fluids.HYDROGEN, 500);
+		hydrogenation.input2 = new FluidStack(Fluids.HYDROGEN, 1_000);
 		appendMixerRecipe(Fluids.ETHANOL, hydrogenation);
 	}
 
@@ -1968,9 +1968,9 @@ public class ModRecipes {
 		FluidType hf = addonFluid(ModFluids.HYDROFLUORIC_ACID);
 
 		if(acetic != Fluids.NONE) {
-			AddonMixerRecipe r = new AddonMixerRecipe(6_000, 240);
+			AddonMixerRecipe r = new AddonMixerRecipe(2_000, 240);
 			r.input1 = new FluidStack(Fluids.ETHANOL, 2_000);
-			r.input2 = new FluidStack(Fluids.WATER, 4_000);
+			r.input2 = new FluidStack(Fluids.WATER, 2_000);
 			appendMixerRecipe(acetic, r);
 		}
 		if(po != Fluids.NONE && methanol != Fluids.NONE) {
@@ -2061,8 +2061,8 @@ public class ModRecipes {
 	public static void addAceticAcidRecipe() {
 		RecipeRegistrar.add(ChemicalPlantRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.AceticAcid")
 			.setup(240, 1_000)
-			.inputFluids(new FluidStack(Fluids.ETHANOL, 2000),new FluidStack(Fluids.WATER, 4000))
-			.outputFluids(new FluidStack(ModFluids.ACETIC_ACID.type, 6000)));
+			.inputFluids(new FluidStack(Fluids.ETHANOL, 2000),new FluidStack(Fluids.WATER, 2000))
+			.outputFluids(new FluidStack(ModFluids.ACETIC_ACID.type, 2000)));
 
 	}
 	/** 有机溶剂 **/
@@ -4471,7 +4471,7 @@ public class ModRecipes {
 	/** 木浆制油三段链（数值定稿见 BioOilChainSpec）：
 	 *  ① 化学工厂：木浆2000+蒸汽1500+氢500 → 生物原油2000+水1000（六种木浆各一条）
 	 *  ② 大化工：生物原油1000+氢1500 → 粗合成油1500+CO₂500（TU20万，催化剂1级）
-	 *  ③ 大化工：粗合成油1000+乙醇1000+氢1000+氧1000 → 原油2500+水1000（TU35万，催化剂1级） */
+	 *  ③ 大化工：粗合成油1000+乙醇1000+氢1000+氧1000 → 原油2500+水1000（TU35万，无需催化剂） */
 	public static void addBioOilChainRecipes() {
 		FluidType bio = addonFluid(ModFluids.BIO_CRUDE);
 		FluidType synth = addonFluid(ModFluids.RAW_SYNTH_OIL);
@@ -4509,7 +4509,7 @@ public class ModRecipes {
 							  new FluidStack(Fluids.CARBONDIOXIDE, BioOilChainSpec.HYDRO_OUT[1])));
 		}
 
-		// ③ 异构重整（大化工独占，催化剂1级=催化转化器）
+		// ③ 异构重整（大化工独占，无需催化剂）
 		if(!LargeChemicalFactoryRecipes.hasExclusive("makentmgreatagain.biooil.reform")) {
 			LargeChemicalFactoryRecipes.registerExclusive(new HeatChemicalRecipe("makentmgreatagain.biooil.reform",
 					BioOilChainSpec.REFORM_HEAT, BioOilChainSpec.REFORM_CATALYST)

@@ -53,6 +53,10 @@ public final class ForgeSwordRecipes {
 		RecipeSorter.register("makentmgreatagain:forge_sword_heattreat", RecipeHeatTreatForgeSword.class,
 				RecipeSorter.Category.SHAPELESS, "after:minecraft:shapeless");
 
+		GameRegistry.addRecipe(new RecipeClayCoatForgeSword());
+		RecipeSorter.register("makentmgreatagain:forge_sword_claycoat", RecipeClayCoatForgeSword.class,
+				RecipeSorter.Category.SHAPELESS, "after:minecraft:shapeless");
+
 		// 专属铸造锤：5 钢锭 + 2 木棍（重锤造型，避免与钢镐 SSS/ R / R 冲突）
 		if(ForgeSwordItems.forging_hammer != null) {
 			GameRegistry.addRecipe(new net.minecraftforge.oredict.ShapedOreRecipe(
@@ -505,6 +509,68 @@ public final class ForgeSwordRecipes {
 			ItemStack out = sword.copy();
 			ItemCustomForgeSword.applyHeatTreatment(out, ht);
 			out.getTagCompound().setString("PendingHeatTreat", ht.id);
+			return out;
+		}
+
+		@Override
+		public int getRecipeSize() {
+			return 2;
+		}
+
+		@Override
+		public ItemStack getRecipeOutput() {
+			return new ItemStack(ForgeSwordItems.custom_forge_sword, 1);
+		}
+	}
+
+	// =========================================================================
+	// 工作台配方 5：覆土烧刃前处理（已锻造未淬火剑 + 黏土球 / 黏土块 / 石英粉）
+	// =========================================================================
+
+	public static class RecipeClayCoatForgeSword implements IRecipe {
+
+		private static boolean isClayCoatingMaterial(ItemStack st) {
+			if(st == null || st.getItem() == null) return false;
+			if(st.getItem() == net.minecraft.init.Items.clay_ball) return true;
+			if(st.getItem() == net.minecraft.item.Item.getItemFromBlock(net.minecraft.init.Blocks.clay)) return true;
+			return com.hbm.items.ModItems.powder_quartz != null && st.getItem() == com.hbm.items.ModItems.powder_quartz;
+		}
+
+		@Override
+		public boolean matches(InventoryCrafting inv, World world) {
+			ItemStack sword = null;
+			int clayCount = 0;
+			for(int i = 0; i < inv.getSizeInventory(); i++) {
+				ItemStack st = inv.getStackInSlot(i);
+				if(st == null) continue;
+				if(st.getItem() instanceof ItemCustomForgeSword) {
+					if(sword != null) return false;
+					if(ItemCustomForgeSword.getState(st) != ItemCustomForgeSword.STATE_FORGED) return false;
+					if(ItemCustomForgeSword.isClayCoated(st) || ItemCustomForgeSword.isClayQuenched(st)) return false;
+					sword = st;
+				} else if(isClayCoatingMaterial(st)) {
+					clayCount++;
+					if(clayCount > 1) return false;
+				} else {
+					return false;
+				}
+			}
+			return sword != null && clayCount == 1;
+		}
+
+		@Override
+		public ItemStack getCraftingResult(InventoryCrafting inv) {
+			ItemStack sword = null;
+			for(int i = 0; i < inv.getSizeInventory(); i++) {
+				ItemStack st = inv.getStackInSlot(i);
+				if(st != null && st.getItem() instanceof ItemCustomForgeSword) {
+					sword = st;
+					break;
+				}
+			}
+			if(sword == null) return null;
+			ItemStack out = sword.copy();
+			ItemCustomForgeSword.setClayCoated(out, true);
 			return out;
 		}
 

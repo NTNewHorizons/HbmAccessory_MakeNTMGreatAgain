@@ -334,6 +334,7 @@ public class ModBlocks {
 	public static Block machine_selective_intake;
 	public static Block machine_adjustable_vent;
 	public static Block acid_glowstick;
+	public static Block orbital_drop_beacon;
 
 	public static void init() {
 		block_advanced_alloy = new BlockAdvancedAlloy()
@@ -1348,6 +1349,9 @@ public class ModBlocks {
 
 		acid_glowstick = new com.makentmgreatagain.europa.BlockAcidGlowstick();
 		GameRegistry.registerBlock(acid_glowstick, ItemBlockBase.class, "acid_glowstick");
+
+		orbital_drop_beacon = new com.makentmgreatagain.europa.BlockOrbitalDropBeacon();
+		GameRegistry.registerBlock(orbital_drop_beacon, ItemBlockBase.class, "orbital_drop_beacon");
 
 	}
 

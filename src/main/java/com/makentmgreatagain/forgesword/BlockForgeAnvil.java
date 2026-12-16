@@ -261,6 +261,23 @@ public class BlockForgeAnvil extends BlockContainer {
 			return true;
 		}
 
+		// 成品剑/淬火剑在砧面上：支持合金坯料复锻修复 & 剑部件无损替换
+		int mountedState = ItemCustomForgeSword.getState(te.mountedSword);
+		if(mountedState != ItemCustomForgeSword.STATE_RAW_BLANK && held != null) {
+			if(held.getItem() == ForgeSwordItems.alloy_billet && ItemAlloyBillet.hasAlloy(held)) {
+				if(!world.isRemote) {
+					performBilletRepair(player, world, te, held, this.anvilTier);
+				}
+				return true;
+			}
+			if(held.getItem() == ForgeSwordItems.sword_part && ItemSwordPart.getPartType(held) != null) {
+				if(!world.isRemote) {
+					performPartSwap(player, world, te, held, this.anvilTier);
+				}
+				return true;
+			}
+		}
+
 		// 取回砧面上的剑
 		if(!world.isRemote) {
 			ItemStack take = te.mountedSword.copy();
@@ -295,6 +312,83 @@ public class BlockForgeAnvil extends BlockContainer {
 		return stack.getItem() instanceof ItemForgingHammer;
 	}
 
+	private static void performBilletRepair(EntityPlayer player, World world, TileEntityForgeAnvil te,
+			ItemStack billet, int anvilTier) {
+		ItemStack sword = te.mountedSword;
+		if(sword == null || !(sword.getItem() instanceof ItemCustomForgeSword)) return;
+		double sx = te.xCoord + 0.5D;
+		double sy = te.yCoord + 1.02D;
+		double sz = te.zCoord + 0.5D;
+
+		int reqTier = ItemCustomForgeSword.getReqAnvilTier(sword);
+		if(anvilTier < reqTier) {
+			world.playSoundEffect(sx, sy, sz, "random.anvil_land", 0.65F, 0.55F);
+			ForgeSwordEventHandler.sendNotice(player, EnumChatFormatting.RED, "mnga.forgesword.msg.anvil_tier_low",
+					Integer.valueOf(reqTier), Integer.valueOf(anvilTier));
+			return;
+		}
+		if(sword.getItemDamage() <= 0) {
+			ForgeSwordEventHandler.sendNotice(player, EnumChatFormatting.GREEN, "mnga.forgesword.msg.already_full_dur");
+			return;
+		}
+		int repaired = ItemCustomForgeSword.repairWithBillet(sword, billet);
+		if(repaired <= 0) return;
+
+		if(!player.capabilities.isCreativeMode) {
+			billet.stackSize--;
+			if(billet.stackSize <= 0) {
+				player.inventory.setInventorySlotContents(player.inventory.currentItem, null);
+			}
+			player.inventoryContainer.detectAndSendChanges();
+		}
+		te.syncToClient();
+		world.playSoundEffect(sx, sy, sz, "random.anvil_use", 0.95F, 1.22F);
+		spawnSparks(world, sx, sy + 0.06D, sz, 14);
+		ForgeSwordEventHandler.sendNotice(player, EnumChatFormatting.GREEN, "mnga.forgesword.msg.repaired",
+				Integer.valueOf(repaired));
+	}
+
+	private static void performPartSwap(EntityPlayer player, World world, TileEntityForgeAnvil te,
+			ItemStack newPart, int anvilTier) {
+		ItemStack sword = te.mountedSword;
+		if(sword == null || !(sword.getItem() instanceof ItemCustomForgeSword)) return;
+		SwordPartType partType = ItemSwordPart.getPartType(newPart);
+		if(partType == null) return;
+
+		double sx = te.xCoord + 0.5D;
+		double sy = te.yCoord + 1.02D;
+		double sz = te.zCoord + 0.5D;
+
+		ForgeMaterialRegistry.AlloyProfile pProf = ForgeMaterialRegistry.computeProfile(ItemSwordPart.getAlloyTag(newPart));
+		int reqTier = Math.max(ItemCustomForgeSword.getReqAnvilTier(sword), pProf.reqAnvilTier);
+		if(anvilTier < reqTier) {
+			world.playSoundEffect(sx, sy, sz, "random.anvil_land", 0.65F, 0.55F);
+			ForgeSwordEventHandler.sendNotice(player, EnumChatFormatting.RED, "mnga.forgesword.msg.anvil_tier_low",
+					Integer.valueOf(reqTier), Integer.valueOf(anvilTier));
+			return;
+		}
+
+		ItemStack oldPart = ItemCustomForgeSword.replacePart(sword, newPart);
+		if(!player.capabilities.isCreativeMode) {
+			newPart.stackSize--;
+			if(newPart.stackSize <= 0) {
+				player.inventory.setInventorySlotContents(player.inventory.currentItem, null);
+			}
+		}
+		if(oldPart != null) {
+			if(!player.inventory.addItemStackToInventory(oldPart)) {
+				player.dropPlayerItemWithRandomChoice(oldPart, false);
+			}
+		}
+		player.inventoryContainer.detectAndSendChanges();
+		te.syncToClient();
+
+		world.playSoundEffect(sx, sy, sz, "random.anvil_use", 1.0F, 1.32F);
+		spawnHotSparks(world, sx, sy + 0.06D, sz, 16);
+		ForgeSwordEventHandler.sendNotice(player, EnumChatFormatting.AQUA, "mnga.forgesword.msg.part_replaced",
+				new ChatComponentTranslation(newPart.getUnlocalizedName() + ".name"));
+	}
+
 	private static void performStrike(EntityPlayer player, World world, TileEntityForgeAnvil te,
 			ItemStack hammer, int anvilTier) {
 		ItemStack sword = te.mountedSword;
@@ -327,26 +421,55 @@ public class BlockForgeAnvil extends BlockContainer {
 			return;
 		}
 
-		boolean finished = ItemCustomForgeSword.applyHammerStrike(sword, world, anvilTier);
+		ItemCustomForgeSword.StrikeResult res = ItemCustomForgeSword.applyHammerStrikeEx(sword, world, anvilTier);
 		te.syncToClient();
 
 		if(!player.capabilities.isCreativeMode && hammer.isItemStackDamageable()) {
 			hammer.damageItem(1, player);
 		}
 
-		world.playSoundEffect(sx, sy, sz,
-				finished ? "random.anvil_use" : "random.anvil_land",
-				1.0F, finished ? 1.18F : (0.95F + world.rand.nextFloat() * 0.25F));
-		spawnSparks(world, sx, sy + 0.06D, sz, finished ? 18 : 9);
+		// 三档温区音画反馈：极佳温区(蓝白火星+清脆高音)、标准温区(橙红火星+中音)、濒冷温区(暗烟+低沉闷响)
+		if(res.finished) {
+			world.playSoundEffect(sx, sy, sz, "random.anvil_use", 1.0F, res.masterwork ? 1.35F : 1.18F);
+			if(res.masterwork) {
+				world.playSoundEffect(sx, sy, sz, "random.levelup", 0.65F, 1.45F);
+				spawnHotSparks(world, sx, sy + 0.08D, sz, 24);
+			} else {
+				spawnSparks(world, sx, sy + 0.06D, sz, 18);
+			}
+		} else if(res.grade == 2) {
+			world.playSoundEffect(sx, sy, sz, "random.anvil_land", 1.0F, 1.45F + world.rand.nextFloat() * 0.12F);
+			world.playSoundEffect(sx, sy, sz, "random.orb", 0.35F, 1.75F);
+			spawnHotSparks(world, sx, sy + 0.06D, sz, 14);
+		} else if(res.grade == 1) {
+			world.playSoundEffect(sx, sy, sz, "random.anvil_land", 0.95F, 1.00F + world.rand.nextFloat() * 0.15F);
+			spawnSparks(world, sx, sy + 0.06D, sz, 9);
+		} else {
+			world.playSoundEffect(sx, sy, sz, "random.anvil_land", 0.75F, 0.66F + world.rand.nextFloat() * 0.08F);
+			spawnDullSparks(world, sx, sy + 0.05D, sz, 6);
+		}
 
-		if(finished) {
-			ForgeSwordEventHandler.sendNotice(player, EnumChatFormatting.GREEN, "mnga.forgesword.msg.forge_complete");
+		if(res.finished) {
+			if(res.masterwork) {
+				ForgeSwordEventHandler.sendNotice(player, EnumChatFormatting.GOLD, "mnga.forgesword.msg.forge_masterwork");
+			} else {
+				ForgeSwordEventHandler.sendNotice(player, EnumChatFormatting.GREEN, "mnga.forgesword.msg.forge_complete");
+			}
 		} else {
 			ItemCustomForgeSword.ComputedStats st = ItemCustomForgeSword.computeStats(sword);
 			int effMax = ItemCustomForgeSword.getEffectiveForgeMaxHits(sword, anvilTier);
 			int pct = (st.forgeHits * 100) / Math.max(1, effMax);
-			ForgeSwordEventHandler.sendNotice(player, EnumChatFormatting.GOLD, "mnga.forgesword.msg.forge_progress",
-					Integer.valueOf(pct), Integer.valueOf(Math.round(ItemCustomForgeSword.getCurrentTempC(sword, world))));
+			int curT = Math.round(ItemCustomForgeSword.getCurrentTempC(sword, world));
+			if(res.grade == 2) {
+				ForgeSwordEventHandler.sendNotice(player, EnumChatFormatting.AQUA, "mnga.forgesword.msg.forge_progress_perfect",
+						Integer.valueOf(pct), Integer.valueOf(curT));
+			} else if(res.grade == 0) {
+				ForgeSwordEventHandler.sendNotice(player, EnumChatFormatting.YELLOW, "mnga.forgesword.msg.forge_progress_cold",
+						Integer.valueOf(pct), Integer.valueOf(curT));
+			} else {
+				ForgeSwordEventHandler.sendNotice(player, EnumChatFormatting.GOLD, "mnga.forgesword.msg.forge_progress",
+						Integer.valueOf(pct), Integer.valueOf(curT));
+			}
 		}
 	}
 
@@ -355,5 +478,20 @@ public class BlockForgeAnvil extends BlockContainer {
 		WorldServer ws = (WorldServer) world;
 		ws.func_147487_a("lava", x, y, z, count, 0.25D, 0.12D, 0.25D, 0.08D);
 		ws.func_147487_a("flame", x, y, z, count / 2, 0.20D, 0.10D, 0.20D, 0.04D);
+	}
+
+	private static void spawnHotSparks(World world, double x, double y, double z, int count) {
+		if(!(world instanceof WorldServer)) return;
+		WorldServer ws = (WorldServer) world;
+		ws.func_147487_a("magicCrit", x, y, z, count, 0.30D, 0.18D, 0.30D, 0.12D);
+		ws.func_147487_a("crit", x, y, z, count / 2, 0.28D, 0.16D, 0.28D, 0.10D);
+		ws.func_147487_a("lava", x, y, z, count / 2, 0.25D, 0.12D, 0.25D, 0.08D);
+	}
+
+	private static void spawnDullSparks(World world, double x, double y, double z, int count) {
+		if(!(world instanceof WorldServer)) return;
+		WorldServer ws = (WorldServer) world;
+		ws.func_147487_a("smoke", x, y, z, count, 0.18D, 0.10D, 0.18D, 0.02D);
+		ws.func_147487_a("flame", x, y, z, Math.max(1, count / 3), 0.14D, 0.06D, 0.14D, 0.02D);
 	}
 }

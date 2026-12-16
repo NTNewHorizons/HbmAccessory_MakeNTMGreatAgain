@@ -82,7 +82,13 @@ public final class ForgeTraitSystem {
 				new String[] { "advanced_alloy", "desh" }),
 		HYPER_DENSE_EDGE("hyper_dense_edge",
 				new String[] { "combine_steel" },
-				new String[] { "osmiridium", "helicopter", "meteorite_forged" });
+				new String[] { "osmiridium", "helicopter", "meteorite_forged" }),
+		LOW_MELT_TEMPER("low_melt_temper",
+				new String[] { "bismuth", "bismuth_bronze" },
+				new String[] { "copper", "red_copper", "bronze" }),
+		UNSTABLE_OVERCLOCK("unstable_overclock",
+				new String[] { "digamma", "antimatter", "schrabidium", "euphemium", "balefire_gold", "tc388" },
+				new String[] { "lead", "pb209", "boron", "bismuth" });
 
 		public final String id;
 		public final String[] groupA;
@@ -162,8 +168,17 @@ public final class ForgeTraitSystem {
 			}
 		}
 
-		// 2. 判定合金协同（两组在整剑或剑刃中各自占比 >= 18%）
+		// 2. 判定合金协同（常规协同：两组在整剑或剑刃中各自占比 >= 18%；危险配对单独判定）
 		for(AlloySynergy syn : AlloySynergy.values()) {
+			if(syn == AlloySynergy.UNSTABLE_OVERCLOCK) {
+				// 危险配对：剑刃含 >= 15% 高能失稳料，且整剑缺少铅/硼/铋稳定剂 (< 10%)
+				boolean volatileBlade = groupShare(bladeMap, bladeTotal, syn.groupA) >= 0.15F;
+				boolean lacksStabilizer = groupShare(swordMap, swordTotal, syn.groupB) < 0.10F;
+				if(volatileBlade && lacksStabilizer) {
+					out.synergies.add(syn);
+				}
+				continue;
+			}
 			boolean swordMatch = groupShare(swordMap, swordTotal, syn.groupA) >= 0.18F
 					&& groupShare(swordMap, swordTotal, syn.groupB) >= 0.18F;
 			boolean bladeMatch = groupShare(bladeMap, bladeTotal, syn.groupA) >= 0.18F

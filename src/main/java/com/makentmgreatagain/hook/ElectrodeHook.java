@@ -67,4 +67,13 @@ public class ElectrodeHook {
 		}
 		return false;
 	}
+
+	/** 判断大电弧炉指定槽位是否为正在加热/待加热的定制锻刀剑胚，防止物流系统/漏斗/AE2 提前抽走。 */
+	public static boolean isSlotHeatableForgeSword(Object teObj, int slot) {
+		if (!(teObj instanceof com.hbm.tileentity.machine.TileEntityMachineArcFurnaceLarge)) return false;
+		com.hbm.tileentity.machine.TileEntityMachineArcFurnaceLarge te =
+				(com.hbm.tileentity.machine.TileEntityMachineArcFurnaceLarge) teObj;
+		if (te.slots == null || slot < 0 || slot >= te.slots.length) return false;
+		return com.makentmgreatagain.forgesword.ItemCustomForgeSword.isHeatable(te.slots[slot]);
+	}
 }
