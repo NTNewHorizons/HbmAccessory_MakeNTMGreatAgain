@@ -1241,19 +1241,27 @@ public final class BrewEngine {
 			if(ItemIndustrialBottle.isFilled(st)) {
 				BrewData child = BrewData.fromStack(st);
 				if(child != null) {
-					String bn = cleanDisplayName(child.getDisplayName());
-					if(bn != null && bn.length() > 0) historySet.add("「" + bn + "」");
+					if(child.customName != null && child.customName.trim().length() > 0) {
+						historySet.add("「" + cleanDisplayName(child.customName) + "」");
+					} else if(child.autoName != null && child.autoName.trim().length() > 0) {
+						if(cpw.mods.fml.common.FMLCommonHandler.instance().getEffectiveSide().isClient()) {
+							String bn = cleanDisplayName(child.getDisplayName());
+							if(bn != null && bn.length() > 0) historySet.add("「" + bn + "」");
+						} else {
+							historySet.add("「@auto:" + child.autoName.trim() + "」");
+						}
+					}
 					for(int k = 0; k < child.brewedItems.size(); k++) {
 						historySet.add(child.brewedItems.get(k));
 					}
 					continue;
 				}
 			}
-			String iname = cleanDisplayName(safeStackName(st));
+			String iname = cleanDisplayName(BrewRegistry.getSafeItemName(st));
 			if(iname != null && iname.length() > 0) historySet.add(iname);
 		}
 		if(catalyst != null && BrewRegistry.getVesselType(catalyst) != BrewRegistry.VESSEL_NONE) {
-			String cname = cleanDisplayName(safeStackName(catalyst));
+			String cname = cleanDisplayName(BrewRegistry.getSafeItemName(catalyst));
 			if(cname != null && cname.length() > 0) historySet.add(cname);
 		}
 		int hc = 0;
@@ -2130,15 +2138,17 @@ public final class BrewEngine {
 
 		// 核心名：优先从真实原料成分中提取简洁双核（如「麦芽苹果」或「达洛夫 · HEU-235」），忽略旧酒瓶名
 		String core1 = pickPrimaryComponentName(usedFluid, fp, componentIngs, out);
+		int core1Len = BrewRegistry.estimateTokenVisualLength(core1);
 		String core2 = null;
 		boolean dotJoin = false;
 		if(componentIngs.size() >= 2) {
 			String cand = componentIngs.get(1).namePart;
 			if(cand != null && !cand.equals(core1)) {
-				boolean candAscii = isAsciiCode(cand);
-				if(core1.length() <= 2 && cand.length() <= 2) {
+				boolean candAscii = isAsciiCode(cand) || BrewRegistry.isFuelRodToken(cand);
+				int candLen = BrewRegistry.estimateTokenVisualLength(cand);
+				if(core1Len <= 2 && candLen <= 2) {
 					core2 = cand;
-				} else if(core1.length() <= 3 && candAscii && cand.length() <= 8) {
+				} else if(core1Len <= 3 && candAscii && candLen <= 8) {
 					core2 = cand;
 					dotJoin = true;
 				}
@@ -2149,7 +2159,7 @@ public final class BrewEngine {
 		StringBuilder sb = new StringBuilder();
 		if(out.agingMode == BrewData.AGING_OVERDOSE) sb.append("|半衰期");
 		else if(out.agingMode == BrewData.AGING_GAMMA && out.agingYears >= 50) sb.append("|伽马");
-		else if(out.cherenkovGlow && core1.length() <= 3 && !dotJoin) sb.append("|蓝光");
+		else if(out.cherenkovGlow && core1Len <= 3 && !dotJoin) sb.append("|蓝光");
 
 		sb.append('|').append(core1);
 		if(core2 != null) {
@@ -2211,7 +2221,13 @@ public final class BrewEngine {
 				String entry = out.brewedItems.get(i);
 				if(entry == null || entry.length() == 0) continue;
 				if(entry.startsWith("「") && entry.endsWith("」")) continue;
-				if("水".equals(entry) || "Water".equalsIgnoreCase(entry)) continue;
+				if("水".equals(entry) || "Water".equalsIgnoreCase(entry) || "hbmfluid.water".equalsIgnoreCase(entry)) continue;
+				if(entry.startsWith("[[bi:") && entry.endsWith("]]")) {
+					return "[[bs:" + entry.substring(5, entry.length() - 2) + "~]]";
+				}
+				if(entry.startsWith("[[bs:") || entry.startsWith("[[bf:")) {
+					return entry;
+				}
 				String candidate = BrewRegistry.smartShortName(entry, "");
 				if(candidate.length() > 0) return candidate;
 			}

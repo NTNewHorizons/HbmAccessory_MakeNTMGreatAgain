@@ -3,7 +3,7 @@ package com.makentmgreatagain.blocks;
 import com.hbm.blocks.generic.BlockNTMGlassPane;
 import com.hbm.render.block.ct.CTStitchReceiver;
 import com.hbm.render.block.ct.IBlockCT;
-import com.makentmgreatagain.client.RenderErbiumGlassPaneCT;
+import cpw.mods.fml.client.registry.RenderingRegistry;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import net.minecraft.block.Block;
@@ -17,6 +17,9 @@ import net.minecraft.world.IBlockAccess;
  * 相邻同平面/上下拼接的铒玻璃板（以及相邻铒玻璃）会自动去除内部接缝，呈现无缝连接窗口效果。
  */
 public class BlockErbiumGlassPane extends BlockNTMGlassPane implements IBlockCT {
+
+	/** 供所有 CT 玻璃板共用的安全渲染 ID（不触发专用服务端加载客户端渲染类）。 */
+	public static final int PANE_CT_RENDER_ID = RenderingRegistry.getNextAvailableRenderId();
 
 	@SideOnly(Side.CLIENT)
 	public CTStitchReceiver rec;
@@ -32,7 +35,7 @@ public class BlockErbiumGlassPane extends BlockNTMGlassPane implements IBlockCT 
 
 	@Override
 	public int getRenderType() {
-		return RenderErbiumGlassPaneCT.renderID;
+		return PANE_CT_RENDER_ID;
 	}
 
 	@Override
@@ -46,6 +49,11 @@ public class BlockErbiumGlassPane extends BlockNTMGlassPane implements IBlockCT 
 	@SideOnly(Side.CLIENT)
 	public IIcon[] getFragments(IBlockAccess world, int x, int y, int z, int side) {
 		return rec != null ? rec.fragCache : null;
+	}
+
+	@Override
+	public boolean canConnect(IBlockAccess world, int x, int y, int z, Block block) {
+		return block instanceof BlockErbiumGlassPane || block instanceof BlockErbiumGlass;
 	}
 
 	/** 判定目标坐标方块是否与铒玻璃板共享 CT 连接纹理（同类铒玻璃板或铒玻璃）。 */

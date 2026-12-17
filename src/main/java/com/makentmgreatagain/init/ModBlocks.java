@@ -131,6 +131,8 @@ public class ModBlocks {
 	public static Block block_helicopter, block_erbium, block_platinum;
 	/** 铒玻璃与铒玻璃板（连接式淡粉色玻璃，参考 Threx 屏蔽玻璃） */
 	public static Block glass_erbium, glass_erbium_pane;
+	/** 亚历山大变色玻璃、变色玻璃板与光敏相变砖（多向色 CT / 仅可爆炸拆除） */
+	public static Block alexandrite_glass, alexandrite_glass_pane, alexandrite_phase_brick;
 	/** Threx 块：抗爆 450000、硬度 100（黑曜石两倍）、钻石镐等级；物品态在背包内给缓慢 III */
 	public static Block block_threx;
 	/** Threx 建材：高产量屏蔽砖、连接式屏蔽玻璃及衍生建材 */
@@ -321,6 +323,8 @@ public class ModBlocks {
 	public static Block hydrothermal_vent;
 	public static Block acid_silt;
 	public static Block corroded_seabed_rock;
+	/** 卤硝岩（仅欧罗巴生成：3D 层状蒸发盐沉积岩，产硝石/红石/氯化钾溶液/工业肥料/红磷） */
+	public static Block haloniter_rock;
 	public static Block eeloo_rock;
 	public static Block eeloo_cobblestone;
 	public static Block eeloo_stone_bricks;
@@ -331,6 +335,8 @@ public class ModBlocks {
 	public static Block eeloo_rock_stairs, eeloo_cobblestone_stairs, eeloo_stone_bricks_stairs;
 	public static Block eeloo_cobblestone_wall;
 	public static Block positive_air_scrubber;
+	public static Block air_curtain_emitter;
+	public static Block air_curtain_field;
 	public static Block machine_selective_intake;
 	public static Block machine_adjustable_vent;
 	public static Block acid_glowstick;
@@ -362,6 +368,19 @@ public class ModBlocks {
 			.setBlockName("glass_erbium_pane")
 			.setCreativeTab(ModCreativeTabs.TAB_BLOCKS);
 		GameRegistry.registerBlock(glass_erbium_pane, ItemBlockBlastInfo.class, "glass_erbium_pane");
+
+		// 亚历山大变色玻璃、变色玻璃板与光敏相变砖：仅可爆炸完整回收
+		alexandrite_glass = new com.makentmgreatagain.blocks.BlockAlexandriteGlass();
+		GameRegistry.registerBlock(alexandrite_glass, ItemBlockBase.class, "alexandrite_glass");
+
+		alexandrite_glass_pane = new com.makentmgreatagain.blocks.BlockAlexandriteGlassPane();
+		GameRegistry.registerBlock(alexandrite_glass_pane, ItemBlockBase.class, "alexandrite_glass_pane");
+
+		alexandrite_phase_brick = new com.makentmgreatagain.blocks.BlockAlexandritePhaseBrick();
+		GameRegistry.registerBlock(alexandrite_phase_brick, ItemBlockBase.class, "alexandrite_phase_brick");
+		GameRegistry.registerTileEntity(
+				com.makentmgreatagain.blocks.BlockAlexandritePhaseBrick.TileEntityPhaseBrick.class,
+				"makentmgreatagain.alexandrite_phase_brick");
 
 		// Threx 块：数值写在 BlockThrex 里（抗爆 450000 / 硬度 100），这里只补挖掘等级。
 		// 黑曜石要钻石镐，两倍硬度同样定在 3 级，否则木镐能挖动、时间就不成立。
@@ -1271,6 +1290,12 @@ public class ModBlocks {
 				1.8F, 8.0F, "pickaxe", 1, null);
 		GameRegistry.registerBlock(corroded_seabed_rock, ItemBlockBase.class, "corroded_seabed_rock");
 
+		haloniter_rock = new com.makentmgreatagain.europa.BlockEuropaSeabed(
+				"haloniter_rock", Material.rock, Block.soundTypeStone,
+				1.8F, 8.0F, "pickaxe", 1, null);
+		GameRegistry.registerBlock(haloniter_rock, ItemBlockBase.class, "haloniter_rock");
+		net.minecraftforge.oredict.OreDictionary.registerOre("oreHaloniter", haloniter_rock);
+
 		eeloo_rock = new com.makentmgreatagain.europa.BlockEelooRock();
 		GameRegistry.registerBlock(eeloo_rock, "eeloo_rock");
 		net.minecraftforge.oredict.OreDictionary.registerOre("stone", eeloo_rock);
@@ -1332,6 +1357,15 @@ public class ModBlocks {
 		GameRegistry.registerTileEntity(
 				com.makentmgreatagain.europa.TileEntityPositiveAirScrubber.class,
 				"makentmgreatagain.positive_air_scrubber");
+
+		air_curtain_emitter = new com.makentmgreatagain.europa.BlockAirCurtainEmitter();
+		GameRegistry.registerBlock(air_curtain_emitter, ItemBlockBase.class, "air_curtain_emitter");
+		GameRegistry.registerTileEntity(
+				com.makentmgreatagain.europa.TileEntityAirCurtainEmitter.class,
+				"makentmgreatagain.air_curtain_emitter");
+
+		air_curtain_field = new com.makentmgreatagain.europa.BlockAirCurtainField();
+		GameRegistry.registerBlock(air_curtain_field, "air_curtain_field");
 
 		machine_selective_intake = new com.makentmgreatagain.blocks.BlockSelectiveIntake();
 		machine_selective_intake.setHarvestLevel("pickaxe", 2);

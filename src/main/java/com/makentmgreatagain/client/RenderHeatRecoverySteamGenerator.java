@@ -11,7 +11,6 @@ import net.minecraft.client.renderer.tileentity.TileEntitySpecialRenderer;
 import net.minecraft.item.Item;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraftforge.client.IItemRenderer;
-import net.minecraftforge.client.model.IModelCustom;
 
 /**
  * 余热锅炉（HRSG）渲染器：7 宽 × 11 高 × 20 长。
@@ -51,15 +50,10 @@ public class RenderHeatRecoverySteamGenerator extends TileEntitySpecialRenderer 
 		GL11.glAlphaFunc(GL11.GL_GREATER, 0.1F);
 		GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
 
-		IModelCustom model = AddonModels.heatRecoverySteamGeneratorModel();
-		for(int i = 0; i < AddonModels.HRSG_TEX_COUNT; i++) {
-			bindTexture(AddonModels.hrsg_textures[i]);
-			GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL11.GL_REPEAT);
-			GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL11.GL_REPEAT);
-			GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST);
-			GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_NEAREST);
-			model.renderPart(AddonModels.hrsg_groups[i]);
-		}
+		bindTexture(AddonModels.hrsg_tex);
+		GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST);
+		GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_NEAREST);
+		AddonModels.heatRecoverySteamGeneratorModel().renderAll();
 
 		GL11.glPopMatrix();
 	}

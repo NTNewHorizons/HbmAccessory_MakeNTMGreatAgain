@@ -1,6 +1,5 @@
 package com.makentmgreatagain.tileentity;
 
-import com.hbm.blocks.BlockDummyable;
 import com.hbm.inventory.FluidStack;
 import com.hbm.inventory.fluid.FluidType;
 import com.hbm.inventory.fluid.Fluids;
@@ -9,7 +8,6 @@ import com.hbm.inventory.recipes.ElectrolyserFluidRecipes;
 import com.hbm.inventory.recipes.ElectrolyserFluidRecipes.ElectrolysisRecipe;
 import com.hbm.tileentity.TileEntityMachineBase;
 import com.hbm.tileentity.TileEntityProxyCombo;
-import com.hbm.tileentity.TilePort;
 import com.hbm.tileentity.TilePort.PortDef;
 import com.hbm.util.InventoryUtil;
 
@@ -125,20 +123,15 @@ public class TileEntityElectrolyzerReborn extends TileEntityMachineBase implemen
 	public PortDef[] getPorts() {
 
 		if(cachedPorts == null) {
-			ForgeDirection dir = ForgeDirection.getOrientation(this.getBlockMetadata() - BlockDummyable.offset);
-			ForgeDirection rot = dir.getRotation(ForgeDirection.UP);
-
-			// 3×3 底座四面角格共 8 个接口（±rot ± dir），均支持流体与电力收发
-			PortDef out1   = PortDef.make(xCoord + rot.offsetX + dir.offsetX, yCoord, zCoord + rot.offsetZ + dir.offsetZ, rot);
-			PortDef out2   = PortDef.make(xCoord + rot.offsetX - dir.offsetX, yCoord, zCoord + rot.offsetZ - dir.offsetZ, rot);
-			PortDef in1    = PortDef.make(xCoord - rot.offsetX + dir.offsetX, yCoord, zCoord - rot.offsetZ + dir.offsetZ, rot.getOpposite());
-			PortDef in2    = PortDef.make(xCoord - rot.offsetX - dir.offsetX, yCoord, zCoord - rot.offsetZ - dir.offsetZ, rot.getOpposite());
-			PortDef back1  = PortDef.make(xCoord - rot.offsetX + dir.offsetX, yCoord, zCoord - rot.offsetZ + dir.offsetZ, dir);
-			PortDef back2  = PortDef.make(xCoord + rot.offsetX + dir.offsetX, yCoord, zCoord + rot.offsetZ + dir.offsetZ, dir);
-			PortDef front1 = PortDef.make(xCoord - rot.offsetX - dir.offsetX, yCoord, zCoord - rot.offsetZ - dir.offsetZ, dir.getOpposite());
-			PortDef front2 = PortDef.make(xCoord + rot.offsetX - dir.offsetX, yCoord, zCoord + rot.offsetZ - dir.offsetZ, dir.getOpposite());
-
-			cachedPorts = new PortDef[] {out1, out2, in1, in2, back1, back2, front1, front2};
+			// 3×3 底座四个角格，每格对外两个水平面合并在同一个 PortDef 中（4 个角节点 × 2 外向面 = 4 面 8 个接口）：
+			// UniNodespace 按 (BlockPos, INetworkProvider) 唯一索引节点；若把同一角格拆成两个 PortDef，
+			// setupPowerPorts(manyToMany) 后注册的 4 个节点会命中前者已有节点并丢弃前后两面连接，导致前后 4 口无法通电。
+			cachedPorts = new PortDef[] {
+				PortDef.make(xCoord - 1, yCoord, zCoord - 1, ForgeDirection.WEST, ForgeDirection.NORTH),
+				PortDef.make(xCoord + 1, yCoord, zCoord - 1, ForgeDirection.EAST, ForgeDirection.NORTH),
+				PortDef.make(xCoord + 1, yCoord, zCoord + 1, ForgeDirection.EAST, ForgeDirection.SOUTH),
+				PortDef.make(xCoord - 1, yCoord, zCoord + 1, ForgeDirection.WEST, ForgeDirection.SOUTH)
+			};
 		}
 
 		return cachedPorts;
@@ -279,13 +272,11 @@ public class TileEntityElectrolyzerReborn extends TileEntityMachineBase implemen
 
 	protected void pushByproducts() {
 
-		ForgeDirection dir = ForgeDirection.getOrientation(this.getBlockMetadata() - BlockDummyable.offset);
-		ForgeDirection rot = dir.getRotation(ForgeDirection.UP);
 		int[][] portCoords = new int[][] {
-			{ xCoord + rot.offsetX + dir.offsetX, yCoord, zCoord + rot.offsetZ + dir.offsetZ },
-			{ xCoord + rot.offsetX - dir.offsetX, yCoord, zCoord + rot.offsetZ - dir.offsetZ },
-			{ xCoord - rot.offsetX + dir.offsetX, yCoord, zCoord - rot.offsetZ + dir.offsetZ },
-			{ xCoord - rot.offsetX - dir.offsetX, yCoord, zCoord - rot.offsetZ - dir.offsetZ }
+			{ xCoord - 1, yCoord, zCoord - 1 },
+			{ xCoord + 1, yCoord, zCoord - 1 },
+			{ xCoord + 1, yCoord, zCoord + 1 },
+			{ xCoord - 1, yCoord, zCoord + 1 }
 		};
 
 		for(int i = 0; i < this.slots.length; i++) {
@@ -405,10 +396,15 @@ public class TileEntityElectrolyzerReborn extends TileEntityMachineBase implemen
 		return new FluidTank[] {this.tanks[0]};
 	}
 
-	/** 底座四面角格共八个水平接口；其具体朝向由各自 PortDef 限定。 */
+	/** 底座四面角格共八个水平接口（电力与流体均仅限水平四面，具体外向面由 PortDef 限定）。 */
+	@Override
+	public boolean canConnect(ForgeDirection side) {
+		return side != ForgeDirection.UP && side != ForgeDirection.DOWN && side != ForgeDirection.UNKNOWN;
+	}
+
 	@Override
 	public boolean canConnect(FluidType type, ForgeDirection side) {
-		return side != ForgeDirection.UP && side != ForgeDirection.DOWN;
+		return side != ForgeDirection.UP && side != ForgeDirection.DOWN && side != ForgeDirection.UNKNOWN;
 	}
 
 	/* ---- 存档与同步 ---- */

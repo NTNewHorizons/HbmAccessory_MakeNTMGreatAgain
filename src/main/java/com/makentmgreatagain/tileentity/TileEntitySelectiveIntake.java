@@ -41,8 +41,8 @@ public class TileEntitySelectiveIntake extends TileEntityLoadedBase implements I
 	public static final byte BLOCKED_POLLUTING = 2;
 	public static final byte BLOCKED_NO_GAS    = 3;
 
-	/** 最大采集速率：5 mB/tick = 100 mB/s。 */
-	public static final int MAX_EXTRACT_PER_TICK = 5;
+	/** 最大采集速率：100 mB/tick = 2,000 mB/s。 */
+	public static final int MAX_EXTRACT_PER_TICK = 100;
 
 	public FluidTank compair;
 	public long power;
@@ -282,8 +282,15 @@ public class TileEntitySelectiveIntake extends TileEntityLoadedBase implements I
 	public void deserialize(ByteBuf buf) {
 		super.deserialize(buf);
 		this.power = buf.readLong();
+		FluidType prevType = this.compair != null ? this.compair.getTankType() : Fluids.NONE;
 		this.compair.deserialize(buf);
 		this.blockedReason = buf.readByte();
+		FluidType nextType = this.compair != null ? this.compair.getTankType() : Fluids.NONE;
+		if(prevType != nextType && this.worldObj != null && this.worldObj.isRemote) {
+			this.worldObj.markBlockRangeForRenderUpdate(
+					xCoord - 2, yCoord, zCoord - 2,
+					xCoord + 2, yCoord, zCoord + 2);
+		}
 	}
 
 	@Override

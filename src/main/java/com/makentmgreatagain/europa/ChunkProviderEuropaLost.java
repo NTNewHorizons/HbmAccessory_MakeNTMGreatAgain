@@ -27,6 +27,7 @@ import net.minecraft.world.World;
 import net.minecraft.world.biome.BiomeGenBase;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.chunk.IChunkProvider;
+import net.minecraft.world.gen.NoiseGeneratorPerlin;
 import net.minecraft.world.gen.feature.WorldGenMinable;
 
 /**
@@ -92,9 +93,24 @@ public class ChunkProviderEuropaLost implements IChunkProvider {
 	private static boolean spaceBedrockMethodChecked = false;
 	private static Method spaceBedrockGenerateAuto = null;
 
+	/** 卤硝岩层位生成版本号：调整密度/范围后递增，触发旧存档已生成区块增量补刷。 */
+	public static final byte HALONITER_RETROGEN_VERSION = 2;
+	private static final Object HALONITER_STATIC_LOCK = new Object();
+	private static long haloniterStaticSeed = Long.MIN_VALUE;
+	private static NoiseGeneratorPerlin haloniterStaticNoiseX;
+	private static NoiseGeneratorPerlin haloniterStaticNoiseY;
+	private static NoiseGeneratorPerlin haloniterStaticNoiseZ;
+	private static final double[][] HALONITER_STATIC_CACHE_X = new double[16][56];
+	private static final double[][] HALONITER_STATIC_CACHE_Z = new double[16][56];
+
 	private final World worldObj;
 	private final long seed;
 	private final Random rand;
+	private NoiseGeneratorPerlin haloniterNoiseX;
+	private NoiseGeneratorPerlin haloniterNoiseY;
+	private NoiseGeneratorPerlin haloniterNoiseZ;
+	private final double[][] haloniterCacheX = new double[16][56];
+	private final double[][] haloniterCacheZ = new double[16][56];
 
 	public ChunkProviderEuropaLost(World world, long seed) {
 		this.worldObj = world;
@@ -104,6 +120,10 @@ public class ChunkProviderEuropaLost implements IChunkProvider {
 
 	/** 确定性 2D 值噪声，范围 [0, 1]。 */
 	private double valueNoise2D(double x, double z, long salt) {
+		return staticValueNoise2D(this.seed, x, z, salt);
+	}
+
+	private static double staticValueNoise2D(long worldSeed, double x, double z, long salt) {
 		int xi = (int) Math.floor(x);
 		int zi = (int) Math.floor(z);
 		double xf = x - xi;
@@ -111,10 +131,10 @@ public class ChunkProviderEuropaLost implements IChunkProvider {
 		double u = xf * xf * (3.0D - 2.0D * xf);
 		double v = zf * zf * (3.0D - 2.0D * zf);
 
-		double n00 = hash01(xi,     zi,     salt);
-		double n10 = hash01(xi + 1, zi,     salt);
-		double n01 = hash01(xi,     zi + 1, salt);
-		double n11 = hash01(xi + 1, zi + 1, salt);
+		double n00 = staticHash01(worldSeed, xi,     zi,     salt);
+		double n10 = staticHash01(worldSeed, xi + 1, zi,     salt);
+		double n01 = staticHash01(worldSeed, xi,     zi + 1, salt);
+		double n11 = staticHash01(worldSeed, xi + 1, zi + 1, salt);
 
 		double nx0 = n00 + (n10 - n00) * u;
 		double nx1 = n01 + (n11 - n01) * u;
@@ -329,9 +349,14 @@ public class ChunkProviderEuropaLost implements IChunkProvider {
 
 	/** 计算世界坐标 (wx, wz) 的纯海床基准高度：浅海陆架 36~48，深渊海沟 13~26，出生点周边偏浅海。 */
 	public int getSeabedHeight(int wx, int wz) {
-		double macro  = valueNoise2D(wx / 140.0D, wz / 140.0D, 0x11A53L);
-		double medium = valueNoise2D(wx / 42.0D,  wz / 42.0D,  0x59C21L);
-		double detail = valueNoise2D(wx / 14.0D,  wz / 14.0D,  0x9E377L);
+		return computeSeabedHeight(this.seed, wx, wz);
+	}
+
+	/** 纯函数版本海床基准高度，供旧存档区块增量补刷安全复用。 */
+	public static int computeSeabedHeight(long worldSeed, int wx, int wz) {
+		double macro  = staticValueNoise2D(worldSeed, wx / 140.0D, wz / 140.0D, 0x11A53L);
+		double medium = staticValueNoise2D(worldSeed, wx / 42.0D,  wz / 42.0D,  0x59C21L);
+		double detail = staticValueNoise2D(worldSeed, wx / 14.0D,  wz / 14.0D,  0x9E377L);
 
 		double raw = macro * 0.68D + medium * 0.24D + detail * 0.08D;
 		double h = 13.0D + raw * 35.0D; // 13 .. 48
@@ -1138,6 +1163,8 @@ public class ChunkProviderEuropaLost implements IChunkProvider {
 				int pyroVeins = scaleVeins(2, 1.15D) + ((centerTerrain == TERRAIN_VOLCANO || centerTerrain == TERRAIN_ATOLL) ? 1 : 0);
 				genHbmOre(ModBlocks.ore_pyrochlore, 0, pyroVeins, scaleVeinSize(5), 6, 38, eelooRock, baseX, baseZ, 0);
 			}
+			// 2c) 卤硝岩（参照 OreLayer3D 3D Perlin 噪声生成大片层状蒸发岩矿床，仅替换 Eeloo 岩石）
+			populateHaloniterStrata(baseX, baseZ, eelooRock);
 
 			// 3. 深海结核簇（海域、浮冰架下方或混沌裂渊蓝洞底部 Y <= 34 的海床表层）
 			if((centerTerrain == TERRAIN_OCEAN || centerTerrain == TERRAIN_ICE || centerTerrain == TERRAIN_SINKHOLE)
@@ -1469,6 +1496,82 @@ public class ChunkProviderEuropaLost implements IChunkProvider {
 		}
 	}
 
+	/** 在当前区块 [baseX..baseX+15, baseZ..baseZ+15] 生成卤硝岩 3D 层状矿床（零级联加载区块）。 */
+	private void populateHaloniterStrata(int baseX, int baseZ, Block eelooRock) {
+		if(ModBlocks.haloniter_rock == null) return;
+		if(this.haloniterNoiseX == null) {
+			this.haloniterNoiseX = new NoiseGeneratorPerlin(new Random(this.seed + 7101L), 4);
+			this.haloniterNoiseY = new NoiseGeneratorPerlin(new Random(this.seed + 7102L), 4);
+			this.haloniterNoiseZ = new NoiseGeneratorPerlin(new Random(this.seed + 7103L), 4);
+		}
+		fillHaloniterStrata(this.worldObj, this.seed, baseX, baseZ, eelooRock,
+				this.haloniterNoiseX, this.haloniterNoiseY, this.haloniterNoiseZ,
+				this.haloniterCacheX, this.haloniterCacheZ);
+	}
+
+	/**
+	 * 旧存档兼容补刷入口：对已生成区块安全补刷卤硝岩 3D 矿床。
+	 * 仅替换天然 {@code eeloo_rock} 或 {@code Blocks.stone}，绝不覆盖已有矿脉、深层岩壳、水体或玩家建筑。
+	 *
+	 * @return 实际替换的方块数
+	 */
+	public static int retrogenHaloniterStrata(World world, int chunkX, int chunkZ) {
+		if(world == null || world.isRemote || ModBlocks.haloniter_rock == null) return 0;
+		Block eelooRock = ModBlocks.eeloo_rock != null ? ModBlocks.eeloo_rock : Blocks.stone;
+		long worldSeed = world.getSeed();
+		synchronized(HALONITER_STATIC_LOCK) {
+			if(haloniterStaticNoiseX == null || haloniterStaticSeed != worldSeed) {
+				haloniterStaticNoiseX = new NoiseGeneratorPerlin(new Random(worldSeed + 7101L), 4);
+				haloniterStaticNoiseY = new NoiseGeneratorPerlin(new Random(worldSeed + 7102L), 4);
+				haloniterStaticNoiseZ = new NoiseGeneratorPerlin(new Random(worldSeed + 7103L), 4);
+				haloniterStaticSeed = worldSeed;
+			}
+			return fillHaloniterStrata(world, worldSeed, chunkX << 4, chunkZ << 4, eelooRock,
+					haloniterStaticNoiseX, haloniterStaticNoiseY, haloniterStaticNoiseZ,
+					HALONITER_STATIC_CACHE_X, HALONITER_STATIC_CACHE_Z);
+		}
+	}
+
+	private static int fillHaloniterStrata(World world, long worldSeed, int baseX, int baseZ, Block eelooRock,
+			NoiseGeneratorPerlin noiseX, NoiseGeneratorPerlin noiseY, NoiseGeneratorPerlin noiseZ,
+			double[][] cacheX, double[][] cacheZ) {
+		// 刷新面积翻倍：水平步长 0.04 -> 0.028（单片水平面积 ~2x），阈值 250 -> 185，深海区域下探至 Y=12
+		final double scaleH = 0.028D;
+		final double scaleV = 0.20D;
+		final double threshold = 185.0D;
+		final int minY = 12;
+
+		for(int o = 0; o < 16; o++) {
+			for(int y = 54; y >= minY; y--) {
+				cacheX[o][y] = noiseX.func_151601_a(y * scaleV, (baseZ + o) * scaleH);
+				cacheZ[o][y] = noiseZ.func_151601_a((baseX + o) * scaleH, y * scaleV);
+			}
+		}
+
+		int placed = 0;
+		for(int ox = 0; ox < 16; ox++) {
+			int x = baseX + ox;
+			for(int oz = 0; oz < 16; oz++) {
+				int z = baseZ + oz;
+				int maxY = Math.min(54, computeSeabedHeight(worldSeed, x, z) - 2);
+				if(maxY < minY) continue;
+				double ny = noiseY.func_151601_a(x * scaleH, z * scaleH);
+				for(int y = maxY; y >= minY; y--) {
+					double nx = cacheX[oz][y];
+					double nz = cacheZ[ox][y];
+					if(nx * ny * nz > threshold) {
+						Block target = world.getBlock(x, y, z);
+						if(target == eelooRock || target == Blocks.stone) {
+							world.setBlock(x, y, z, ModBlocks.haloniter_rock, 0, 2);
+							placed++;
+						}
+					}
+				}
+			}
+		}
+		return placed;
+	}
+
 	private static boolean isProtectedDepthOrSpecial(Block b, Block stoneDepth) {
 		if(b == null || b == Blocks.air) return true;
 		if(b == stoneDepth || b instanceof BlockDepth) return true;
@@ -1494,7 +1597,8 @@ public class ChunkProviderEuropaLost implements IChunkProvider {
 				|| b == ModBlocks.ore_scheelite_eeloo
 				|| b == ModBlocks.ore_scheelite
 				|| b == ModBlocks.ore_blue_asbestos
-				|| b == ModBlocks.ore_pyrochlore) {
+				|| b == ModBlocks.ore_pyrochlore
+				|| b == ModBlocks.haloniter_rock) {
 			return true;
 		}
 		if(b instanceof BlockOre) return true;

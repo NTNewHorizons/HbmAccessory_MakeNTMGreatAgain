@@ -553,8 +553,7 @@ public class TileEntityBrewVat extends TileEntity {
 			}
 		}
 		if(milkMb > 0 || (isMilkBase && names.isEmpty())) {
-			String mName = net.minecraft.init.Items.milk_bucket.getItemStackDisplayName(
-					new ItemStack(net.minecraft.init.Items.milk_bucket));
+			String mName = BrewRegistry.getSafeItemName(new ItemStack(net.minecraft.init.Items.milk_bucket));
 			if(mName == null || mName.length() == 0) mName = "牛奶";
 			if(!names.contains(mName)) names.add(mName);
 		}
@@ -875,7 +874,7 @@ public class TileEntityBrewVat extends TileEntity {
 		for(int i = 0; i < mashIngredients.size(); i++) {
 			ItemStack st = mashIngredients.get(i);
 			if(st == null || st.getItem() == null) continue;
-			String dName = st.getDisplayName();
+			String dName = BrewRegistry.getSafeItemName(st);
 			if(dName != null && dName.length() > 0 && out.brewedItems.size() < 12 && !out.brewedItems.contains(dName)) {
 				out.brewedItems.add(dName);
 			}
@@ -1155,9 +1154,9 @@ public class TileEntityBrewVat extends TileEntity {
 		float wIn = (float) inAmountMb / (float) (fillMb + inAmountMb);
 		float wBase = 1.0F - wIn;
 
-		String baseName = base.getDisplayName();
-		String inName = in.getDisplayName();
-		boolean sameKind = baseName != null && baseName.equals(inName);
+		String baseName = encodeVatBottleHistory(base);
+		String inName = encodeVatBottleHistory(in);
+		boolean sameKind = base.getDisplayName() != null && base.getDisplayName().equals(in.getDisplayName());
 
 		base.color = blendRgb(base.color, in.color, wIn);
 		this.liquidColor = base.color;
@@ -1256,7 +1255,7 @@ public class TileEntityBrewVat extends TileEntity {
 	private void infuseSolidIntoLiquor(ItemStack stack) {
 		BrewRegistry.init();
 		BrewData d = this.liquorData;
-		String dispName = stack.getDisplayName();
+		String dispName = BrewRegistry.getSafeItemName(stack);
 		if(dispName != null && dispName.length() > 0 && d.brewedItems.size() < 12 && !d.brewedItems.contains(dispName)) {
 			d.brewedItems.add(dispName);
 		}
@@ -1419,6 +1418,18 @@ public class TileEntityBrewVat extends TileEntity {
 				}
 			}
 		}
+	}
+
+	private static String encodeVatBottleHistory(BrewData d) {
+		if(d == null) return "";
+		if(d.customName != null && d.customName.trim().length() > 0) {
+			return d.customName.trim();
+		}
+		if(d.autoName != null && d.autoName.trim().length() > 0
+				&& !cpw.mods.fml.common.FMLCommonHandler.instance().getEffectiveSide().isClient()) {
+			return "「@auto:" + d.autoName.trim() + "」";
+		}
+		return d.getDisplayName();
 	}
 
 	private static void mergeEffectList(List<BrewEffect> list, int potionId, int dur, int amp) {

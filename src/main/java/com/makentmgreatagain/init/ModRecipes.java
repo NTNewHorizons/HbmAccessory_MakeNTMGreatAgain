@@ -240,6 +240,18 @@ public class ModRecipes {
 					'L', "ingotLead",
 					'P', "plateSteel"));
 		}
+		// 欧罗巴失联：正压风幕发生器（与洗涤机同期，一次合成 4 个，便于并排堆叠大型通道）
+		if(ModBlocks.air_curtain_emitter != null) {
+			GameRegistry.addRecipe(new ShapedOreRecipe(
+					new ItemStack(ModBlocks.air_curtain_emitter, 4),
+					"PPP",
+					"CMC",
+					"GGG",
+					'P', "plateSteel",
+					'C', com.hbm.items.ModItems.coil_copper,
+					'M', com.hbm.items.ModItems.motor,
+					'G', Blocks.iron_bars));
+		}
 		// 橡胶工业部件：橡胶壳 / 橡胶罐 / 橡胶马达
 		if(ModItems.shell_rubber != null) {
 			GameRegistry.addRecipe(new ShapedOreRecipe(
@@ -753,6 +765,24 @@ public class ModRecipes {
 			"GGG",
 			"GGG",
 			'G', new ItemStack(ModBlocks.glass_erbium));
+
+		// 亚历山大变色玻璃：1 亚历山大变石 + 8 铅玻璃 → 8 亚历山大变色玻璃
+		if(com.hbm.items.ModItems.gem_alexandrite != null && com.hbm.blocks.ModBlocks.glass_lead != null) {
+			GameRegistry.addShapedRecipe(
+				new ItemStack(ModBlocks.alexandrite_glass, 8),
+				"GGG",
+				"GAG",
+				"GGG",
+				'G', new ItemStack(com.hbm.blocks.ModBlocks.glass_lead),
+				'A', new ItemStack(com.hbm.items.ModItems.gem_alexandrite));
+		}
+
+		// 亚历山大变色玻璃板：6 亚历山大变色玻璃 → 16 亚历山大变色玻璃板
+		GameRegistry.addShapedRecipe(
+			new ItemStack(ModBlocks.alexandrite_glass_pane, 16),
+			"GGG",
+			"GGG",
+			'G', new ItemStack(ModBlocks.alexandrite_glass));
 
 		// Threx 台阶（3 砖 → 6 台阶；2 台阶合回 1 砖）
 		GameRegistry.addShapedRecipe(
@@ -5455,6 +5485,12 @@ public class ModRecipes {
 		step("lapisOutgasser",             ModRecipes::addLapisOutgasserRecipes);
 		step("seabedHydrometShredder",     ModRecipes::addSeabedHydrometShredderRecipe);
 		step("seabedHydrometChemical",     ModRecipes::addSeabedHydrometChemicalRecipes);
+		step("haloniterShredder",          ModRecipes::addHaloniterShredderRecipe);
+		step("haloniterChemical",          ModRecipes::addHaloniterChemicalRecipes);
+		step("redPhosphorusChemical",      ModRecipes::addRedPhosphorusChemicalRecipes);
+		step("alexandriteChemical",        ModRecipes::addAlexandriteChemicalRecipes);
+		step("syntheticAirChemical",       ModRecipes::addSyntheticAirChemicalRecipe);
+		step("syntheticAirMixer",          ModRecipes::addSyntheticAirMixerRecipe);
 
 		MakeNTMGreatAgain.LOG.info("postInit 兜底注入完成（若 config/hbmRecipes 存在玩家版配置，本次注入即为生效来源）");
 	}
@@ -7588,5 +7624,273 @@ public class ModRecipes {
 									new ItemStack(ModItems.celestite, 2)));
 			LargeChemicalFactoryRecipes.invalidate();
 		}
+	}
+
+	/**
+	 * 人工压缩空气（化工厂 / 大型催化化工厂同步收录）：
+	 * 400 mB 液氮 + 100 mB 液氧 → 5,000 mB 压缩空气（低温液化气汽化膨胀配气，40 tick / 200 HE/t）。
+	 */
+	public static void addSyntheticAirChemicalRecipe() {
+		FluidType nitrogen = addonFluid(ModFluids.NITROGEN);
+		if(nitrogen == Fluids.NONE || Fluids.OXYGEN == null || Fluids.AIR == null) return;
+		if(ChemicalPlantRecipes.INSTANCE == null) return;
+		if(!hasChemRecipe("makentmgreatagain.chem.synthetic_air")) {
+			RecipeRegistrar.add(ChemicalPlantRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.chem.synthetic_air")
+					.setupNamed(40, 200L)
+					.setIcon(ItemFluidIcon.make(Fluids.AIR, 5_000))
+					.inputFluids(
+							new FluidStack(nitrogen, 400),
+							new FluidStack(Fluids.OXYGEN, 100))
+					.outputFluids(new FluidStack(Fluids.AIR, 5_000)));
+			LargeChemicalFactoryRecipes.invalidate();
+		}
+	}
+
+	/**
+	 * 人工压缩空气（工业搅拌机）：
+	 * 400 mB 液氮 + 100 mB 液氧 → 5,000 mB 压缩空气（40 tick，追加判重，不覆盖已有配方）。
+	 */
+	public static void addSyntheticAirMixerRecipe() {
+		FluidType nitrogen = addonFluid(ModFluids.NITROGEN);
+		if(nitrogen == Fluids.NONE || Fluids.OXYGEN == null || Fluids.AIR == null) return;
+		AddonMixerRecipe recipe = new AddonMixerRecipe(5_000, 40);
+		recipe.input1 = new FluidStack(nitrogen, 400);
+		recipe.input2 = new FluidStack(Fluids.OXYGEN, 100);
+		appendMixerRecipe(Fluids.AIR, recipe);
+	}
+
+	/** 卤硝岩粉碎机（全局注册）：1 × 卤硝岩 → 3 × 硝石粉 */
+	public static void addHaloniterShredderRecipe() {
+		if(ModBlocks.haloniter_rock == null || com.hbm.items.ModItems.niter == null
+				|| ShredderRecipes.shredderRecipes == null) return;
+		ComparableStack key = new ComparableStack(ModBlocks.haloniter_rock);
+		if(!ShredderRecipes.shredderRecipes.containsKey(key)) {
+			ShredderRecipes.setRecipe(ModBlocks.haloniter_rock, new ItemStack(com.hbm.items.ModItems.niter, 3));
+			ShredderRecipes.neiShredderRecipes = null;
+		}
+	}
+
+	/**
+	 * 卤硝岩化工厂湿法线（全局注册，大型催化化工厂自动同步收录）：
+	 * <ul>
+	 *   <li>水洗线：2 × 卤硝岩 + 1000 mB 水 → 6 × 硝石粉 + 4 × 红石粉 + 2 × 工业肥料 + 500 mB 氯化钾溶液</li>
+	 *   <li>氢氟酸增产线：2 × 卤硝岩 + 500 mB 氢氟酸 → 2 × 硝石晶体 + 2 × 红石晶体 + 4 × 红磷粉 + 500 mB 氯化钾溶液</li>
+	 * </ul>
+	 */
+	public static void addHaloniterChemicalRecipes() {
+		if(ModBlocks.haloniter_rock == null || ChemicalPlantRecipes.INSTANCE == null) return;
+		boolean added = false;
+
+		if(com.hbm.items.ModItems.niter != null
+				&& com.hbm.items.ModItems.powder_fertilizer != null
+				&& Fluids.WATER != null && Fluids.POTASSIUM_CHLORIDE != null
+				&& !hasChemRecipe("makentmgreatagain.chem.haloniter_water")) {
+			RecipeRegistrar.add(ChemicalPlantRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.chem.haloniter_water")
+					.setupNamed(100, 300L)
+					.setIcon(com.hbm.items.ModItems.niter)
+					.inputItems(new ComparableStack(ModBlocks.haloniter_rock, 2))
+					.inputFluids(new FluidStack(Fluids.WATER, 1_000))
+					.outputItems(
+							new ItemStack(com.hbm.items.ModItems.niter, 6),
+							new ItemStack(Items.redstone, 4),
+							new ItemStack(com.hbm.items.ModItems.powder_fertilizer, 2))
+					.outputFluids(new FluidStack(Fluids.POTASSIUM_CHLORIDE, 500)));
+			added = true;
+		}
+
+		FluidType hf = addonFluid(ModFluids.HYDROFLUORIC_ACID);
+		if(hf != Fluids.NONE
+				&& com.hbm.items.ModItems.crystal_niter != null
+				&& com.hbm.items.ModItems.crystal_redstone != null
+				&& com.hbm.items.ModItems.powder_fire != null
+				&& Fluids.POTASSIUM_CHLORIDE != null
+				&& !hasChemRecipe("makentmgreatagain.chem.haloniter_hf")) {
+			RecipeRegistrar.add(ChemicalPlantRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.chem.haloniter_hf")
+					.setupNamed(120, 500L)
+					.setIcon(com.hbm.items.ModItems.crystal_niter)
+					.inputItems(new ComparableStack(ModBlocks.haloniter_rock, 2))
+					.inputFluids(new FluidStack(hf, 500))
+					.outputItems(
+							new ItemStack(com.hbm.items.ModItems.crystal_niter, 2),
+							new ItemStack(com.hbm.items.ModItems.crystal_redstone, 2),
+							new ItemStack(com.hbm.items.ModItems.powder_fire, 4))
+					.outputFluids(new FluidStack(Fluids.POTASSIUM_CHLORIDE, 500)));
+			added = true;
+		}
+
+		if(added) {
+			LargeChemicalFactoryRecipes.invalidate();
+		}
+	}
+
+	/**
+	 * 红磷下游化工体系（化工厂全局注册，大型催化化工厂自动同步收录）：
+	 * <ul>
+	 *   <li>热法制磷酸：4 × 红磷粉 + 1000 mB 水 + 1000 mB 氧气 → 2000 mB 磷酸</li>
+	 *   <li>硝酸湿法制磷酸：4 × 红磷粉 + 2000 mB 硝酸 + 1000 mB 水 → 2500 mB 磷酸 + 500 mB 四氧化二氮</li>
+	 *   <li>磷酸酯化高产 TBP（煤油版）：500 mB 磷酸 + 1000 mB 煤油 + 1000 mB 乙醇 → 2000 mB 硝化煤油萃取剂 + 500 mB 水</li>
+	 *   <li>磷酸酯化高产 TBP（轻烃无油版）：500 mB 磷酸 + 1000 mB 轻烃馏分 + 1000 mB 乙醇 → 2000 mB 硝化煤油萃取剂 + 500 mB 水</li>
+	 *   <li>NPK 复合肥（硝石版）：4 × 硝石粉 + 500 mB 磷酸 + 500 mB 氯化钾溶液 → 16 × 工业肥料</li>
+	 *   <li>NPK 复合肥（纯流体氨版）：500 mB 氨 + 500 mB 磷酸 + 500 mB 氯化钾溶液 → 16 × 工业肥料</li>
+	 *   <li>红磷气封热转白磷（液氮 / 蒸汽双版）：4 × 红磷粉 + 200 mB 液氮 (80t) 或 500 mB 蒸汽 (120t) → 2 × 白磷锭</li>
+	 * </ul>
+	 */
+	public static void addRedPhosphorusChemicalRecipes() {
+		if(ChemicalPlantRecipes.INSTANCE == null) return;
+		FluidType h3po4 = addonFluid(ModFluids.PHOSPHORIC_ACID);
+		FluidType n2o4 = addonFluid(ModFluids.N2O4);
+		FluidType tbpKero = addonFluid(ModFluids.TBP_KERO);
+		FluidType lightHc = addonFluid(ModFluids.LIGHT_HC_FRACTION);
+		FluidType ammonia = addonFluid(ModFluids.AMMONIA);
+		FluidType nitrogen = addonFluid(ModFluids.NITROGEN);
+		boolean added = false;
+
+		if(h3po4 != Fluids.NONE) {
+			// 1a. 热法制磷酸（氧 + 水）
+			if(Fluids.WATER != null && Fluids.OXYGEN != null
+					&& !hasChemRecipe("makentmgreatagain.chem.phosphoric_thermal")) {
+				RecipeRegistrar.add(ChemicalPlantRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.chem.phosphoric_thermal")
+						.setupNamed(100, 350L)
+						.setIcon(ItemFluidIcon.make(h3po4, 2_000))
+						.inputItems(new OreDictStack(com.hbm.inventory.OreDictManager.P_RED.dust(), 4))
+						.inputFluids(
+								new FluidStack(Fluids.WATER, 1_000),
+								new FluidStack(Fluids.OXYGEN, 1_000))
+						.outputFluids(new FluidStack(h3po4, 2_000)));
+				added = true;
+			}
+
+			// 1b. 进阶硝酸湿法制磷酸（高产 + 副产 N2O4，流体总进 3000 mB = 总出 3000 mB）
+			if(Fluids.NITRIC_ACID != null && Fluids.WATER != null && n2o4 != Fluids.NONE
+					&& !hasChemRecipe("makentmgreatagain.chem.phosphoric_nitric")) {
+				RecipeRegistrar.add(ChemicalPlantRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.chem.phosphoric_nitric")
+						.setupNamed(120, 500L)
+						.setIcon(ItemFluidIcon.make(h3po4, 2_500))
+						.inputItems(new OreDictStack(com.hbm.inventory.OreDictManager.P_RED.dust(), 4))
+						.inputFluids(
+								new FluidStack(Fluids.NITRIC_ACID, 2_000),
+								new FluidStack(Fluids.WATER, 1_000))
+						.outputFluids(
+								new FluidStack(h3po4, 2_500),
+								new FluidStack(n2o4, 500)));
+				added = true;
+			}
+
+			// 2a. 磷酸酯化高产 TBP（煤油版，流体总进 2500 mB = 总出 2500 mB）
+			if(tbpKero != Fluids.NONE && Fluids.KEROSENE != null && Fluids.ETHANOL != null && Fluids.WATER != null
+					&& !hasChemRecipe("makentmgreatagain.chem.tbp_phosphoric_kero")) {
+				RecipeRegistrar.add(ChemicalPlantRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.chem.tbp_phosphoric_kero")
+						.setupNamed(150, 600L)
+						.setIcon(ItemFluidIcon.make(tbpKero, 2_000))
+						.inputFluids(
+								new FluidStack(h3po4, 500),
+								new FluidStack(Fluids.KEROSENE, 1_000),
+								new FluidStack(Fluids.ETHANOL, 1_000))
+						.outputFluids(
+								new FluidStack(tbpKero, 2_000),
+								new FluidStack(Fluids.WATER, 500)));
+				added = true;
+			}
+
+			// 2b. 磷酸酯化高产 TBP（轻烃馏分无油版，流体总进 2500 mB = 总出 2500 mB）
+			if(tbpKero != Fluids.NONE && lightHc != Fluids.NONE && Fluids.ETHANOL != null && Fluids.WATER != null
+					&& !hasChemRecipe("makentmgreatagain.chem.tbp_phosphoric_lighthc")) {
+				RecipeRegistrar.add(ChemicalPlantRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.chem.tbp_phosphoric_lighthc")
+						.setupNamed(150, 600L)
+						.setIcon(ItemFluidIcon.make(tbpKero, 2_000))
+						.inputFluids(
+								new FluidStack(h3po4, 500),
+								new FluidStack(lightHc, 1_000),
+								new FluidStack(Fluids.ETHANOL, 1_000))
+						.outputFluids(
+								new FluidStack(tbpKero, 2_000),
+								new FluidStack(Fluids.WATER, 500)));
+				added = true;
+			}
+
+			// 3a. NPK 复合肥（硝石 + 磷酸 + 氯化钾溶液）
+			if(com.hbm.items.ModItems.powder_fertilizer != null && Fluids.POTASSIUM_CHLORIDE != null
+					&& !hasChemRecipe("makentmgreatagain.chem.npk_niter")) {
+				RecipeRegistrar.add(ChemicalPlantRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.chem.npk_niter")
+						.setupNamed(80, 250L)
+						.setIcon(com.hbm.items.ModItems.powder_fertilizer)
+						.inputItems(new OreDictStack(KNO.dust(), 4))
+						.inputFluids(
+								new FluidStack(h3po4, 500),
+								new FluidStack(Fluids.POTASSIUM_CHLORIDE, 500))
+						.outputItems(new ItemStack(com.hbm.items.ModItems.powder_fertilizer, 16)));
+				added = true;
+			}
+
+			// 3b. NPK 复合肥（纯流体氨 + 磷酸 + 氯化钾溶液）
+			if(com.hbm.items.ModItems.powder_fertilizer != null && ammonia != Fluids.NONE && Fluids.POTASSIUM_CHLORIDE != null
+					&& !hasChemRecipe("makentmgreatagain.chem.npk_ammonia")) {
+				RecipeRegistrar.add(ChemicalPlantRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.chem.npk_ammonia")
+						.setupNamed(80, 250L)
+						.setIcon(com.hbm.items.ModItems.powder_fertilizer)
+						.inputFluids(
+								new FluidStack(ammonia, 500),
+								new FluidStack(h3po4, 500),
+								new FluidStack(Fluids.POTASSIUM_CHLORIDE, 500))
+						.outputItems(new ItemStack(com.hbm.items.ModItems.powder_fertilizer, 16)));
+				added = true;
+			}
+		}
+
+		// 4a. 红磷气封热转白磷（液氮快速版）
+		if(com.hbm.items.ModItems.ingot_phosphorus != null && nitrogen != Fluids.NONE
+				&& !hasChemRecipe("makentmgreatagain.chem.white_phosphorus_n2")) {
+			RecipeRegistrar.add(ChemicalPlantRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.chem.white_phosphorus_n2")
+					.setupNamed(80, 400L)
+					.setIcon(com.hbm.items.ModItems.ingot_phosphorus)
+					.inputItems(new OreDictStack(com.hbm.inventory.OreDictManager.P_RED.dust(), 4))
+					.inputFluids(new FluidStack(nitrogen, 200))
+					.outputItems(new ItemStack(com.hbm.items.ModItems.ingot_phosphorus, 2)));
+			added = true;
+		}
+
+		// 4b. 红磷气封热转白磷（蒸汽通用版）
+		if(com.hbm.items.ModItems.ingot_phosphorus != null && Fluids.STEAM != null
+				&& !hasChemRecipe("makentmgreatagain.chem.white_phosphorus_steam")) {
+			RecipeRegistrar.add(ChemicalPlantRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.chem.white_phosphorus_steam")
+					.setupNamed(120, 400L)
+					.setIcon(com.hbm.items.ModItems.ingot_phosphorus)
+					.inputItems(new OreDictStack(com.hbm.inventory.OreDictManager.P_RED.dust(), 4))
+					.inputFluids(new FluidStack(Fluids.STEAM, 500))
+					.outputItems(new ItemStack(com.hbm.items.ModItems.ingot_phosphorus, 2)));
+			added = true;
+		}
+
+		if(added) {
+			LargeChemicalFactoryRecipes.invalidate();
+		}
+	}
+
+	/**
+	 * 亚历山大光敏相变砖化工厂配方（同步进大型催化化工厂）：
+	 * 1× 亚历山大变石 + 4× 石棉混凝土 + 4× 红石粉 + 1000 mB 氢氟酸 → 16× 光敏相变砖 + 1000 mB 液氢。
+	 */
+	public static void addAlexandriteChemicalRecipes() {
+		if(ChemicalPlantRecipes.INSTANCE == null) return;
+		if(ModBlocks.alexandrite_phase_brick == null
+				|| com.hbm.items.ModItems.gem_alexandrite == null
+				|| com.hbm.blocks.ModBlocks.concrete_asbestos == null) {
+			return;
+		}
+		FluidType hf = addonFluid(ModFluids.HYDROFLUORIC_ACID);
+		if(hf == Fluids.NONE || Fluids.HYDROGEN == null) return;
+		if(hasChemRecipe("makentmgreatagain.chem.alexandrite_phase_brick")) return;
+
+		RecipeRegistrar.add(ChemicalPlantRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.chem.alexandrite_phase_brick")
+				.setupNamed(120, 450L)
+				.setIcon(Item.getItemFromBlock(ModBlocks.alexandrite_phase_brick))
+				.inputItems(
+						new ComparableStack(com.hbm.items.ModItems.gem_alexandrite, 1),
+						new ComparableStack(com.hbm.blocks.ModBlocks.concrete_asbestos, 4),
+						new ComparableStack(Items.redstone, 4))
+				.inputFluids(new FluidStack(hf, 1_000))
+				.outputItems(new ItemStack(ModBlocks.alexandrite_phase_brick, 16))
+				.outputFluids(new FluidStack(Fluids.HYDROGEN, 1_000)));
+		LargeChemicalFactoryRecipes.invalidate();
 	}
 }

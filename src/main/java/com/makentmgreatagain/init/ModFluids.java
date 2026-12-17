@@ -1456,6 +1456,16 @@ public final class ModFluids {
             .canister(0x4A6042)
             .tankTexture("tank_SEABED_LEACH_LIQUOR");
 
+    /** 磷酸（H3PO4）：由红磷氧化制得的中强粘稠无机酸，用于高产 TBP 萃取剂酯化与 NPK 复合肥合成。 */
+    public static final FluidDef PHOSPHORIC_ACID = def("PHOSPHORIC_ACID", 2120, 0xDDD29A, "phosphoric_acid")
+            .liquid()
+            .viscous()
+            .temp(25)
+            .hazard(2, 0, 0, EnumSymbol.ACID)
+            .corrosive(20)
+            .canister(0xDDD29A)
+            .tankTexture("tank_PHOSPHORIC_ACID");
+
     /**
      * 最简示例（复制这一行改参数即可）：
      * 一种可燃烧的燃料，每桶 120,000 热量，燃烧值 300,000，MEDIUM 级。

@@ -390,18 +390,9 @@ public class AddonModels {
 		return industrialGasTurbine;
 	}
 
-	/** 余热锅炉（HRSG）：7 宽 × 11 高 × 20 长，hot_gas_boiler.obj 按 61 张材质贴图分组（textures/models/machines/gas/texture_01~61.png） */
-	public static final int HRSG_TEX_COUNT = 61;
-	public static final String[] hrsg_groups = new String[HRSG_TEX_COUNT];
-	public static final ResourceLocation[] hrsg_textures = new ResourceLocation[HRSG_TEX_COUNT];
-
-	static {
-		for(int i = 0; i < HRSG_TEX_COUNT; i++) {
-			String name = String.format(java.util.Locale.ROOT, "texture_%02d", i + 1);
-			hrsg_groups[i] = name;
-			hrsg_textures[i] = new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/gas/" + name + ".png");
-		}
-	}
+	/** 余热锅炉（HRSG）：7 宽 × 11 高 × 20 长，hot_gas_boiler.obj 单张统一 UV 图集（512×288） */
+	public static final ResourceLocation hrsg_tex =
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/power/hot_gas_boiler.png");
 
 	private static IModelCustom heatRecoverySteamGenerator = null;
 
@@ -859,7 +850,7 @@ public class AddonModels {
 				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/large_catalytic_chemical_factory.obj"),
 				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/industrial_gas_turbine.obj"),
 				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/hot_gas_boiler.obj"),
-				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/hot_gas_ducts/hot_gas_duct_item.obj"),
+				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/hot_gas_ducts/hot_gas_duct_straight.obj"),
 				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/large_thermal_power_station.obj"),
 				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/stellarator.obj"),
 				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/electric_blast_furnace.obj"),

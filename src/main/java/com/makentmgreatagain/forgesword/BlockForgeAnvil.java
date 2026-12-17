@@ -426,6 +426,10 @@ public class BlockForgeAnvil extends BlockContainer {
 
 		if(!player.capabilities.isCreativeMode && hammer.isItemStackDamageable()) {
 			hammer.damageItem(1, player);
+			if(hammer.stackSize <= 0) {
+				player.inventory.setInventorySlotContents(player.inventory.currentItem, null);
+			}
+			player.inventoryContainer.detectAndSendChanges();
 		}
 
 		// 三档温区音画反馈：极佳温区(蓝白火星+清脆高音)、标准温区(橙红火星+中音)、濒冷温区(暗烟+低沉闷响)

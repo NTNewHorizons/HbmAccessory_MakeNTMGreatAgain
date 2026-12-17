@@ -787,13 +787,14 @@ public final class EuropaStormManager {
 				|| te instanceof TileEntityDeepSeaNodule) {
 			return false;
 		}
-		// 排除家具/酒桶/展示柜与电缆管道网络节点
+		// 排除家具/酒桶/展示柜、风幕发生器与电缆管道网络节点
 		if(te instanceof TileEntityCableBaseNT
 				|| te instanceof TileEntityPipeBaseNT
 				|| te instanceof TileEntityPipelineBase
 				|| te instanceof TileEntityWineCabinet
 				|| te instanceof TileEntityDisplayBottle
-				|| te instanceof TileEntityBrewVat) {
+				|| te instanceof TileEntityBrewVat
+				|| te instanceof TileEntityAirCurtainEmitter) {
 			return false;
 		}
 		String cls = te.getClass().getName();

@@ -189,6 +189,7 @@ public class ForgeSwordEventHandler {
 						if(!canAreaAffect(player, e)) continue;
 						dealArtDamage(player, e, baseDmg * 1.15F, 0.50F, false);
 						e.addVelocity(hx * 0.45D, 0.16D, hz * 0.45D);
+						e.velocityChanged = true;
 					}
 				}
 				break;
@@ -240,6 +241,7 @@ public class ForgeSwordEventHandler {
 					double dz = e.posZ - player.posZ;
 					double len = Math.max(0.1D, Math.sqrt(dx * dx + dz * dz));
 					e.addVelocity((dx / len) * 0.55D, 0.18D, (dz / len) * 0.55D);
+					e.velocityChanged = true;
 					count++;
 				}
 				if(count > 0) {
@@ -399,26 +401,29 @@ public class ForgeSwordEventHandler {
 		}
 
 		// C. 按对数减速 + 保底速率缓慢升温，受电弧炉 1~3 级红色速度升级加成（与本体一致：1x / 3x / 5x / 7x）；超温即销毁为废料
-		int speedLvl = Math.max(0, Math.min(3, te.upgrade));
-		double speedMult = 1.0D + speedLvl * 2.0D;
-		for(int i = 5; i < 25; i++) {
-			ItemStack st = te.slots[i];
-			if(!ItemCustomForgeSword.isHeatable(st)) continue;
+		//    每 5 tick 结算一次温度写入（×5 步长），减少玩家打开电弧炉 GUI 时的 S2FPacketSetSlot 槽位发包量 80%
+		if((world.getTotalWorldTime() % 5L) == 0L) {
+			int speedLvl = Math.max(0, Math.min(3, te.upgrade));
+			double speedMult = 1.0D + speedLvl * 2.0D;
+			for(int i = 5; i < 25; i++) {
+				ItemStack st = te.slots[i];
+				if(!ItemCustomForgeSword.isHeatable(st)) continue;
 
-			float tempC = ItemCustomForgeSword.getCurrentTempC(st, world);
-			float maxTempC = ItemCustomForgeSword.getMaxTempC(st);
-			double deltaT = Math.max(HEAT_MIN_RATE,
-					HEAT_K / Math.log(Math.E + Math.max(0.0D, tempC - 20.0D) / HEAT_SCALE)) * speedMult;
-			float nextTemp = (float) (tempC + deltaT);
+				float tempC = ItemCustomForgeSword.getCurrentTempC(st, world);
+				float maxTempC = ItemCustomForgeSword.getMaxTempC(st);
+				double deltaT = Math.max(HEAT_MIN_RATE,
+						HEAT_K / Math.log(Math.E + Math.max(0.0D, tempC - 20.0D) / HEAT_SCALE)) * speedMult * 5.0D;
+				float nextTemp = (float) (tempC + deltaT);
 
-			if(nextTemp > maxTempC) {
-				// 超温熔毁报废 -> HBM 废料
-				te.slots[i] = new ItemStack(ModItems.scrap, 1);
-				world.playSoundEffect(te.xCoord + 0.5D, te.yCoord + 1.5D, te.zCoord + 0.5D, "random.fizz", 1.1F, 0.7F);
-				immediateDirty = true;
-			} else {
-				ItemCustomForgeSword.setCurrentTempC(st, nextTemp, world);
-				heatedAny = true;
+				if(nextTemp > maxTempC) {
+					// 超温熔毁报废 -> HBM 废料
+					te.slots[i] = new ItemStack(ModItems.scrap, 1);
+					world.playSoundEffect(te.xCoord + 0.5D, te.yCoord + 1.5D, te.zCoord + 0.5D, "random.fizz", 1.1F, 0.7F);
+					immediateDirty = true;
+				} else {
+					ItemCustomForgeSword.setCurrentTempC(st, nextTemp, world);
+					heatedAny = true;
+				}
 			}
 		}
 		// 常规升温每 20 tick 标脏一次以减少比较器邻接更新，熔毁/状态变更则立即标脏
@@ -641,6 +646,7 @@ public class ForgeSwordEventHandler {
 									double dz = e.posZ - def.posZ;
 									double len = Math.max(0.1D, Math.sqrt(dx * dx + dz * dz));
 									e.addVelocity((dx / len) * 0.55D, 0.18D, (dz / len) * 0.55D);
+									e.velocityChanged = true;
 									e.addPotionEffect(new PotionEffect(Potion.weakness.id, 40, 0));
 								}
 							}
@@ -815,6 +821,7 @@ public class ForgeSwordEventHandler {
 				double dz = target.posZ - attacker.posZ;
 				double len = Math.max(0.1D, Math.sqrt(dx * dx + dz * dz));
 				target.addVelocity((dx / len) * 0.45D, 0.12D, (dz / len) * 0.45D);
+				target.velocityChanged = true;
 				// +1.35 格射线延展补打
 				AxisAlignedBB extBox = target.boundingBox.offset(look.xCoord * 1.35D, look.yCoord * 1.35D, look.zCoord * 1.35D).expand(0.6D, 0.6D, 0.6D);
 				@SuppressWarnings("unchecked")

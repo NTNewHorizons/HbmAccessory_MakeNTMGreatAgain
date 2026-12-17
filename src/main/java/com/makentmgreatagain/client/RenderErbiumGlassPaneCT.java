@@ -1,9 +1,12 @@
 package com.makentmgreatagain.client;
 
+import com.hbm.blocks.generic.BlockNTMGlassPane;
 import com.hbm.render.block.ct.CT;
+import com.hbm.render.block.ct.IBlockCT;
 import com.makentmgreatagain.blocks.BlockErbiumGlassPane;
 import cpw.mods.fml.client.registry.ISimpleBlockRenderingHandler;
-import cpw.mods.fml.client.registry.RenderingRegistry;
+import cpw.mods.fml.relauncher.Side;
+import cpw.mods.fml.relauncher.SideOnly;
 import net.minecraft.block.Block;
 import net.minecraft.client.renderer.RenderBlocks;
 import net.minecraft.client.renderer.Tessellator;
@@ -17,9 +20,10 @@ import net.minecraftforge.common.util.ForgeDirection;
  * - 拐角处内外侧面精确裁剪至中心柱边缘（7/16、9/16），消除 L/T/十字拐角错位缺口与重面闪烁；
  * - 顶/底边条按臂方向正确旋转 UV，使 X 轴与 Z 轴玻璃板的边框纹路完全一致。
  */
+@SideOnly(Side.CLIENT)
 public class RenderErbiumGlassPaneCT implements ISimpleBlockRenderingHandler {
 
-	public static final int renderID = RenderingRegistry.getNextAvailableRenderId();
+	public static final int renderID = BlockErbiumGlassPane.PANE_CT_RENDER_ID;
 
 	private static final double MIN_T = 7.0D / 16.0D;
 	private static final double MAX_T = 9.0D / 16.0D;
@@ -40,33 +44,45 @@ public class RenderErbiumGlassPaneCT implements ISimpleBlockRenderingHandler {
 
 	@Override
 	public boolean renderWorldBlock(IBlockAccess world, int x, int y, int z, Block block, int modelId, RenderBlocks renderer) {
-		if(!(block instanceof BlockErbiumGlassPane)) return false;
-		BlockErbiumGlassPane pane = (BlockErbiumGlassPane) block;
-		IIcon[] frags = pane.getFragments(world, x, y, z, 0);
-		if(frags == null || frags.length < 20) {
+		if(!(block instanceof BlockNTMGlassPane) || !(block instanceof IBlockCT)) return false;
+		BlockNTMGlassPane pane = (BlockNTMGlassPane) block;
+		IBlockCT ct = (IBlockCT) block;
+
+		IIcon[] fragsSouth = ct.getFragments(world, x, y, z, 3);
+		IIcon[] fragsNorth = ct.getFragments(world, x, y, z, 2);
+		IIcon[] fragsWest = ct.getFragments(world, x, y, z, 4);
+		IIcon[] fragsEast = ct.getFragments(world, x, y, z, 5);
+		if(fragsSouth == null || fragsSouth.length < 20
+				|| fragsNorth == null || fragsNorth.length < 20
+				|| fragsWest == null || fragsWest.length < 20
+				|| fragsEast == null || fragsEast.length < 20) {
 			return renderer.renderBlockStainedGlassPane(pane, x, y, z);
 		}
 
-		IIcon edgeIcon = pane.func_150097_e(); // glass_erbium_pane_top
+		IIcon edgeIcon = pane.func_150097_e();
 		if(edgeIcon == null) edgeIcon = pane.getIcon(0, 0);
 
 		Tessellator t = Tessellator.instance;
 		int brightness = pane.getMixedBrightnessForBlock(world, x, y, z);
 		t.setBrightness(brightness);
-		t.setColorOpaque_F(1.0F, 1.0F, 1.0F);
+		int tint = pane.colorMultiplier(world, x, y, z);
+		float tintR = ((tint >> 16) & 255) / 255.0F;
+		float tintG = ((tint >> 8) & 255) / 255.0F;
+		float tintB = (tint & 255) / 255.0F;
+		t.setColorOpaque_F(tintR, tintG, tintB);
 
 		boolean connN = pane.canPaneConnectTo(world, x, y, z - 1, ForgeDirection.NORTH);
 		boolean connS = pane.canPaneConnectTo(world, x, y, z + 1, ForgeDirection.SOUTH);
 		boolean connW = pane.canPaneConnectTo(world, x - 1, y, z, ForgeDirection.WEST);
 		boolean connE = pane.canPaneConnectTo(world, x + 1, y, z, ForgeDirection.EAST);
 
-		boolean ctN = BlockErbiumGlassPane.isCtMatch(world, x, y, z - 1);
-		boolean ctS = BlockErbiumGlassPane.isCtMatch(world, x, y, z + 1);
-		boolean ctW = BlockErbiumGlassPane.isCtMatch(world, x - 1, y, z);
-		boolean ctE = BlockErbiumGlassPane.isCtMatch(world, x + 1, y, z);
+		boolean ctN = isCtMatch(ct, world, x, y, z - 1);
+		boolean ctS = isCtMatch(ct, world, x, y, z + 1);
+		boolean ctW = isCtMatch(ct, world, x - 1, y, z);
+		boolean ctE = isCtMatch(ct, world, x + 1, y, z);
 
-		boolean ctUp = BlockErbiumGlassPane.isCtMatch(world, x, y + 1, z);
-		boolean ctDown = BlockErbiumGlassPane.isCtMatch(world, x, y - 1, z);
+		boolean ctUp = isCtMatch(ct, world, x, y + 1, z);
+		boolean ctDown = isCtMatch(ct, world, x, y - 1, z);
 
 		boolean anyHoriz = connN || connS || connW || connE;
 
@@ -79,28 +95,28 @@ public class RenderErbiumGlassPaneCT implements ISimpleBlockRenderingHandler {
 		if(connW) {
 			double sX1 = connS ? MIN_T : (connE ? 0.5D : MAX_T);
 			double nX1 = connN ? MIN_T : (connE ? 0.5D : MAX_T);
-			renderXArm(world, x, y, z, frags, edgeIcon, true, ctW, ctUp, ctDown,
-					0.0D, sX1, 0.0D, nX1, 0.0D, MIN_T);
+			renderXArm(world, ct, x, y, z, fragsSouth, fragsNorth, edgeIcon, true, ctW, ctUp, ctDown,
+					0.0D, sX1, 0.0D, nX1, 0.0D, MIN_T, tintR, tintG, tintB);
 		}
 		if(connE) {
 			double sX0 = connS ? MAX_T : (connW ? 0.5D : MIN_T);
 			double nX0 = connN ? MAX_T : (connW ? 0.5D : MIN_T);
-			renderXArm(world, x, y, z, frags, edgeIcon, false, ctE, ctUp, ctDown,
-					sX0, 1.0D, nX0, 1.0D, MAX_T, 1.0D);
+			renderXArm(world, ct, x, y, z, fragsSouth, fragsNorth, edgeIcon, false, ctE, ctUp, ctDown,
+					sX0, 1.0D, nX0, 1.0D, MAX_T, 1.0D, tintR, tintG, tintB);
 		}
 
 		// ===== Z 轴连接臂（北 -Z / 南 +Z）=====
 		if(connN) {
 			double wZ1 = connW ? MIN_T : (connS ? 0.5D : MAX_T);
 			double eZ1 = connE ? MIN_T : (connS ? 0.5D : MAX_T);
-			renderZArm(world, x, y, z, frags, edgeIcon, true, ctN, ctUp, ctDown,
-					0.0D, wZ1, 0.0D, eZ1, 0.0D, MIN_T);
+			renderZArm(world, ct, x, y, z, fragsWest, fragsEast, edgeIcon, true, ctN, ctUp, ctDown,
+					0.0D, wZ1, 0.0D, eZ1, 0.0D, MIN_T, tintR, tintG, tintB);
 		}
 		if(connS) {
 			double wZ0 = connW ? MAX_T : (connN ? 0.5D : MIN_T);
 			double eZ0 = connE ? MAX_T : (connN ? 0.5D : MIN_T);
-			renderZArm(world, x, y, z, frags, edgeIcon, false, ctS, ctUp, ctDown,
-					wZ0, 1.0D, eZ0, 1.0D, MAX_T, 1.0D);
+			renderZArm(world, ct, x, y, z, fragsWest, fragsEast, edgeIcon, false, ctS, ctUp, ctDown,
+					wZ0, 1.0D, eZ0, 1.0D, MAX_T, 1.0D, tintR, tintG, tintB);
 		}
 
 		// 单臂端头补封中心立柱裸露端面
@@ -137,29 +153,34 @@ public class RenderErbiumGlassPaneCT implements ISimpleBlockRenderingHandler {
 		return true;
 	}
 
-	private static void renderXArm(IBlockAccess world, int bx, int by, int bz, IIcon[] frags, IIcon edgeIcon,
+	private static boolean isCtMatch(IBlockCT ct, IBlockAccess world, int x, int y, int z) {
+		return ct.canConnect(world, x, y, z, world.getBlock(x, y, z));
+	}
+
+	private static void renderXArm(IBlockAccess world, IBlockCT ct, int bx, int by, int bz,
+	                               IIcon[] fragsSouth, IIcon[] fragsNorth, IIcon edgeIcon,
 	                               boolean isWest, boolean ctHoriz, boolean ctUp, boolean ctDown,
 	                               double sX0, double sX1, double nX0, double nX1,
-	                               double capX0, double capX1) {
+	                               double capX0, double capX1, float tintR, float tintG, float tintB) {
 		Tessellator t = Tessellator.instance;
 		int hx = isWest ? (bx - 1) : (bx + 1);
-		boolean diagUp = ctHoriz && ctUp && BlockErbiumGlassPane.isCtMatch(world, hx, by + 1, bz);
-		boolean diagDown = ctHoriz && ctDown && BlockErbiumGlassPane.isCtMatch(world, hx, by - 1, bz);
+		boolean diagUp = ctHoriz && ctUp && isCtMatch(ct, world, hx, by + 1, bz);
+		boolean diagDown = ctHoriz && ctDown && isCtMatch(ct, world, hx, by - 1, bz);
 
 		// 南侧面 (+Z 朝向，看过去左=-X、右=+X)
 		int southCol = isWest ? CT.l : CT.r;
-		IIcon sTop = frags[pickFrag(ctHoriz, ctUp, diagUp) | CT.t | southCol];
-		IIcon sBot = frags[pickFrag(ctHoriz, ctDown, diagDown) | CT.b | southCol];
+		IIcon sTop = fragsSouth[pickFrag(ctHoriz, ctUp, diagUp) | CT.t | southCol];
+		IIcon sBot = fragsSouth[pickFrag(ctHoriz, ctDown, diagDown) | CT.b | southCol];
 		double sU0 = isWest ? clamp01(sX0 * 2.0D) : clamp01((sX0 - 0.5D) * 2.0D);
 		double sU1 = isWest ? clamp01(sX1 * 2.0D) : clamp01((sX1 - 0.5D) * 2.0D);
-		t.setColorOpaque_F(0.85F, 0.85F, 0.85F);
+		t.setColorOpaque_F(0.85F * tintR, 0.85F * tintG, 0.85F * tintB);
 		drawQuadZ(t, bx + sX0, bx + sX1, by + 0.5D, by + 1.0D, bz + MAX_T, sTop, sU0, sU1, true);
 		drawQuadZ(t, bx + sX0, bx + sX1, by,        by + 0.5D, bz + MAX_T, sBot, sU0, sU1, true);
 
 		// 北侧面 (-Z 朝向，看过去左=+X、右=-X)
 		int northCol = isWest ? CT.r : CT.l;
-		IIcon nTop = frags[pickFrag(ctHoriz, ctUp, diagUp) | CT.t | northCol];
-		IIcon nBot = frags[pickFrag(ctHoriz, ctDown, diagDown) | CT.b | northCol];
+		IIcon nTop = fragsNorth[pickFrag(ctHoriz, ctUp, diagUp) | CT.t | northCol];
+		IIcon nBot = fragsNorth[pickFrag(ctHoriz, ctDown, diagDown) | CT.b | northCol];
 		double nU0 = isWest ? clamp01((0.5D - nX1) * 2.0D) : clamp01((1.0D - nX1) * 2.0D);
 		double nU1 = isWest ? clamp01((0.5D - nX0) * 2.0D) : clamp01((1.0D - nX0) * 2.0D);
 		drawQuadZ(t, bx + nX0, bx + nX1, by + 0.5D, by + 1.0D, bz + MIN_T, nTop, nU0, nU1, false);
@@ -180,29 +201,30 @@ public class RenderErbiumGlassPaneCT implements ISimpleBlockRenderingHandler {
 		}
 	}
 
-	private static void renderZArm(IBlockAccess world, int bx, int by, int bz, IIcon[] frags, IIcon edgeIcon,
+	private static void renderZArm(IBlockAccess world, IBlockCT ct, int bx, int by, int bz,
+	                               IIcon[] fragsWest, IIcon[] fragsEast, IIcon edgeIcon,
 	                               boolean isNorth, boolean ctHoriz, boolean ctUp, boolean ctDown,
 	                               double wZ0, double wZ1, double eZ0, double eZ1,
-	                               double capZ0, double capZ1) {
+	                               double capZ0, double capZ1, float tintR, float tintG, float tintB) {
 		Tessellator t = Tessellator.instance;
 		int hz = isNorth ? (bz - 1) : (bz + 1);
-		boolean diagUp = ctHoriz && ctUp && BlockErbiumGlassPane.isCtMatch(world, bx, by + 1, hz);
-		boolean diagDown = ctHoriz && ctDown && BlockErbiumGlassPane.isCtMatch(world, bx, by - 1, hz);
+		boolean diagUp = ctHoriz && ctUp && isCtMatch(ct, world, bx, by + 1, hz);
+		boolean diagDown = ctHoriz && ctDown && isCtMatch(ct, world, bx, by - 1, hz);
 
 		// 西侧面 (-X 朝向，看过去左=-Z、右=+Z)
 		int westCol = isNorth ? CT.l : CT.r;
-		IIcon wTop = frags[pickFrag(ctHoriz, ctUp, diagUp) | CT.t | westCol];
-		IIcon wBot = frags[pickFrag(ctHoriz, ctDown, diagDown) | CT.b | westCol];
+		IIcon wTop = fragsWest[pickFrag(ctHoriz, ctUp, diagUp) | CT.t | westCol];
+		IIcon wBot = fragsWest[pickFrag(ctHoriz, ctDown, diagDown) | CT.b | westCol];
 		double wU0 = isNorth ? clamp01(wZ0 * 2.0D) : clamp01((wZ0 - 0.5D) * 2.0D);
 		double wU1 = isNorth ? clamp01(wZ1 * 2.0D) : clamp01((wZ1 - 0.5D) * 2.0D);
-		t.setColorOpaque_F(0.75F, 0.75F, 0.75F);
+		t.setColorOpaque_F(0.75F * tintR, 0.75F * tintG, 0.75F * tintB);
 		drawQuadX(t, bx + MIN_T, by + 0.5D, by + 1.0D, bz + wZ0, bz + wZ1, wTop, wU0, wU1, false);
 		drawQuadX(t, bx + MIN_T, by,        by + 0.5D, bz + wZ0, bz + wZ1, wBot, wU0, wU1, false);
 
 		// 东侧面 (+X 朝向，看过去左=+Z、右=-Z)
 		int eastCol = isNorth ? CT.r : CT.l;
-		IIcon eTop = frags[pickFrag(ctHoriz, ctUp, diagUp) | CT.t | eastCol];
-		IIcon eBot = frags[pickFrag(ctHoriz, ctDown, diagDown) | CT.b | eastCol];
+		IIcon eTop = fragsEast[pickFrag(ctHoriz, ctUp, diagUp) | CT.t | eastCol];
+		IIcon eBot = fragsEast[pickFrag(ctHoriz, ctDown, diagDown) | CT.b | eastCol];
 		double eU0 = isNorth ? clamp01((0.5D - eZ1) * 2.0D) : clamp01((1.0D - eZ1) * 2.0D);
 		double eU1 = isNorth ? clamp01((0.5D - eZ0) * 2.0D) : clamp01((1.0D - eZ0) * 2.0D);
 		drawQuadX(t, bx + MAX_T, by + 0.5D, by + 1.0D, bz + eZ0, bz + eZ1, eTop, eU0, eU1, true);

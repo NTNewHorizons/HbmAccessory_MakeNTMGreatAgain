@@ -3,9 +3,11 @@ package com.makentmgreatagain.europa;
 import net.minecraft.command.CommandBase;
 import net.minecraft.command.ICommandSender;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.ChatComponentText;
 import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.world.World;
+import net.minecraft.world.WorldServer;
 
 /**
  * 欧罗巴轨道高空物资投放管理/调试指令：{@code /europadrop <status|now|stage 1|2|3|reset>}。
@@ -30,6 +32,18 @@ public class CommandEuropaDrop extends CommandBase {
 	@Override
 	public void processCommand(ICommandSender sender, String[] args) {
 		World world = sender.getEntityWorld();
+		if((world == null || !EuropaLostMode.isEuropaWorld(world)) && !(sender instanceof EntityPlayer)) {
+			MinecraftServer srv = MinecraftServer.getServer();
+			if(srv != null && srv.worldServers != null) {
+				for(int i = 0; i < srv.worldServers.length; i++) {
+					WorldServer ws = srv.worldServers[i];
+					if(ws != null && EuropaLostMode.isEuropaWorld(ws)) {
+						world = ws;
+						break;
+					}
+				}
+			}
+		}
 		if(world == null || !EuropaLostMode.isEuropaWorld(world)) {
 			sender.addChatMessage(new ChatComponentTranslation("mnga.europa.drop.beacon.wrong_dim"));
 			return;

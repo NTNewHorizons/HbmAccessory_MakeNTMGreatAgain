@@ -1,8 +1,10 @@
 package com.makentmgreatagain.europa;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -63,6 +65,7 @@ import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.world.IWorldAccess;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
+import net.minecraft.world.chunk.Chunk;
 import net.minecraftforge.common.IPlantable;
 import net.minecraftforge.event.entity.living.LivingAttackEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
@@ -77,6 +80,7 @@ import net.minecraftforge.event.terraingen.OreGenEvent;
 import net.minecraftforge.event.terraingen.PopulateChunkEvent;
 import net.minecraftforge.event.terraingen.SaplingGrowTreeEvent;
 import net.minecraftforge.event.world.BlockEvent;
+import net.minecraftforge.event.world.ChunkDataEvent;
 import net.minecraftforge.event.world.ChunkEvent;
 import net.minecraftforge.event.world.WorldEvent;
 
@@ -97,6 +101,11 @@ public class EuropaLostEventHandler {
 	private static final Map<UUID, Long> TOXIC_HINT_COOLDOWN = new HashMap<UUID, Long>();
 	private static final Map<UUID, Long> CORROSIVE_HINT_COOLDOWN = new HashMap<UUID, Long>();
 	private static final Map<UUID, Integer> PENDING_RELOG_RETURN = new HashMap<UUID, Integer>();
+	private static final String TAG_HALONITER_VER = "mnga_haloniter_v";
+	private static final int HALONITER_RETROGEN_CHUNKS_PER_TICK = 4;
+	private static final Object HALONITER_QUEUE_LOCK = new Object();
+	private static final Map<Integer, ArrayDeque<Long>> PENDING_HALONITER_QUEUE = new HashMap<Integer, ArrayDeque<Long>>();
+	private static final Map<Integer, Set<Long>> PENDING_HALONITER_SET = new HashMap<Integer, Set<Long>>();
 
 	private static final class AtmosSyncSnapshot {
 		final boolean inEuropa;
@@ -489,9 +498,51 @@ public class EuropaLostEventHandler {
 		if(event == null || event.phase != TickEvent.Phase.END || event.player == null) return;
 		EntityPlayer player = event.player;
 		if(player.worldObj == null || player.worldObj.isRemote) return;
+		// 全维度通用的光敏相变砖便携光源近距感应（仅当玩家携带便携光源时每 8 tick 扫描附近 7×5×7）
+		if((player.ticksExisted & 7) == 0
+				&& ModBlocks.alexandrite_phase_brick instanceof com.makentmgreatagain.blocks.BlockAlexandritePhaseBrick
+				&& com.makentmgreatagain.blocks.BlockAlexandritePhaseBrick.isPlayerCarryingPortableLight(player)) {
+			tickNearbyPhaseBricks(player, (com.makentmgreatagain.blocks.BlockAlexandritePhaseBrick) ModBlocks.alexandrite_phase_brick);
+		}
 		if(!EuropaLostMode.isEuropaWorld(player.worldObj)) return;
 		if(player.isPotionActive(Potion.nightVision)) {
 			player.removePotionEffect(Potion.nightVision.id);
+		}
+	}
+
+	private static void tickNearbyPhaseBricks(EntityPlayer player, com.makentmgreatagain.blocks.BlockAlexandritePhaseBrick phaseBrick) {
+		World world = player.worldObj;
+		int cx = MathHelper.floor_double(player.posX);
+		int cy = MathHelper.floor_double(player.posY + 0.5D);
+		int cz = MathHelper.floor_double(player.posZ);
+
+		int minY = Math.max(1, cy - 1);
+		int maxY = Math.min(254, cy + 3);
+		int cachedChunkX = Integer.MIN_VALUE;
+		int cachedChunkZ = Integer.MIN_VALUE;
+		net.minecraft.world.chunk.Chunk cachedChunk = null;
+
+		for(int dx = -3; dx <= 3; dx++) {
+			int bx = cx + dx;
+			int chX = bx >> 4;
+			for(int dz = -3; dz <= 3; dz++) {
+				int bz = cz + dz;
+				int chZ = bz >> 4;
+				if(chX != cachedChunkX || chZ != cachedChunkZ) {
+					cachedChunkX = chX;
+					cachedChunkZ = chZ;
+					cachedChunk = world.getChunkProvider().chunkExists(chX, chZ)
+							? world.getChunkFromChunkCoords(chX, chZ) : null;
+				}
+				if(cachedChunk == null) continue;
+				int lx = bx & 15;
+				int lz = bz & 15;
+				for(int by = minY; by <= maxY; by++) {
+					if(cachedChunk.getBlock(lx, by, lz) == phaseBrick) {
+						phaseBrick.triggerPortableLight(world, bx, by, bz);
+					}
+				}
+			}
 		}
 	}
 
@@ -707,6 +758,7 @@ public class EuropaLostEventHandler {
 		}
 		if(event.phase != TickEvent.Phase.END) return;
 		if(EuropaLostMode.isEuropaWorld(world)) {
+			processPendingHaloniterRetrogen(world);
 			guardNonEnvironmentPumps(world);
 			EuropaStormManager.tickWorld(world);
 			EuropaSupplyDropManager.tickWorld(world);
@@ -1416,12 +1468,103 @@ public class EuropaLostEventHandler {
 	public void onWorldUnload(WorldEvent.Unload event) {
 		if(event != null && event.world != null && !event.world.isRemote) {
 			EuropaCleanRoomManager.clearDimension(event.world);
+			int dimId = event.world.provider != null ? event.world.provider.dimensionId : Integer.MIN_VALUE;
+			synchronized(HALONITER_QUEUE_LOCK) {
+				PENDING_HALONITER_QUEUE.remove(Integer.valueOf(dimId));
+				PENDING_HALONITER_SET.remove(Integer.valueOf(dimId));
+			}
 			ATMOS_EXPOSURE.clear();
 			LAST_SYNC.clear();
 			HYPOXIA_HINT_COOLDOWN.clear();
 			TOXIC_HINT_COOLDOWN.clear();
 			CORROSIVE_HINT_COOLDOWN.clear();
 			PENDING_ENV.clear();
+		}
+	}
+
+	private static long packChunkKey(int cx, int cz) {
+		return ((long) cx << 32) | (cz & 0xFFFFFFFFL);
+	}
+
+	/** 旧存档兼容：从磁盘加载已生成的欧罗巴区块时，若未达当前卤硝岩版本号则入队渐进补刷。 */
+	@SubscribeEvent
+	public void onChunkDataLoadHaloniter(ChunkDataEvent.Load event) {
+		if(event == null || event.world == null || event.world.isRemote || event.getChunk() == null) return;
+		if(!EuropaLostMode.isEuropaWorld(event.world)) return;
+		Chunk chunk = event.getChunk();
+		if(!chunk.isTerrainPopulated) return;
+		NBTTagCompound data = event.getData();
+		if(data != null && data.getByte(TAG_HALONITER_VER) >= ChunkProviderEuropaLost.HALONITER_RETROGEN_VERSION) {
+			return;
+		}
+		int dimId = event.world.provider != null ? event.world.provider.dimensionId : 0;
+		long key = packChunkKey(chunk.xPosition, chunk.zPosition);
+		synchronized(HALONITER_QUEUE_LOCK) {
+			Integer dimKey = Integer.valueOf(dimId);
+			Set<Long> set = PENDING_HALONITER_SET.get(dimKey);
+			if(set == null) {
+				set = new HashSet<Long>();
+				PENDING_HALONITER_SET.put(dimKey, set);
+			}
+			if(set.add(Long.valueOf(key))) {
+				ArrayDeque<Long> q = PENDING_HALONITER_QUEUE.get(dimKey);
+				if(q == null) {
+					q = new ArrayDeque<Long>();
+					PENDING_HALONITER_QUEUE.put(dimKey, q);
+				}
+				q.addLast(Long.valueOf(key));
+			}
+		}
+	}
+
+	/** 保存欧罗巴区块时写入卤硝岩版本号；仍在等待补刷的区块暂不标记，确保下次加载继续补刷。 */
+	@SubscribeEvent
+	public void onChunkDataSaveHaloniter(ChunkDataEvent.Save event) {
+		if(event == null || event.world == null || event.world.isRemote || event.getChunk() == null) return;
+		if(!EuropaLostMode.isEuropaWorld(event.world)) return;
+		Chunk chunk = event.getChunk();
+		if(!chunk.isTerrainPopulated || event.getData() == null) return;
+		int dimId = event.world.provider != null ? event.world.provider.dimensionId : 0;
+		long key = packChunkKey(chunk.xPosition, chunk.zPosition);
+		synchronized(HALONITER_QUEUE_LOCK) {
+			Set<Long> set = PENDING_HALONITER_SET.get(Integer.valueOf(dimId));
+			if(set != null && set.contains(Long.valueOf(key))) {
+				return;
+			}
+		}
+		event.getData().setByte(TAG_HALONITER_VER, ChunkProviderEuropaLost.HALONITER_RETROGEN_VERSION);
+	}
+
+	/** 每 tick 限流补刷最多 4 个已加载的旧存档区块，避免刚进存档时卡顿，且仅替换天然 Eeloo 岩石。 */
+	private static void processPendingHaloniterRetrogen(World world) {
+		if(world == null || world.isRemote || world.provider == null) return;
+		Integer dimKey = Integer.valueOf(world.provider.dimensionId);
+		for(int i = 0; i < HALONITER_RETROGEN_CHUNKS_PER_TICK; i++) {
+			Long boxedKey;
+			synchronized(HALONITER_QUEUE_LOCK) {
+				ArrayDeque<Long> q = PENDING_HALONITER_QUEUE.get(dimKey);
+				if(q == null || q.isEmpty()) return;
+				boxedKey = q.pollFirst();
+			}
+			if(boxedKey == null) return;
+			long key = boxedKey.longValue();
+			int cx = (int) (key >> 32);
+			int cz = (int) key;
+			if(world.getChunkProvider().chunkExists(cx, cz)) {
+				Chunk chunk = world.getChunkFromChunkCoords(cx, cz);
+				if(chunk != null && chunk.isTerrainPopulated) {
+					int placed = ChunkProviderEuropaLost.retrogenHaloniterStrata(world, cx, cz);
+					if(placed > 0) {
+						chunk.setChunkModified();
+					}
+				}
+			}
+			synchronized(HALONITER_QUEUE_LOCK) {
+				Set<Long> set = PENDING_HALONITER_SET.get(dimKey);
+				if(set != null) {
+					set.remove(boxedKey);
+				}
+			}
 		}
 	}
 

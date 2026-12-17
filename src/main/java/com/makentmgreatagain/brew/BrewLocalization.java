@@ -3,6 +3,11 @@ package com.makentmgreatagain.brew;
 import java.util.HashMap;
 import java.util.Map;
 
+import cpw.mods.fml.common.FMLCommonHandler;
+import cpw.mods.fml.common.registry.GameRegistry;
+import net.minecraft.block.Block;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
 import net.minecraft.util.StatCollector;
 
 /**
@@ -784,6 +789,24 @@ public final class BrewLocalization {
 		if(text.contains("I18N CALL SERVERSIDE")) {
 			return isChinese() ? "工业原液" : "Industrial Fluid";
 		}
+		if(text.startsWith("「@auto:") && text.endsWith("」") && text.length() > 8) {
+			if(!FMLCommonHandler.instance().getEffectiveSide().isClient()) {
+				return text;
+			}
+			String inner = text.substring(7, text.length() - 1);
+			return "「" + localizeAutoName(inner) + "」";
+		}
+		String out = text;
+		if(out.indexOf("hbmfluid.") >= 0) {
+			out = resolveRawFluidKeys(out);
+		}
+		if(out.indexOf("[[b") >= 0 && FMLCommonHandler.instance().getEffectiveSide().isClient()) {
+			out = resolveItemTokensClient(out);
+		}
+		return out;
+	}
+
+	private static String resolveRawFluidKeys(String text) {
 		int idx = text.indexOf("hbmfluid.");
 		if(idx < 0) return text;
 
@@ -805,7 +828,7 @@ public final class BrewLocalization {
 			String key = text.substring(idx, end);
 			String tr = StatCollector.translateToLocal(key);
 			if(tr == null || tr.length() == 0 || tr.equals(key)) {
-				if(cpw.mods.fml.common.FMLCommonHandler.instance().getEffectiveSide().isClient()) {
+				if(FMLCommonHandler.instance().getEffectiveSide().isClient()) {
 					try {
 						String alt = com.hbm.util.i18n.I18nUtil.resolveKey(key);
 						if(alt != null && alt.length() > 0 && !alt.equals(key)
@@ -824,6 +847,91 @@ public final class BrewLocalization {
 		}
 		sb.append(text, pos, len);
 		return sb.toString();
+	}
+
+	/**
+	 * 将文本中服务端写入的固体物品标记实时按当前客户端语言展开：
+	 * <ul>
+	 *   <li>{@code [[bi:modid:name@meta]]}：物品完整本地化名称；</li>
+	 *   <li>{@code [[bs:modid:name@meta~fallback]]}：智能短名；</li>
+	 *   <li>{@code [[bf:modid:name@meta~fallback]]}：燃料棒同位素短名。</li>
+	 * </ul>
+	 */
+	private static String resolveItemTokensClient(String text) {
+		int idx = text.indexOf("[[b");
+		if(idx < 0) return text;
+		StringBuilder sb = new StringBuilder(text.length());
+		int pos = 0;
+		int len = text.length();
+		while(idx >= 0) {
+			int end = text.indexOf("]]", idx + 3);
+			if(end < 0) break;
+			if(idx + 5 <= end && text.charAt(idx + 4) == ':'
+					&& (text.charAt(idx + 3) == 'i' || text.charAt(idx + 3) == 's' || text.charAt(idx + 3) == 'f')) {
+				sb.append(text, pos, idx);
+				char kind = text.charAt(idx + 3);
+				String body = text.substring(idx + 5, end);
+				sb.append(decodeSingleItemToken(kind, body));
+				pos = end + 2;
+				idx = text.indexOf("[[b", pos);
+			} else {
+				sb.append(text, pos, idx + 3);
+				pos = idx + 3;
+				idx = text.indexOf("[[b", pos);
+			}
+		}
+		sb.append(text, pos, len);
+		return sb.toString();
+	}
+
+	private static String decodeSingleItemToken(char kind, String body) {
+		String idAndMeta = body;
+		String fallback = "";
+		int tilde = body.indexOf('~');
+		if(tilde >= 0) {
+			idAndMeta = body.substring(0, tilde);
+			fallback = body.substring(tilde + 1);
+		}
+		int at = idAndMeta.lastIndexOf('@');
+		String modAndName = (at > 0) ? idAndMeta.substring(0, at) : idAndMeta;
+		int meta = 0;
+		if(at > 0 && at + 1 < idAndMeta.length()) {
+			try {
+				meta = Integer.parseInt(idAndMeta.substring(at + 1));
+			} catch(Throwable ignored) {}
+		}
+		int colon = modAndName.indexOf(':');
+		if(colon <= 0 || colon + 1 >= modAndName.length()) {
+			return fallback.length() > 0 ? fallback : idAndMeta;
+		}
+		String modId = modAndName.substring(0, colon);
+		String itemName = modAndName.substring(colon + 1);
+		Item item = null;
+		try {
+			item = GameRegistry.findItem(modId, itemName);
+			if(item == null) {
+				Block b = GameRegistry.findBlock(modId, itemName);
+				if(b != null) item = Item.getItemFromBlock(b);
+			}
+		} catch(Throwable ignored) {}
+		if(item == null) {
+			return fallback.length() > 0 ? fallback : itemName;
+		}
+		String disp = null;
+		try {
+			disp = new ItemStack(item, 1, meta).getDisplayName();
+		} catch(Throwable ignored) {}
+		if(disp == null || disp.length() == 0) {
+			return fallback.length() > 0 ? fallback : itemName;
+		}
+		disp = disp.replaceAll("§.", "").trim();
+		if(kind == 's') {
+			return BrewRegistry.smartShortName(disp, fallback.length() > 0 ? fallback : disp);
+		}
+		if(kind == 'f') {
+			return BrewRegistry.extractFuelRodShortNameFromText(disp, fallback.length() > 0 ? fallback : disp);
+		}
+		return disp;
 	}
 
 	/**

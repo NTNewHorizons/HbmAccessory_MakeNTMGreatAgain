@@ -78,8 +78,6 @@ public class BlockElectrolyzerReborn extends BlockDummyable implements ILookOver
 		super.fillSpace(world, x, y, z, dir, o);
 
 		for(int[] port : getAllPorts(dir)) {
-			// 核心格本身就是接口，不用再升级成 extra
-			if(port[0] == 0 && port[1] == 0 && port[2] == 0) continue;
 			this.makeExtra(world, x + port[0], y + port[1], z + port[2]);
 		}
 	}

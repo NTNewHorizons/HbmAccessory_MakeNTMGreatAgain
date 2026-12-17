@@ -28,8 +28,13 @@ import net.minecraft.client.gui.GuiOptions;
 import net.minecraft.client.gui.GuiTextField;
 import net.minecraft.client.multiplayer.WorldClient;
 import net.minecraft.client.particle.EffectRenderer;
+import net.minecraft.client.particle.EntityBubbleFX;
+import net.minecraft.client.particle.EntityDropParticleFX;
 import net.minecraft.client.particle.EntityFX;
 import net.minecraft.client.particle.EntityRainFX;
+import net.minecraft.client.particle.EntitySmokeFX;
+import net.minecraft.client.particle.EntitySplashFX;
+import net.minecraft.client.particle.EntitySuspendFX;
 import net.minecraft.client.renderer.ActiveRenderInfo;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.resources.I18n;
@@ -263,6 +268,10 @@ public final class EuropaClientHandler {
 			}
 		}
 		if(!EuropaLostMode.isEuropaWorld(mc.theWorld)) {
+			if(!mc.isGamePaused()) {
+				// 即使在其他维度倾倒酸腐核海水，下水溅花与气泡同样保持酸绿核海风格
+				recolorAcidSeawaterAndRainParticles(mc, false);
+			}
 			if(mc.theWorld.provider != null
 					&& mc.theWorld.provider.getWeatherRenderer() == EuropaAcidRainRenderer.SUPPRESS_VANILLA) {
 				mc.theWorld.provider.setWeatherRenderer(null);
@@ -314,13 +323,12 @@ public final class EuropaClientHandler {
 			smoothedRain = Math.max(targetRain, smoothedRain - 0.02F);
 		}
 
-		// 欧罗巴绿色酸雨：将原版落地蓝色水花实时转换为像素风绿色酸液溅滴（火山高温无雨区内直接清除水花），并补充强风斜吹酸汽
-		if(smoothedRain > 0.05F) {
-			recolorVanillaRainSplashes(mc);
-			if(!mc.thePlayer.isInWater()
-					&& !ChunkProviderEuropaLost.isInVolcanoHeatZone(mc.theWorld, mc.thePlayer.posX, mc.thePlayer.posZ)) {
-				tickAcidRainSplashParticles(mc);
-			}
+		// 实时将酸腐核海水的水花/气泡/水下悬浮粒/顶板滴液与酸雨落地溅滴转换为酸黄绿核海特效（晴雨通用，不污染淡水）
+		recolorAcidSeawaterAndRainParticles(mc, smoothedRain > 0.05F);
+		if(smoothedRain > 0.05F
+				&& !mc.thePlayer.isInWater()
+				&& !ChunkProviderEuropaLost.isInVolcanoHeatZone(mc.theWorld, mc.thePlayer.posX, mc.thePlayer.posZ)) {
+			tickAcidRainSplashParticles(mc);
 		}
 
 		float target = serverTargetHaze;
@@ -356,13 +364,44 @@ public final class EuropaClientHandler {
 	private static Field fEffectLayers = null;
 	private static boolean effectLayersChecked = false;
 
+	private static boolean isNearAcidSeawater(WorldClient world, double x, double y, double z) {
+		if(world == null || ModBlocks.acid_nuclear_seawater == null) return false;
+		int bx = MathHelper.floor_double(x);
+		int by = MathHelper.floor_double(y);
+		int bz = MathHelper.floor_double(z);
+		if(by < 0 || by > 255) return false;
+		if(isAcidSeaBlock(world.getBlock(bx, by, bz))) return true;
+		if(by > 0 && isAcidSeaBlock(world.getBlock(bx, by - 1, bz))) return true;
+		if(by > 1 && isAcidSeaBlock(world.getBlock(bx, by - 2, bz))) return true;
+		int cy = Math.max(0, by - 1);
+		return isAcidSeaBlock(world.getBlock(bx + 1, cy, bz))
+				|| isAcidSeaBlock(world.getBlock(bx - 1, cy, bz))
+				|| isAcidSeaBlock(world.getBlock(bx, cy, bz + 1))
+				|| isAcidSeaBlock(world.getBlock(bx, cy, bz - 1));
+	}
+
+	private static boolean isBelowAcidSeawater(WorldClient world, double x, double y, double z) {
+		if(world == null || ModBlocks.acid_nuclear_seawater == null) return false;
+		int bx = MathHelper.floor_double(x);
+		int by = MathHelper.floor_double(y);
+		int bz = MathHelper.floor_double(z);
+		if(by < 0 || by > 253) return false;
+		return isAcidSeaBlock(world.getBlock(bx, by + 1, bz))
+				|| isAcidSeaBlock(world.getBlock(bx, by + 2, bz));
+	}
+
 	/**
-	 * 将原版 {@code EntityRenderer.addRainParticles} 在地面刷出的蓝色水滴溅花（{@link EntityRainFX} / {@code EntitySplashFX}）
-	 * 在渲染前切换为纯白灰度水滴贴图槽（113/114）并染成酸绿色，彻底消除「绿雨落蓝水花」的穿帮感。
+	 * 统一替换客户端粒子层中的原版蓝色水特效：
+	 * <ul>
+	 *   <li><b>酸腐核海水溅花（EntitySplashFX）</b>：切换为纯白灰度液滴槽位（113/114）并染成酸黄绿，入水瞬间伴随淡绿腐蚀酸汽；</li>
+	 *   <li><b>酸腐核海水气泡（EntityBubbleFX）</b>：染为荧光酸黄绿毒泡（保留淡水原有蓝气泡不互相串色）；</li>
+	 *   <li><b>酸海悬浮微粒 / 顶板酸滴（EntitySuspendFX / EntityDropParticleFX）</b>：同步染成橄榄酸绿；</li>
+	 *   <li><b>欧罗巴酸雨落地溅滴（EntityRainFX）</b>：染成酸绿，火山高温无雨区直接清除。</li>
+	 * </ul>
 	 */
 	@SuppressWarnings("rawtypes")
-	private static void recolorVanillaRainSplashes(Minecraft mc) {
-		if(mc == null || mc.effectRenderer == null) return;
+	private static void recolorAcidSeawaterAndRainParticles(Minecraft mc, boolean europaAcidRainActive) {
+		if(mc == null || mc.effectRenderer == null || mc.theWorld == null) return;
 		if(!effectLayersChecked) {
 			effectLayersChecked = true;
 			try {
@@ -380,12 +419,50 @@ public final class EuropaClientHandler {
 			List[] layers = (List[]) fEffectLayers.get(mc.effectRenderer);
 			if(layers == null || layers.length == 0 || layers[0] == null) return;
 			List layer0 = layers[0];
+			WorldClient world = mc.theWorld;
+			int vaporBudget = 3;
+
 			for(int i = layer0.size() - 1; i >= 0; i--) {
 				Object o = layer0.get(i);
-				if(o instanceof EntityRainFX) {
+				if(o instanceof EntitySplashFX) {
+					EntityFX fx = (EntityFX) o;
+					if(isNearAcidSeawater(world, fx.posX, fx.posY, fx.posZ)) {
+						boolean fresh = fx.getBlueColorF() > 0.45F;
+						fx.setParticleTextureIndex(fx.onGround ? 114 : 113);
+						float shade = 0.90F + ((fx.getEntityId() & 7) / 7.0F) * 0.14F;
+						fx.setRBGColorF(Math.min(1.0F, 0.52F * shade), Math.min(1.0F, 0.94F * shade), 0.22F);
+						// 新溅起的酸海水花顺带释放几缕淡黄绿腐蚀酸汽（单刻限量，兼顾观感与帧率）
+						if(fresh && vaporBudget > 0 && world.rand.nextInt(4) == 0) {
+							vaporBudget--;
+							EntitySmokeFX vapor = new EntitySmokeFX(world,
+									fx.posX, fx.posY + 0.15D, fx.posZ,
+									(world.rand.nextDouble() - 0.5D) * 0.04D,
+									0.05D + world.rand.nextDouble() * 0.05D,
+									(world.rand.nextDouble() - 0.5D) * 0.04D,
+									0.9F + world.rand.nextFloat() * 0.5F);
+							vapor.setRBGColorF(0.62F, 0.90F, 0.34F);
+							mc.effectRenderer.addEffect(vapor);
+						}
+					}
+				} else if(o instanceof EntityBubbleFX) {
+					EntityFX fx = (EntityFX) o;
+					if(isNearAcidSeawater(world, fx.posX, fx.posY, fx.posZ)) {
+						fx.setRBGColorF(0.82F, 1.00F, 0.20F);
+					}
+				} else if(o instanceof EntitySuspendFX) {
+					EntityFX fx = (EntityFX) o;
+					if(isNearAcidSeawater(world, fx.posX, fx.posY, fx.posZ)) {
+						fx.setRBGColorF(0.55F, 0.88F, 0.28F);
+					}
+				} else if(o instanceof EntityDropParticleFX) {
+					EntityFX fx = (EntityFX) o;
+					if(isBelowAcidSeawater(world, fx.posX, fx.posY, fx.posZ)) {
+						fx.setRBGColorF(0.52F, 0.94F, 0.24F);
+					}
+				} else if(europaAcidRainActive && o instanceof EntityRainFX) {
 					EntityFX fx = (EntityFX) o;
 					// 火山高温无雨区内直接销毁原版降雨溅滴
-					if(ChunkProviderEuropaLost.isInVolcanoHeatZone(mc.theWorld, fx.posX, fx.posZ)) {
+					if(ChunkProviderEuropaLost.isInVolcanoHeatZone(world, fx.posX, fx.posZ)) {
 						fx.setDead();
 						continue;
 					}

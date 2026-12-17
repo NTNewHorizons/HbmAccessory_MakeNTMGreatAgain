@@ -16,6 +16,8 @@ import com.hbm.blocks.generic.BlockGrate;
 import com.hbm.blocks.generic.BlockNTMGlassCT;
 import com.hbm.handler.MultiblockHandlerXR;
 import com.hbm.tileentity.TileEntityDoorGeneric;
+import com.makentmgreatagain.blocks.BlockAlexandriteGlassPane;
+import com.makentmgreatagain.blocks.BlockAlexandritePhaseBrick;
 import com.makentmgreatagain.blocks.BlockErbiumGlass;
 import com.makentmgreatagain.hook.EuropaPollutionHook;
 import com.makentmgreatagain.init.ModBlocks;
@@ -725,6 +727,31 @@ public final class EuropaCleanRoomManager {
 	public static EuropaRoomAtmosphere getRoomAtmosphereAt(World world, int x, int y, int z) {
 		if(world == null || world.provider == null) return null;
 		int dim = world.provider.dimensionId;
+		EuropaRoomAtmosphere best = findRoomAtmosphereDirect(dim, x, y, z);
+		if(best != null) return best;
+
+		// 玩家穿行正压风幕气流格时，无痕继承相邻洁净室气池，避免穿过通道瞬间闪现室外酸雾或误报缺氧
+		if(y >= 0 && y <= 254 && world.blockExists(x, y, z)) {
+			Block b0 = world.getBlock(x, y, z);
+			Block b1 = world.getBlock(x, y + 1, z);
+			if(b0 instanceof BlockAirCurtainField || b1 instanceof BlockAirCurtainField) {
+				for(int d = 0; d < 6; d++) {
+					EuropaRoomAtmosphere adj = findRoomAtmosphereDirect(dim,
+							x + DIRS[d][0], y + DIRS[d][1], z + DIRS[d][2]);
+					if(adj == null) continue;
+					if(best == null
+							|| (adj.getStatus() == EuropaRoomAtmosphere.STATUS_SEALED
+									&& best.getStatus() != EuropaRoomAtmosphere.STATUS_SEALED)
+							|| adj.getEffectiveHaze() < best.getEffectiveHaze()) {
+						best = adj;
+					}
+				}
+			}
+		}
+		return best;
+	}
+
+	private static EuropaRoomAtmosphere findRoomAtmosphereDirect(int dim, int x, int y, int z) {
 		EuropaRoomAtmosphere best = null;
 		synchronized(CLEAN_ZONES) {
 			Map<Long, CleanZone> dimMap = CLEAN_ZONES.get(dim);
@@ -817,14 +844,22 @@ public final class EuropaCleanRoomManager {
 			return !BlockTrapDoor.func_150118_d(world.getBlockMetadata(x, y, z));
 		}
 
-		// 3) 各类密封透明玻璃（本附属铒玻璃、HBM 硼/铅玻璃、原版玻璃与染色玻璃）均严格气密
+		// 3) 各类密封透明玻璃（本附属铒玻璃/亚历山大变色玻璃及玻璃板、HBM 硼/铅玻璃、原版玻璃与染色玻璃）均严格气密
 		if(b instanceof BlockErbiumGlass || b instanceof BlockNTMGlassCT
+				|| b instanceof BlockAlexandriteGlassPane
 				|| b instanceof BlockGlass || b instanceof BlockStainedGlass) {
 			return true;
 		}
 
-		// 4) 洗涤机自身占位外壳不透漏
-		if(b instanceof BlockPositiveAirScrubber) {
+		// 3b) 光敏相变砖：实心晶脉态严格气密，虚化可穿行态视为开放
+		if(b instanceof BlockAlexandritePhaseBrick) {
+			return !BlockAlexandritePhaseBrick.isGhostMeta(world.getBlockMetadata(x, y, z));
+		}
+
+		// 4) 洗涤机自身占位外壳与正压工业风幕（发生器/气流帘）均构成严格气密屏障
+		if(b instanceof BlockPositiveAirScrubber
+				|| b instanceof BlockAirCurtainEmitter
+				|| b instanceof BlockAirCurtainField) {
 			return true;
 		}
 
@@ -993,10 +1028,17 @@ public final class EuropaCleanRoomManager {
 			return !BlockTrapDoor.func_150118_d(meta);
 		}
 		if(b instanceof BlockErbiumGlass || b instanceof BlockNTMGlassCT
+				|| b instanceof BlockAlexandriteGlassPane
 				|| b instanceof BlockGlass || b instanceof BlockStainedGlass) {
 			return true;
 		}
-		if(b instanceof BlockPositiveAirScrubber) {
+		if(b instanceof BlockAlexandritePhaseBrick) {
+			int meta = ch != null ? ch.getBlockMetadata(x & 15, y, z & 15) : world.getBlockMetadata(x, y, z);
+			return !BlockAlexandritePhaseBrick.isGhostMeta(meta);
+		}
+		if(b instanceof BlockPositiveAirScrubber
+				|| b instanceof BlockAirCurtainEmitter
+				|| b instanceof BlockAirCurtainField) {
 			return true;
 		}
 		if(b instanceof BlockDummyable || b instanceof BlockGrate || b instanceof BlockFence) {
@@ -1058,6 +1100,7 @@ public final class EuropaCleanRoomManager {
 			return true;
 		}
 		if(b == ModBlocks.eeloo_rock || b == ModBlocks.corroded_seabed_rock || b == ModBlocks.acid_silt
+				|| b == ModBlocks.haloniter_rock
 				|| b == ModBlocks.silicate_stalactite || b == ModBlocks.eeloo_hbm_ore
 				|| b == ModBlocks.eeloo_hbm_cluster || b == ModBlocks.eeloo_ore_alexandrite
 				|| b == ModBlocks.ore_blue_asbestos || b == ModBlocks.ore_pyrochlore

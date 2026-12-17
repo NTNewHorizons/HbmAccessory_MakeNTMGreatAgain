@@ -77,7 +77,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 
     public static final String MODID = "makentmgreatagain";
     public static final String NAME = "Make NTM Great Again";
-    public static final String VERSION = "1.0.461_5894-5853H261";
+    public static final String VERSION = "1.0.462_5894-5853H261";
 
     /** 统一用这个 logger 打日志，输出会带上模组名，比 System.out.println 好排查。 */
     public static final Logger LOG = LogManager.getLogger(NAME);
@@ -500,6 +500,10 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 					ModRecipes.addEuropaWildlifeProcessingRecipes();// 欧罗巴原生生物掉落物加工链（含硅晶甲片化工厂精炼）
 					ModRecipes.addEuropaFishXPJuiceChemicalRecipes();// 欧罗巴四鱼氢氟酸萃取经验汁（化工厂）
 					ModRecipes.addSeabedHydrometChemicalRecipes();// 核蚀海床岩 4 步湿法冶金提锶与伴生核素/稀土线
+					ModRecipes.addHaloniterChemicalRecipes();// 卤硝岩水洗与氢氟酸增产线
+					ModRecipes.addRedPhosphorusChemicalRecipes();// 红磷下游化工：磷酸 / 高产TBP / NPK复合肥 / 气封白磷
+					ModRecipes.addAlexandriteChemicalRecipes();// 亚历山大光敏相变砖（氢氟酸蚀晶 + 石棉混凝土 + 红石 → 16 相变砖 + 液氢）
+					ModRecipes.addSyntheticAirChemicalRecipe();// 人工压缩空气（400 mB 液氮 + 100 mB 液氧 → 5000 mB 压缩空气）
 					com.makentmgreatagain.recipes.VolcanicSinterRecipes.addChemicalPlantRecipes();// 火山凝晶矿多段湿法闭环
 
 					// 等本体表和附属配方都补齐后，再重建大型机的配方表
@@ -547,6 +551,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 					ModRecipes.addWoodMashMixerRecipe();// 木质浆料
 					ModRecipes.addCoreLineVanillaRecipes();// 地核线：原浆+盐酸→钴料液（幂等put）
 					ModRecipes.addEuropaFishXPJuiceMixerRecipes();// 欧罗巴四鱼氢氟酸萃取经验汁（搅拌机，追加合并）
+					ModRecipes.addSyntheticAirMixerRecipe();// 人工压缩空气（搅拌机：400 mB 液氮 + 100 mB 液氧 → 5000 mB 压缩空气）
 					com.makentmgreatagain.europa.EuropaSaveRecipeController.onRecipesReloaded(recipeClassName);
 				}
 				if(recipeClassName.equals("CrystallizerRecipes")) {
@@ -571,6 +576,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 					com.makentmgreatagain.recipes.StoneBrickRecipeCompat.patchShredderRecipes();// Eeloo 石砖/岩石/圆石 → 沙砾
 					ModRecipes.addEuropaWildlifeProcessingRecipes();
 					ModRecipes.addSeabedHydrometShredderRecipe();// 核蚀海床岩粉碎 → 核蚀海床岩粉×2
+					ModRecipes.addHaloniterShredderRecipe();// 卤硝岩粉碎 → 硝石粉×3
 					com.makentmgreatagain.europa.EuropaSaveRecipeController.onRecipesReloaded(recipeClassName);
 				}
 				if(recipeClassName.equals("PressRecipes")) {

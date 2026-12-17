@@ -43,6 +43,9 @@ import com.hbm.items.machine.ItemRTGPellet;
 import com.hbm.items.machine.ItemWatzPellet;
 import com.hbm.items.machine.ItemZirnoxRod;
 import com.hbm.potion.HbmPotion;
+
+import cpw.mods.fml.common.FMLCommonHandler;
+import cpw.mods.fml.common.registry.GameRegistry;
 import com.makentmgreatagain.brew.BrewData.BrewEffect;
 import com.makentmgreatagain.init.ModFluids;
 import com.makentmgreatagain.items.ItemIndustrialBottle;
@@ -1863,36 +1866,93 @@ public final class BrewRegistry {
 				|| (item instanceof ItemPileRodMK2);
 	}
 
-	/** 从燃料棒显示名中提取简练的同位素代号（如「HEU-235 RBMK反应堆...」→「HEU-235」），回退到通用智能短名。 */
-	private static String extractFuelRodShortName(ItemStack stack, String fallback) {
-		try {
-			String raw = stack.getDisplayName();
-			if(raw != null) {
-				String s = raw.replaceAll("§.", "").trim();
-				int sp = s.indexOf(' ');
-				if(sp >= 2 && sp <= 10) {
-					String lead = s.substring(0, sp).trim();
-					boolean asciiCode = true;
-					boolean hasAlphaNum = false;
-					for(int i = 0; i < lead.length(); i++) {
-						char c = lead.charAt(i);
-						if((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
-							hasAlphaNum = true;
-						} else if(c != '-' && c != '_') {
-							asciiCode = false;
-							break;
-						}
-					}
-					if(asciiCode && hasAlphaNum) return lead;
+	/** 从已本地化的燃料棒显示名中提取同位素代号（客户端实时解析专用）。 */
+	public static String extractFuelRodShortNameFromText(String raw, String fallback) {
+		if(raw == null) return fallback;
+		String s = raw.replaceAll("§.", "").trim();
+		int sp = s.indexOf(' ');
+		if(sp >= 2 && sp <= 10) {
+			String lead = s.substring(0, sp).trim();
+			boolean asciiCode = true;
+			boolean hasAlphaNum = false;
+			for(int i = 0; i < lead.length(); i++) {
+				char c = lead.charAt(i);
+				if((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
+					hasAlphaNum = true;
+				} else if(c != '-' && c != '_') {
+					asciiCode = false;
+					break;
 				}
-				return smartShortName(s, fallback);
 			}
+			if(asciiCode && hasAlphaNum) return lead;
+		}
+		return smartShortName(s, fallback);
+	}
+
+	/** 从燃料棒提取简练同位素代号：客户端直接截取，服务端写入可按客户端语言实时解析的物品标记。 */
+	private static String extractFuelRodShortName(ItemStack stack, String fallback) {
+		if(stack == null || stack.getItem() == null) return fallback;
+		try {
+			if(!stack.hasDisplayName() && !FMLCommonHandler.instance().getEffectiveSide().isClient()) {
+				String token = encodeItemToken("bf", stack, fallback);
+				if(token != null) return token;
+			}
+			return extractFuelRodShortNameFromText(stack.getDisplayName(), fallback);
 		} catch(Throwable ignored) {}
 		return fallback;
 	}
 
-	private static String shortLabel(ItemStack stack, String fallback) {
+	/**
+	 * 双端安全的固体原料全名读取：
+	 * 客户端直接返回当前语言显示名；服务端写入 {@code [[bi:modid:name@meta]]}，
+	 * 由客户端展示时按各自语言实时翻译，避免独立服务端把英文名写死进酒瓶 NBT。
+	 */
+	public static String getSafeItemName(ItemStack stack) {
+		if(stack == null || stack.getItem() == null) return "";
 		try {
+			if(!stack.hasDisplayName() && !FMLCommonHandler.instance().getEffectiveSide().isClient()) {
+				String token = encodeItemToken("bi", stack, null);
+				if(token != null) return token;
+			}
+			String disp = stack.getDisplayName();
+			return disp != null ? disp.replaceAll("§.", "").trim() : "";
+		} catch(Throwable ignored) {}
+		String unloc = stack.getUnlocalizedName();
+		return unloc != null ? unloc : "";
+	}
+
+	private static String encodeItemToken(String kind, ItemStack stack, String fallback) {
+		GameRegistry.UniqueIdentifier uid = GameRegistry.findUniqueIdentifierFor(stack.getItem());
+		if(uid == null || uid.modId == null || uid.name == null) return null;
+		StringBuilder sb = new StringBuilder(40);
+		sb.append("[[").append(kind).append(':').append(uid.modId).append(':').append(uid.name)
+				.append('@').append(stack.getItemDamage());
+		if(fallback != null) {
+			String cleanFb = fallback.replace("|", "").replace("]", "").replace("~", "").trim();
+			sb.append('~').append(cleanFb);
+		}
+		sb.append("]]");
+		return sb.toString();
+	}
+
+	public static boolean isFuelRodToken(String s) {
+		return s != null && s.startsWith("[[bf:") && s.endsWith("]]");
+	}
+
+	public static int estimateTokenVisualLength(String s) {
+		if(s == null) return 0;
+		if(s.startsWith("[[bf:") && s.endsWith("]]")) return 6;
+		if((s.startsWith("[[bs:") || s.startsWith("[[bi:")) && s.endsWith("]]")) return 2;
+		return s.length();
+	}
+
+	private static String shortLabel(ItemStack stack, String fallback) {
+		if(stack == null || stack.getItem() == null) return fallback;
+		try {
+			if(!stack.hasDisplayName() && !FMLCommonHandler.instance().getEffectiveSide().isClient()) {
+				String token = encodeItemToken("bs", stack, fallback);
+				if(token != null) return token;
+			}
 			return smartShortName(stack.getDisplayName(), fallback);
 		} catch(Throwable ignored) {}
 		return fallback;

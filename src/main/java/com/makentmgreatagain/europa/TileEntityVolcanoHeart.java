@@ -27,7 +27,7 @@ import net.minecraft.util.DamageSource;
  *   <li><b>极低性能开销</b>：未加载区块零消耗；已加载火山每 5 秒仅扫描单层半径 6 的 ~113 个方块（&lt; 0.005 ms），绝不主动强载外部区块；</li>
  *   <li><b>渐进凝矿封盖</b>：从外缘向中心逐步将火山口底部岩浆凝固为 {@link ModBlocks#ore_volcanic_sinter}（火山凝晶矿）；</li>
  *   <li><b>满凝大喷发</b>：附近区块已加载且底部岩浆全部封盖后，经 4 秒地震蓄压触发极具冲击力的巨型喷发——
- *       约 70% 的凝晶矿砸入火山口内壁，约 30% 高高飞越火山口缘砸落并镶嵌在火山外壁斜坡上，底部重新涌满岩浆。</li>
+ *       约 60% 的凝晶矿高高飞越火山口缘砸落并镶嵌在火山外壁斜坡上，约 40% 砸入火山口内壁，底部重新涌满岩浆。</li>
  * </ul>
  */
 public class TileEntityVolcanoHeart extends TileEntity {
@@ -38,7 +38,9 @@ public class TileEntityVolcanoHeart extends TileEntity {
 	private static final int MIN_ORE_FOR_ERUPTION = 8;
 	private static final int PRE_ERUPT_TICKS = 80; // 4 秒地震蓄压前震
 	private static final int POST_ERUPT_COOLDOWN = 200; // 喷发后 10 秒冷却余韵期
-	private static final float OUTER_WALL_RATIO = 0.30F; // 30% 凝晶矿越过火山口缘砸向外壁
+	private static final float OUTER_WALL_RATIO = 0.60F; // 60% 凝晶矿越过火山口缘砸向外壁，40% 砸入内壁
+	private static final float XEN_CLUSTER_CHANCE = 0.25F; // 每次大喷发 25% 概率于火山矿上方生出稳定X晶体簇
+	private static final int XEN_CLUSTER_PITY_MAX = 5;     // 保底：至多第 5 次喷发必出 1 个稳定X晶体簇
 
 	private static final int STATE_IDLE = 0;
 	private static final int STATE_PRESSURIZING = 1;
@@ -66,6 +68,7 @@ public class TileEntityVolcanoHeart extends TileEntity {
 	private int state = STATE_IDLE;
 	private int stateTicks = 0;
 	private int cooldown = 0;
+	private int eruptionsSinceXen = 0;
 	private final List<PendingWallImpact> pendingImpacts = new ArrayList<PendingWallImpact>();
 
 	public void setLavaLevel(int level) {
@@ -277,7 +280,7 @@ public class TileEntityVolcanoHeart extends TileEntity {
 
 	/**
 	 * 触发火山口满凝大喷发：
-	 * 炸飞底部几乎全部火山凝晶矿，回填炽热源岩浆，约 70% 砸入火山口内壁、约 30% 飞越口缘砸落到火山外壁斜坡上，
+	 * 炸飞底部几乎全部火山凝晶矿，回填炽热源岩浆，约 60% 飞越口缘砸落到火山外壁斜坡上、约 40% 砸入火山口内壁，
 	 * 并向 220 格内所有玩家广播震撼视听与抛射弹道包。
 	 */
 	@SuppressWarnings("unchecked")
@@ -323,7 +326,7 @@ public class TileEntityVolcanoHeart extends TileEntity {
 			}
 		}
 
-		// 2) 为每块凝晶矿分配去重落点：30% 飞越火山口缘砸向火山外壁斜坡，70% 砸入火山口内壁；
+		// 2) 为每块凝晶矿分配去重落点：60% 飞越火山口缘砸向火山外壁斜坡，40% 砸入火山口内壁；
 		//    并在飞向外壁的弹道中以低概率夹带 1~2 块深部地幔「星辉凝核矿」
 		Block starmetalNucleus = ModBlocks.ore_starmetal_nucleus;
 		int starmetalBudget = 0;
@@ -395,15 +398,34 @@ public class TileEntityVolcanoHeart extends TileEntity {
 			}
 		}
 
-		// 每次火山大喷发有 5% 概率，将其中 1 个抛射凝晶矿落点直接转化为「稳定X晶体簇」（优先选露天外壁坡面，保证稳固附着不掉落）
-		if(ModBlocks.xen_crystal_cluster != null && !this.pendingImpacts.isEmpty() && rand.nextFloat() < 0.05F) {
-			List<PendingWallImpact> xenPool = !outerImpacts.isEmpty() ? outerImpacts : this.pendingImpacts;
-			PendingWallImpact picked = xenPool.get(rand.nextInt(xenPool.size()));
-			int idxInPending = this.pendingImpacts.indexOf(picked);
-			if(idxInPending >= 0) {
-				this.pendingImpacts.set(idxInPending,
-						new PendingWallImpact(picked.tx, picked.ty, picked.tz, picked.ticksLeft, picked.blockToPlace, true));
+		// 每次火山大喷发有 25% 概率（且至多第 5 次喷发保底必出），于其中 1 块火山喷发矿的正上方生成「稳定X晶体簇」
+		// 仅筛选上方一格为空气的落点（优先选露天外壁坡面），确保晶体簇严格生长在火山产生的矿石正上方
+		if(ModBlocks.xen_crystal_cluster != null && !this.pendingImpacts.isEmpty()) {
+			boolean hitPity = (this.eruptionsSinceXen >= XEN_CLUSTER_PITY_MAX - 1);
+			if(hitPity || rand.nextFloat() < XEN_CLUSTER_CHANCE) {
+				List<PendingWallImpact> outerAir = new ArrayList<PendingWallImpact>();
+				List<PendingWallImpact> allAir = new ArrayList<PendingWallImpact>();
+				for(int i = 0; i < this.pendingImpacts.size(); i++) {
+					PendingWallImpact c = this.pendingImpacts.get(i);
+					if(c.ty < 250 && this.worldObj.blockExists(c.tx, c.ty + 1, c.tz)
+							&& this.worldObj.isAirBlock(c.tx, c.ty + 1, c.tz)) {
+						allAir.add(c);
+						if(outerImpacts.contains(c)) {
+							outerAir.add(c);
+						}
+					}
+				}
+				List<PendingWallImpact> xenPool = !outerAir.isEmpty() ? outerAir
+						: (!allAir.isEmpty() ? allAir : (!outerImpacts.isEmpty() ? outerImpacts : this.pendingImpacts));
+				PendingWallImpact picked = xenPool.get(rand.nextInt(xenPool.size()));
+				int idxInPending = this.pendingImpacts.indexOf(picked);
+				if(idxInPending >= 0) {
+					this.pendingImpacts.set(idxInPending,
+							new PendingWallImpact(picked.tx, picked.ty, picked.tz, picked.ticksLeft, picked.blockToPlace, true));
+				}
 			}
+			// 先累加一次喷发计数；待晶体簇在 tickPendingImpacts 实际成功生成于火山矿上方后再清零，避免落点失效吞保底
+			this.eruptionsSinceXen++;
 		}
 
 		// 3) 火山口核心区强力气浪击飞与热浪冲击波
@@ -452,11 +474,11 @@ public class TileEntityVolcanoHeart extends TileEntity {
 		return Long.valueOf((((long) (x & 0x3FFFFFF)) << 38) | (((long) (z & 0x3FFFFFF)) << 12) | (long) (y & 0xFFF));
 	}
 
-	/** 为 30% 的喷发凝晶矿定位火山外壁斜坡落点（距中心 15~32 格的外侧玄武岩坡面）。 */
+	/** 为 60% 的喷发凝晶矿定位火山外壁斜坡落点（距中心 14~34 格的外侧玄武岩坡面）。 */
 	private int[] findOuterSlopeImpactTarget(double angle, Random rand, Set<Long> usedTargets) {
-		for(int retry = 0; retry < 10; retry++) {
-			double a = angle + (retry == 0 ? 0.0D : (rand.nextDouble() - 0.5D) * 0.9D);
-			double dist = 15.0D + rand.nextDouble() * 17.0D; // 15..32 格，正好落在火山口外侧中上玄武岩外壁
+		for(int retry = 0; retry < 16; retry++) {
+			double a = angle + (retry == 0 ? 0.0D : (rand.nextDouble() - 0.5D) * 1.05D);
+			double dist = 14.0D + rand.nextDouble() * 20.0D; // 14..34 格，覆盖火山口外侧中上玄武岩外壁（严格在 ±36 加载区内）
 			int wx = this.xCoord + (int) Math.round(Math.cos(a) * dist);
 			int wz = this.zCoord + (int) Math.round(Math.sin(a) * dist);
 			if(!this.worldObj.blockExists(wx, 100, wz)) continue;
@@ -467,7 +489,7 @@ public class TileEntityVolcanoHeart extends TileEntity {
 				if(isReplaceableVolcanoWall(b) && !usedTargets.contains(packPos(wx, y, wz))) {
 					return new int[] { wx, y, wz };
 				}
-				if(b == ModBlocks.ore_volcanic_sinter && y < 121
+				if(isVolcanoProducedOre(b) && y < 121
 						&& this.worldObj.getBlock(wx, y + 1, wz) == Blocks.air
 						&& !usedTargets.contains(packPos(wx, y + 1, wz))) {
 					return new int[] { wx, y + 1, wz };
@@ -476,6 +498,12 @@ public class TileEntityVolcanoHeart extends TileEntity {
 			}
 		}
 		return null;
+	}
+
+	private boolean isVolcanoProducedOre(Block b) {
+		if(b == null) return false;
+		return (ModBlocks.ore_volcanic_sinter != null && b == ModBlocks.ore_volcanic_sinter)
+				|| (ModBlocks.ore_starmetal_nucleus != null && b == ModBlocks.ore_starmetal_nucleus);
 	}
 
 	/** 沿水平方位角向外扫描，定位火山口内壁暴露的天然岩壁面。 */
@@ -545,29 +573,24 @@ public class TileEntityVolcanoHeart extends TileEntity {
 
 			if(!this.worldObj.blockExists(imp.tx, imp.ty, imp.tz)) continue;
 			Block cur = this.worldObj.getBlock(imp.tx, imp.ty, imp.tz);
-			if(imp.spawnXenCluster && ModBlocks.xen_crystal_cluster != null) {
-				// 稳定X晶体簇必须扎根于下方实心岩面且自身占据空气格，避免卡进方块或瞬间脱落
-				if(cur == Blocks.air && this.worldObj.isSideSolid(imp.tx, imp.ty - 1, imp.tz, net.minecraftforge.common.util.ForgeDirection.UP)) {
-					this.worldObj.setBlock(imp.tx, imp.ty, imp.tz, ModBlocks.xen_crystal_cluster, 0, 3);
-					this.worldObj.playSoundEffect(imp.tx + 0.5D, imp.ty + 0.5D, imp.tz + 0.5D,
-							"random.orb", 1.0F, 1.35F);
-					continue;
-				}
-				if(isReplaceableVolcanoWall(cur) || cur == defaultOre) {
-					if(imp.ty < 250 && this.worldObj.isAirBlock(imp.tx, imp.ty + 1, imp.tz)) {
-						this.worldObj.setBlock(imp.tx, imp.ty + 1, imp.tz, ModBlocks.xen_crystal_cluster, 0, 3);
-						this.worldObj.playSoundEffect(imp.tx + 0.5D, imp.ty + 1.5D, imp.tz + 0.5D,
-								"random.orb", 1.0F, 1.35F);
-						continue;
-					}
-				}
-			}
+			// 1) 先在目标位嵌入火山喷发矿（火山凝晶矿 / 星辉凝核矿）
 			if(isReplaceableVolcanoWall(cur) || cur == Blocks.air) {
 				Block toPlace = (imp.blockToPlace != null) ? imp.blockToPlace : defaultOre;
 				this.worldObj.setBlock(imp.tx, imp.ty, imp.tz, toPlace, 0, 3);
 				if(toPlace == ModBlocks.ore_starmetal_nucleus) {
 					this.worldObj.playSoundEffect(imp.tx + 0.5D, imp.ty + 0.5D, imp.tz + 0.5D,
 							"random.orb", 0.9F, 0.65F);
+				}
+			}
+			// 2) 稳定X晶体簇严格只能生长在火山产生的矿石正上方（矿石顶部必须为空气）
+			if(imp.spawnXenCluster && ModBlocks.xen_crystal_cluster != null && imp.ty < 250) {
+				Block baseOre = this.worldObj.getBlock(imp.tx, imp.ty, imp.tz);
+				if(isVolcanoProducedOre(baseOre) && this.worldObj.isAirBlock(imp.tx, imp.ty + 1, imp.tz)) {
+					this.worldObj.setBlock(imp.tx, imp.ty + 1, imp.tz, ModBlocks.xen_crystal_cluster, 0, 3);
+					this.worldObj.playSoundEffect(imp.tx + 0.5D, imp.ty + 1.5D, imp.tz + 0.5D,
+							"random.orb", 1.0F, 1.35F);
+					this.eruptionsSinceXen = 0;
+					markDirty();
 				}
 			}
 		}
@@ -602,6 +625,7 @@ public class TileEntityVolcanoHeart extends TileEntity {
 		this.state = nbt.getInteger("eruptState");
 		this.stateTicks = nbt.getInteger("eruptTicks");
 		this.cooldown = nbt.getInteger("eruptCooldown");
+		this.eruptionsSinceXen = Math.max(0, nbt.getInteger("eruptionsSinceXen"));
 		if(this.state == STATE_ERUPTING) {
 			this.state = STATE_IDLE;
 			this.stateTicks = 0;
@@ -616,5 +640,6 @@ public class TileEntityVolcanoHeart extends TileEntity {
 		nbt.setInteger("eruptState", this.state);
 		nbt.setInteger("eruptTicks", this.stateTicks);
 		nbt.setInteger("eruptCooldown", this.cooldown);
+		nbt.setInteger("eruptionsSinceXen", this.eruptionsSinceXen);
 	}
 }
