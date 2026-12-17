@@ -5,9 +5,9 @@ package com.makentmgreatagain.recipes;
  *
  *  ① 浆料解聚（化学工厂，六种木浆各一条）：
  *     木浆2000 + 蒸汽1500 + 氢500 → 生物原油2000 + 水1000｜200t / 1500HE/t
- *  ② 加氢脱氧（大型催化化工厂，TU 20万，催化剂1级=催化转化器）：
+ *  ② 加氢脱氧（大型催化化工厂，TU 20万，无需催化剂）：
  *     生物原油1000 + 氢1500 → 粗合成油1500 + CO₂500｜150t / 3000HE/t
- *  ③ 异构重整（大型催化化工厂，TU 35万，催化剂2级=铂合金转换器）：
+ *  ③ 异构重整（大型催化化工厂，TU 35万，无需催化剂）：
  *     粗合成油1000 + 乙醇1000 + 氢1000 + 氧1000 → 原油2500 + 水1000｜100t / 4000HE/t
  */
 public final class BioOilChainSpec {
@@ -28,7 +28,7 @@ public final class BioOilChainSpec {
 	public static final int HYDRO_DURATION = 150;
 	public static final long HYDRO_POWER = 3_000L;
 	public static final int HYDRO_HEAT = 200_000;
-	public static final int HYDRO_CATALYST = 1;
+	public static final int HYDRO_CATALYST = 0;
 
 	// 木油直制（大化工，跳过制浆）：输入 [木油, 氢, 蒸汽]，输出 [生物原油, 水, CO₂]
 	public static final int[] WOOD_IN = { 2_000, 1_500, 1_000 };
@@ -36,7 +36,7 @@ public final class BioOilChainSpec {
 	public static final int WOOD_DURATION = 400;
 	public static final long WOOD_POWER = 8_000L;
 	public static final int WOOD_HEAT = 300_000;
-	public static final int WOOD_CATALYST = 1;
+	public static final int WOOD_CATALYST = 0;
 
 	// ③ 异构重整：输入 [粗合成油, 乙醇, 氢, 氧]，输出 [原油, 水]
 	public static final int[] REFORM_IN = { 1_000, 1_000, 1_000, 1_000 };

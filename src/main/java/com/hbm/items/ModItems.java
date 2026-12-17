@@ -17,6 +17,7 @@ import com.hbm.items.ItemAmmoEnums.*;
 import com.hbm.items.ItemEnums.*;
 import com.hbm.items.armor.*;
 import com.hbm.items.armor.jetpack.JetpackModular;
+import com.hbm.items.armor.jetpack.JetpackPart;
 import com.hbm.items.bomb.*;
 import com.hbm.items.food.*;
 import com.hbm.items.machine.*;
@@ -1709,6 +1710,7 @@ public class ModItems {
 
 	public static Item jetpack_modular;
 	public static Item jetpack_part;
+	
 	public static Item jetpack_boost;
 	public static Item jetpack_break;
 	public static Item jetpack_fly;

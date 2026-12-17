@@ -6,7 +6,12 @@ import com.makentmgreatagain.europa.EuropaCleanRoomManager;
 import com.makentmgreatagain.europa.EuropaLostMode;
 
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.entity.INpc;
 import net.minecraft.entity.SharedMonsterAttributes;
+import net.minecraft.entity.monster.IMob;
+import net.minecraft.entity.passive.EntityWaterMob;
+import net.minecraft.entity.passive.IAnimals;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.DamageSource;
@@ -33,7 +38,7 @@ public class EntityCorroShrike extends EntityEuropaFlier {
 	private static long lastFlockAlertTick = 0L;
 	private static long lastSwarmCryTick = 0L;
 
-	private EntityPlayer targetPlayer;
+	private EntityLivingBase targetEntity;
 	private int attackCooldown;
 	/** 群体围攻俯冲计时：>0 时无视盘旋，整群高速俯冲追击目标 */
 	private int swarmDiveTicks;
@@ -96,10 +101,10 @@ public class EntityCorroShrike extends EntityEuropaFlier {
 		faceDirection(this.motionX, this.motionZ, 27.0F);
 	}
 
-	public void setRaidTarget(EntityPlayer player) {
-		if(player != null && !player.capabilities.isCreativeMode) {
-			this.targetPlayer = player;
-		}
+	public void setRaidTarget(EntityLivingBase target) {
+		if(target == null || !target.isEntityAlive()) return;
+		if(target instanceof EntityPlayer && ((EntityPlayer) target).capabilities.isCreativeMode) return;
+		this.targetEntity = target;
 	}
 
 	/** 暴风后远距天际线袭扰专用：赋予远距滑翔逼近姿态并保护其飞抵前不误刷消失。 */
@@ -112,7 +117,7 @@ public class EntityCorroShrike extends EntityEuropaFlier {
 	@Override
 	protected boolean canDespawn() {
 		// 正在从 6~7 区块外雾墙滑翔赶来的暴风后袭扰酸鸦，飞抵前（前 60 秒）不被 128 格规则误删
-		if(this.distantApproach && this.targetPlayer != null && this.ticksExisted < 1200) {
+		if(this.distantApproach && this.targetEntity != null && this.ticksExisted < 1200) {
 			return false;
 		}
 		return super.canDespawn();
@@ -123,9 +128,11 @@ public class EntityCorroShrike extends EntityEuropaFlier {
 		boolean hit = super.attackEntityFrom(source, amount);
 		if(hit && !this.worldObj.isRemote && source != null) {
 			Entity src = source.getEntity();
-			if(src instanceof EntityPlayer && !((EntityPlayer) src).capabilities.isCreativeMode) {
-				EntityPlayer attacker = (EntityPlayer) src;
-				this.targetPlayer = attacker;
+			if(src instanceof EntityLivingBase && src != this
+					&& !(src instanceof EntityCorroShrike)
+					&& !(src instanceof EntityPlayer && ((EntityPlayer) src).capabilities.isCreativeMode)) {
+				EntityLivingBase attacker = (EntityLivingBase) src;
+				this.targetEntity = attacker;
 				this.distantApproach = false;
 				this.swarmDiveTicks = Math.max(this.swarmDiveTicks, 120);
 				alertFlockToDive(attacker, true);
@@ -134,39 +141,38 @@ public class EntityCorroShrike extends EntityEuropaFlier {
 		return hit;
 	}
 
-	/** 判定目标玩家是否已经离开室内/顶棚庇护，暴露在室外空域或大门外。 */
-	private boolean isPlayerExposedOutside(EntityPlayer player) {
-		if(player == null || !player.isEntityAlive()) return false;
-		int px = MathHelper.floor_double(player.posX);
-		int py = MathHelper.clamp_int(MathHelper.floor_double(player.posY), 1, 252);
-		int pz = MathHelper.floor_double(player.posZ);
+	/** 判定目标是否已经离开室内/顶棚庇护，暴露在室外空域或大门外。 */
+	private boolean isTargetExposedOutside(EntityLivingBase target) {
+		if(target == null || !target.isEntityAlive()) return false;
+		int px = MathHelper.floor_double(target.posX);
+		int py = MathHelper.clamp_int(MathHelper.floor_double(target.posY), 1, 252);
+		int pz = MathHelper.floor_double(target.posZ);
 		if(!this.worldObj.blockExists(px, py, pz)) return false;
-		// 在正压洁净室内视为未出来
 		if(EuropaCleanRoomManager.getAtmosphereHaze(this.worldObj, px, py, pz) < 0.35F) {
 			return false;
 		}
-		// 处于露天（头顶 1~2 格可直见天空）即判定为已经走出来
 		return this.worldObj.canBlockSeeTheSky(px, py + 1, pz)
 				|| this.worldObj.canBlockSeeTheSky(px, py + 2, pz);
 	}
 
-	/** 群体联动警报：任意成员发现玩家走出掩体后，立刻召唤附近整群酸鸦同步俯冲围攻。 */
+	/** 群体联动警报：任意成员发现猎物暴露后，立刻召唤附近整群酸鸦同步俯冲围攻。 */
 	@SuppressWarnings("unchecked")
-	private void alertFlockToDive(EntityPlayer player, boolean forceNow) {
-		if(player == null || player.capabilities.isCreativeMode) return;
+	private void alertFlockToDive(EntityLivingBase target, boolean forceNow) {
+		if(target == null || !target.isEntityAlive()) return;
+		if(target instanceof EntityPlayer && ((EntityPlayer) target).capabilities.isCreativeMode) return;
 		long now = this.worldObj.getTotalWorldTime();
 		if(!forceNow && (now - lastFlockAlertTick) < 12L) return;
 		lastFlockAlertTick = now;
 
 		AxisAlignedBB box = AxisAlignedBB.getBoundingBox(
-				player.posX - FLOCK_ALERT_RADIUS, Math.max(1.0D, player.posY - 24.0D), player.posZ - FLOCK_ALERT_RADIUS,
-				player.posX + FLOCK_ALERT_RADIUS, Math.min(254.0D, player.posY + 48.0D), player.posZ + FLOCK_ALERT_RADIUS);
+				target.posX - FLOCK_ALERT_RADIUS, Math.max(1.0D, target.posY - 24.0D), target.posZ - FLOCK_ALERT_RADIUS,
+				target.posX + FLOCK_ALERT_RADIUS, Math.min(254.0D, target.posY + 48.0D), target.posZ + FLOCK_ALERT_RADIUS);
 		List<EntityCorroShrike> flock = this.worldObj.getEntitiesWithinAABB(EntityCorroShrike.class, box);
 		if(flock == null) return;
 		for(int i = 0; i < flock.size(); i++) {
 			EntityCorroShrike mate = flock.get(i);
 			if(mate == null || !mate.isEntityAlive()) continue;
-			mate.targetPlayer = player;
+			mate.targetEntity = target;
 			mate.distantApproach = false;
 			mate.swarmDiveTicks = Math.max(mate.swarmDiveTicks, 100);
 		}
@@ -176,6 +182,42 @@ public class EntityCorroShrike extends EntityEuropaFlier {
 		}
 	}
 
+	private static boolean isFriendlyPrey(EntityLivingBase e) {
+		if(e == null || !e.isEntityAlive()) return false;
+		if(e instanceof EntityPlayer) return false;
+		if(e instanceof EntityCorroShrike) return false;
+		if(e instanceof IMob) return false;
+		if(e instanceof EntityWaterMob && e.isInWater()) {
+			int bx = MathHelper.floor_double(e.posX);
+			int by = MathHelper.floor_double(e.posY + 1.5D);
+			int bz = MathHelper.floor_double(e.posZ);
+			if(e.worldObj != null && e.worldObj.getBlock(bx, by, bz).getMaterial().isLiquid()) {
+				return false;
+			}
+		}
+		if(e instanceof EntityAcidPetrel) return true;
+		return (e instanceof IAnimals) || (e instanceof INpc);
+	}
+
+	@SuppressWarnings("rawtypes")
+	private EntityLivingBase findClosestFriendlyPrey(double radius) {
+		AxisAlignedBB box = this.boundingBox.expand(radius, 36.0D, radius);
+		List list = this.worldObj.getEntitiesWithinAABB(EntityLivingBase.class, box);
+		if(list == null || list.isEmpty()) return null;
+		EntityLivingBase best = null;
+		double bestSq = Double.MAX_VALUE;
+		for(int i = 0; i < list.size(); i++) {
+			EntityLivingBase e = (EntityLivingBase) list.get(i);
+			if(!isFriendlyPrey(e)) continue;
+			double dSq = this.getDistanceSqToEntity(e);
+			if(dSq < bestSq) {
+				bestSq = dSq;
+				best = e;
+			}
+		}
+		return best;
+	}
+
 	@Override
 	protected void updateFlightBehavior() {
 		if(this.attackCooldown > 0) this.attackCooldown--;
@@ -183,20 +225,32 @@ public class EntityCorroShrike extends EntityEuropaFlier {
 
 		int phaseSlot = (this.ticksExisted + this.getEntityId());
 
-		// 1. 错峰索敌（支持 6~7+ 区块外暴风/污染来袭集群超远锁敌：保留半径 176 格）
-		if(this.targetPlayer == null || !this.targetPlayer.isEntityAlive()
-				|| this.targetPlayer.capabilities.isCreativeMode
-				|| this.getDistanceSqToEntity(this.targetPlayer) > 176.0D * 176.0D) {
-			if((phaseSlot % 10) == 0) {
-				this.targetPlayer = this.worldObj.getClosestVulnerablePlayerToEntity(this, 128.0D);
-				if(this.targetPlayer == null) {
+		// 1. 错峰索敌：优先锁定可攻击玩家；若无可攻击玩家，主动猎杀 64 格内一切友善生物
+		boolean targetInvalid = (this.targetEntity == null || !this.targetEntity.isEntityAlive()
+				|| (this.targetEntity instanceof EntityPlayer && ((EntityPlayer) this.targetEntity).capabilities.isCreativeMode)
+				|| this.getDistanceSqToEntity(this.targetEntity) > 176.0D * 176.0D);
+
+		if((phaseSlot % 10) == 0) {
+			EntityPlayer nearestPlayer = this.worldObj.getClosestVulnerablePlayerToEntity(this, 128.0D);
+			if(nearestPlayer != null && (targetInvalid || !(this.targetEntity instanceof EntityPlayer))) {
+				this.targetEntity = nearestPlayer;
+				targetInvalid = false;
+			} else if(targetInvalid) {
+				EntityLivingBase friendly = findClosestFriendlyPrey(64.0D);
+				if(friendly != null) {
+					this.targetEntity = friendly;
+					this.distantApproach = false;
+				} else {
+					this.targetEntity = null;
 					this.distantApproach = false;
 					this.swarmDiveTicks = 0;
 				}
 			}
+		} else if(targetInvalid) {
+			this.targetEntity = null;
 		}
 
-		if(this.targetPlayer == null) {
+		if(this.targetEntity == null) {
 			setFlightFlag(2, (this.ticksExisted % 80) > 45);
 			if(this.patrolCenterY < 1.0D) {
 				this.patrolCenterX = this.posX;
@@ -211,69 +265,68 @@ public class EntityCorroShrike extends EntityEuropaFlier {
 			return;
 		}
 
-		double distSqToPlayer = this.getDistanceSqToEntity(this.targetPlayer);
+		double distSqToTarget = this.getDistanceSqToEntity(this.targetEntity);
 
-		// 错峰每 6 tick 更新视线与玩家室外暴露状态
+		// 错峰每 6 tick 更新视线与目标室外暴露状态
 		if((phaseSlot % 6) == 0) {
-			this.cachedCanSee = (distSqToPlayer <= 48.0D * 48.0D) && this.canEntityBeSeen(this.targetPlayer);
-			this.cachedPlayerExposed = (distSqToPlayer <= 56.0D * 56.0D) && isPlayerExposedOutside(this.targetPlayer);
+			this.cachedCanSee = (distSqToTarget <= 48.0D * 48.0D) && this.canEntityBeSeen(this.targetEntity);
+			this.cachedPlayerExposed = (distSqToTarget <= 56.0D * 56.0D) && isTargetExposedOutside(this.targetEntity);
 		}
 
-		// 2. 一旦发现玩家出来（直视可见或暴露在露天室外），立刻触发整群联动扑杀！
+		// 2. 一旦发现目标出来（直视可见或暴露在室外），立刻触发整群联动扑杀！
 		boolean spottedOutside = this.cachedCanSee || this.cachedPlayerExposed;
-		if(spottedOutside && distSqToPlayer <= 52.0D * 52.0D) {
+		if(spottedOutside && distSqToTarget <= 52.0D * 52.0D) {
 			this.distantApproach = false;
 			boolean freshAlert = (this.swarmDiveTicks <= 20);
 			this.swarmDiveTicks = Math.max(this.swarmDiveTicks, 90);
 			if(freshAlert || (phaseSlot % 20) == 0) {
-				alertFlockToDive(this.targetPlayer, false);
+				alertFlockToDive(this.targetEntity, false);
 			}
 		} else if(this.swarmDiveTicks > 32) {
-			// 玩家退回室内并关上门后，快速收束追击计时，整群平滑拉升回上空继续盘旋盯防
 			this.swarmDiveTicks = 32;
 		}
 
-		// 3. 群体俯冲围攻阶段：高机动直扑玩家，拉起与再俯冲全面加速 +50%
-		if(this.swarmDiveTicks > 0 && distSqToPlayer <= 58.0D * 58.0D) {
+		// 3. 群体俯冲围攻阶段：高机动直扑猎物，拉起与再俯冲全面加速 +50%
+		if(this.swarmDiveTicks > 0 && distSqToTarget <= 58.0D * 58.0D) {
 			setFlightFlag(2, false);
-			double aimY = this.targetPlayer.posY + this.targetPlayer.getEyeHeight() * 0.65D;
+			double aimY = this.targetEntity.posY + this.targetEntity.getEyeHeight() * 0.65D;
 			if(this.attackCooldown > 10) {
-				// 命中后快速折返拉升再切入，保持高机动压迫感
 				double pullAng = this.patrolAngle + this.orbitDir * 0.14D;
 				this.patrolAngle = pullAng;
-				double pullX = this.targetPlayer.posX + Math.cos(pullAng) * 4.5D;
-				double pullZ = this.targetPlayer.posZ + Math.sin(pullAng) * 4.5D;
+				double pullX = this.targetEntity.posX + Math.cos(pullAng) * 4.5D;
+				double pullZ = this.targetEntity.posZ + Math.sin(pullAng) * 4.5D;
 				steerFlyToward(pullX, aimY + 3.0D, pullZ, 0.34D * MOBILITY_MULT, 0.18D * MOBILITY_MULT);
 			} else {
-				steerFlyToward(this.targetPlayer.posX, aimY, this.targetPlayer.posZ,
+				steerFlyToward(this.targetEntity.posX, aimY, this.targetEntity.posZ,
 						0.40D * MOBILITY_MULT, 0.26D * MOBILITY_MULT);
 			}
-			nudgeThroughSingleBlockGap(this.targetPlayer.posX, aimY, this.targetPlayer.posZ);
+			nudgeThroughSingleBlockGap(this.targetEntity.posX, aimY, this.targetEntity.posZ);
 			applyFlockSeparation(phaseSlot);
 
-			if(this.attackCooldown <= 0 && distSqToPlayer <= 2.35D * 2.35D && this.cachedCanSee) {
+			double strikeReach = 2.35D + this.targetEntity.width * 0.5D;
+			if(this.attackCooldown <= 0 && distSqToTarget <= strikeReach * strikeReach && this.cachedCanSee) {
 				this.attackCooldown = 22;
 				this.peckAnimTicks = 9;
 				setFlightFlag(4, true);
-				if(this.targetPlayer.attackEntityFrom(DamageSource.causeMobDamage(this), 4.0F)) {
+				if(this.targetEntity.attackEntityFrom(DamageSource.causeMobDamage(this), 4.0F)) {
 					this.worldObj.playSoundAtEntity(this, "mob.bat.hurt", 0.70F, 0.62F);
 				}
 			}
 			return;
 		}
 
-		// 4. 远距集群飞向玩家上空区域（机动 +50%）
-		if(distSqToPlayer > 28.0D * 28.0D) {
-			if(this.distantApproach && distSqToPlayer > 34.0D * 34.0D) {
-				double dist = Math.sqrt(distSqToPlayer);
+		// 4. 远距集群飞向猎物上空区域
+		if(distSqToTarget > 28.0D * 28.0D) {
+			if(this.distantApproach && distSqToTarget > 34.0D * 34.0D) {
+				double dist = Math.sqrt(distSqToTarget);
 				double heightAbove = 9.0D + Math.min(20.0D, (dist - 30.0D) * 0.22D);
-				double flyY = Math.max(this.targetPlayer.posY + heightAbove, EuropaLostMode.SEA_LEVEL + 12.0D);
+				double flyY = Math.max(this.targetEntity.posY + heightAbove, EuropaLostMode.SEA_LEVEL + 12.0D);
 				double sway = Math.sin((this.ticksExisted + this.getEntityId() * 17) * 0.055D) * Math.min(8.5D, dist * 0.10D);
-				double toX = this.targetPlayer.posX - this.posX;
-				double toZ = this.targetPlayer.posZ - this.posZ;
+				double toX = this.targetEntity.posX - this.posX;
+				double toZ = this.targetEntity.posZ - this.posZ;
 				double norm = Math.max(1.0D, Math.sqrt(toX * toX + toZ * toZ));
-				double aimX = this.targetPlayer.posX + (-toZ / norm) * sway;
-				double aimZ = this.targetPlayer.posZ + (toX / norm) * sway;
+				double aimX = this.targetEntity.posX + (-toZ / norm) * sway;
+				double aimZ = this.targetEntity.posZ + (toX / norm) * sway;
 
 				setFlightFlag(2, ((this.ticksExisted + this.getEntityId()) % 70) > 40);
 				steerFlyToward(aimX, flyY, aimZ, 0.34D * MOBILITY_MULT, 0.11D * MOBILITY_MULT);
@@ -290,20 +343,20 @@ public class EntityCorroShrike extends EntityEuropaFlier {
 				return;
 			}
 			this.distantApproach = false;
-			double flyY = Math.max(this.targetPlayer.posY + this.orbitHeightOffset, EuropaLostMode.SEA_LEVEL + 10.0D);
-			steerFlyToward(this.targetPlayer.posX, flyY, this.targetPlayer.posZ,
+			double flyY = Math.max(this.targetEntity.posY + this.orbitHeightOffset, EuropaLostMode.SEA_LEVEL + 10.0D);
+			steerFlyToward(this.targetEntity.posX, flyY, this.targetEntity.posZ,
 					0.42D * MOBILITY_MULT, 0.16D * MOBILITY_MULT);
 			applyFlockSeparation(phaseSlot);
 			return;
 		}
 		this.distantApproach = false;
 
-		// 5. 玩家仍在室内/建筑掩体中：不再啄墙破坏方块，整群在玩家上空附近高低错落盘旋徘徊，等待玩家出来！
+		// 5. 猎物仍在室内/掩体中：整群在上空高低错落盘旋盯防
 		this.patrolAngle += this.orbitDir * (0.068D * MOBILITY_MULT);
 		double radWave = this.orbitRadius + Math.sin(this.patrolAngle * 1.5D + (this.getEntityId() & 7)) * 2.2D;
-		double tx = this.targetPlayer.posX + Math.cos(this.patrolAngle) * radWave;
-		double tz = this.targetPlayer.posZ + Math.sin(this.patrolAngle) * radWave;
-		double baseHoverY = Math.max(this.targetPlayer.posY + this.orbitHeightOffset, EuropaLostMode.SEA_LEVEL + 10.0D);
+		double tx = this.targetEntity.posX + Math.cos(this.patrolAngle) * radWave;
+		double tz = this.targetEntity.posZ + Math.sin(this.patrolAngle) * radWave;
+		double baseHoverY = Math.max(this.targetEntity.posY + this.orbitHeightOffset, EuropaLostMode.SEA_LEVEL + 10.0D);
 		double ty = baseHoverY + Math.sin(this.patrolAngle * 2.0D + (this.getEntityId() & 15)) * 1.8D;
 
 		setFlightFlag(2, ((this.ticksExisted + this.getEntityId() * 11) % 64) > 40);
