@@ -747,6 +747,22 @@ public class BrewVatHandler extends TemplateRecipeHandler {
 				tr("mnga.brew.vat_nei.sum.any_1d"),
 				tr("mnga.brew.vat_nei.note.anhydrous_ethanol"));
 
+		ItemStack depletedLeadPellet = ModItems.pellet_rtg_depleted != null
+				? new ItemStack(ModItems.pellet_rtg_depleted, 1,
+						com.hbm.items.machine.ItemRTGPelletDepleted.DepletedRTGMaterial.LEAD.ordinal()) : null;
+		addCatalogVatBrew(list, "快速衰变",
+				fluidList(ModFluids.TRANSURANIC_WASTE_MIX.type, ModFluids.DECAY_MUON_VAPOR.type),
+				Arrays.<List<ItemStack>>asList(
+						stackList(
+								safeItem(com.makentmgreatagain.init.ModItems.pellet_tc388),
+								safeItem(ModItems.pellet_rtg_americium),
+								safeItem(ModItems.pellet_rtg_radium),
+								depletedLeadPellet,
+								safeItem(com.makentmgreatagain.init.ModItems.tachyon_capsule))),
+				allVats(),
+				tr("mnga.brew.vat_nei.sum.any_1d"),
+				tr("mnga.brew.vat_nei.note.rapid_decay"));
+
 		return list;
 	}
 

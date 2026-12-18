@@ -280,6 +280,27 @@ public class ModRecipes {
 					'R', "ingotRubber",
 					'M', com.hbm.items.ModItems.motor));
 		}
+		// 酸雨核心集液器 & 导流集雨网板（耐酸橡胶体系有序合成）
+		if(ModBlocks.acid_rain_collector != null && ModItems.shell_rubber != null && ModItems.tank_rubber != null) {
+			GameRegistry.addRecipe(new ShapedOreRecipe(
+					new ItemStack(ModBlocks.acid_rain_collector, 1),
+					"GGG",
+					"STS",
+					"RPR",
+					'G', Blocks.iron_bars,
+					'S', ModItems.shell_rubber,
+					'T', ModItems.tank_rubber,
+					'R', "ingotRubber",
+					'P', "plateSteel"));
+		}
+		if(ModBlocks.rain_catchment_mesh != null) {
+			GameRegistry.addRecipe(new ShapedOreRecipe(
+					new ItemStack(ModBlocks.rain_catchment_mesh, 6),
+					"GGG",
+					"RRR",
+					'G', Blocks.iron_bars,
+					'R', "ingotRubber"));
+		}
 		// 多用途大气采集机（耐酸橡胶机身：橡胶马达 + 橡胶罐 + 橡胶锭）
 		if(ModBlocks.machine_selective_intake != null
 				&& com.hbm.blocks.ModBlocks.steel_grate != null

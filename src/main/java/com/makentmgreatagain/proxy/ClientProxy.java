@@ -248,6 +248,9 @@ public class ClientProxy extends CommonProxy {
                 com.makentmgreatagain.europa.entity.EntityEuropaSpike.class,
                 new com.makentmgreatagain.client.RenderEuropaSpike());
         cpw.mods.fml.client.registry.RenderingRegistry.registerEntityRenderingHandler(
+                com.makentmgreatagain.europa.entity.EntityCentipedeAcidSpit.class,
+                new com.makentmgreatagain.client.RenderCentipedeAcidSpit());
+        cpw.mods.fml.client.registry.RenderingRegistry.registerEntityRenderingHandler(
                 com.makentmgreatagain.europa.entity.EntitySilicaWheel.class,
                 new com.makentmgreatagain.client.RenderSilicaWheel());
         cpw.mods.fml.client.registry.RenderingRegistry.registerEntityRenderingHandler(
@@ -450,6 +453,10 @@ public class ClientProxy extends CommonProxy {
                 cpw.mods.fml.client.registry.RenderingRegistry.getNextAvailableRenderId();
         cpw.mods.fml.client.registry.RenderingRegistry.registerBlockHandler(new com.makentmgreatagain.client.RenderElectricFence());
         cpw.mods.fml.client.registry.RenderingRegistry.registerBlockHandler(new com.makentmgreatagain.client.RenderElectricFencePost());
+        // 酸雨核心集液器 & 导流集雨网板：顶面 HBM CTM + 非 CTM 侧面与底部接口
+        com.makentmgreatagain.europa.BlockAcidRainCollector.renderID =
+                cpw.mods.fml.client.registry.RenderingRegistry.getNextAvailableRenderId();
+        cpw.mods.fml.client.registry.RenderingRegistry.registerBlockHandler(new com.makentmgreatagain.client.RenderRainCollectorBlock());
 
         // 投送中继节点（普通 32 格 + 高级 128 格）：6方向贴面全向光学中继器
         com.makentmgreatagain.client.RenderDeliveryRelay deliveryRelayRenderer = new com.makentmgreatagain.client.RenderDeliveryRelay();

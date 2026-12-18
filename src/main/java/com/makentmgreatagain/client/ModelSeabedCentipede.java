@@ -93,7 +93,7 @@ public class ModelSeabedCentipede extends ModelBase {
 		this.headRoot.addChild(this.headCrown);
 
 		this.headNeck = new ModelRenderer(this, 82, 36);
-		this.headNeck.addBox(-4.0F, -1.4F, 2.0F, 8, 4, 6);
+		this.headNeck.addBox(-3.0F, -1.2F, 2.5F, 6, 3, 3);
 		this.headNeck.setRotationPoint(0.0F, 0.2F, 0.5F);
 		this.headRoot.addChild(this.headNeck);
 

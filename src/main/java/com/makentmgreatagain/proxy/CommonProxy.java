@@ -103,6 +103,9 @@ public class CommonProxy {
         cpw.mods.fml.common.registry.EntityRegistry.registerModEntity(
                 com.makentmgreatagain.herosword.EntityHeroPhantomSword.class,
                 "mnga_hero_phantom_sword", 19, MakeNTMGreatAgain.instance, 96, 2, true);
+        cpw.mods.fml.common.registry.EntityRegistry.registerModEntity(
+                com.makentmgreatagain.europa.entity.EntityCentipedeAcidSpit.class,
+                "mnga_centipede_acid_spit", 20, MakeNTMGreatAgain.instance, 80, 2, true);
     }
 
     /** 主初始化：注册本模组自己的合成配方（原版工作台配方，不依赖 HBM）。 */
@@ -326,6 +329,7 @@ public class CommonProxy {
     public void serverStarting(FMLServerStartingEvent event) {
         event.registerServerCommand(new com.makentmgreatagain.europa.CommandEuropaStorm());
         event.registerServerCommand(new com.makentmgreatagain.europa.CommandEuropaDrop());
+        event.registerServerCommand(new com.makentmgreatagain.europa.CommandEuropaTide());
     }
 
     /**

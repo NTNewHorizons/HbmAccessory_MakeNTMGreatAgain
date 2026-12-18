@@ -117,6 +117,12 @@ public class ItemIndustrialBottle extends Item {
 	private IIcon iconBigSmokeLiquid;
 	@SideOnly(Side.CLIENT)
 	private IIcon iconBigSmokeLabel;
+	@SideOnly(Side.CLIENT)
+	private IIcon iconRapidDecayBase;
+	@SideOnly(Side.CLIENT)
+	private IIcon iconRapidDecayLiquid;
+	@SideOnly(Side.CLIENT)
+	private IIcon iconRapidDecayLabel;
 
 	public ItemIndustrialBottle() {
 		setHasSubtypes(true);
@@ -193,6 +199,9 @@ public class ItemIndustrialBottle extends Item {
 		iconBigSmokeBase = reg.registerIcon(MakeNTMGreatAgain.MODID + ":industrial_bottle_bigsmoke_base");
 		iconBigSmokeLiquid = reg.registerIcon(MakeNTMGreatAgain.MODID + ":industrial_bottle_bigsmoke_liquid");
 		iconBigSmokeLabel = reg.registerIcon(MakeNTMGreatAgain.MODID + ":industrial_bottle_bigsmoke_label");
+		iconRapidDecayBase = reg.registerIcon(MakeNTMGreatAgain.MODID + ":industrial_bottle_rapid_decay_base");
+		iconRapidDecayLiquid = reg.registerIcon(MakeNTMGreatAgain.MODID + ":industrial_bottle_rapid_decay_liquid");
+		iconRapidDecayLabel = reg.registerIcon(MakeNTMGreatAgain.MODID + ":industrial_bottle_rapid_decay_label");
 		this.itemIcon = iconBase;
 	}
 
@@ -220,6 +229,10 @@ public class ItemIndustrialBottle extends Item {
 		return data != null && !data.blindLabel && "9号套餐".equals(data.autoName);
 	}
 
+	private static boolean isRapidDecay(BrewData data) {
+		return data != null && !data.blindLabel && "快速衰变".equals(data.autoName);
+	}
+
 	@Override
 	@SideOnly(Side.CLIENT)
 	public IIcon getIcon(ItemStack stack, int pass) {
@@ -234,6 +247,11 @@ public class ItemIndustrialBottle extends Item {
 				if(pass == 2) return iconBigSmokeLabel;
 				return iconBigSmokeBase;
 			}
+			if(isRapidDecay(data)) {
+				if(pass == 1) return iconRapidDecayLiquid;
+				if(pass == 2) return iconRapidDecayLabel;
+				return iconRapidDecayBase;
+			}
 		}
 		return getIconFromDamageForRenderPass(stack != null ? stack.getItemDamage() : 0, pass);
 	}
@@ -246,7 +264,7 @@ public class ItemIndustrialBottle extends Item {
 		if(data == null) return pass == 1 ? 0xD99A3B : 0xC8A24A;
 		if(data.blindLabel) return 0xFFFFFF;
 		if(pass == 1) return data.color;
-		if(isBigSmoke(data)) return 0xFFFFFF;
+		if(isBigSmoke(data) || isRapidDecay(data)) return 0xFFFFFF;
 		return data.sealColor;
 	}
 
@@ -553,6 +571,11 @@ public class ItemIndustrialBottle extends Item {
 		case 3: return "III";
 		case 4: return "IV";
 		case 5: return "V";
+		case 6: return "VI";
+		case 7: return "VII";
+		case 8: return "VIII";
+		case 9: return "IX";
+		case 10: return "X";
 		default: return Integer.toString(n);
 		}
 	}
@@ -1270,7 +1293,7 @@ public class ItemIndustrialBottle extends Item {
 				ContaminationUtil.contaminate(player, HazardType.RADIATION, ContaminationType.CREATIVE,
 						Math.min(20_000.0F, d.hazRadiation * 2.0F));
 			}
-			if(d.hazRadiation >= 1.0F || d.residualRad >= 10.0F) {
+			if(!"快速衰变".equals(d.autoName) && (d.hazRadiation >= 1.0F || d.residualRad >= 10.0F)) {
 				float leakRad = Math.min(20_000.0F, d.hazRadiation * 0.5F + d.residualRad * 0.35F);
 				if(leakRad > 0.05F) {
 					ChunkRadiationManager.proxy.incrementRad(world,

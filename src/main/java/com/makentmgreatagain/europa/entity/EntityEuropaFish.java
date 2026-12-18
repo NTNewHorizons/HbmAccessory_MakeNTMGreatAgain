@@ -30,7 +30,7 @@ import net.minecraft.world.World;
  *   <li>当前阶段不产生任何掉落物（待后续欧罗巴专属生物油线接入）。</li>
  * </ul>
  */
-public abstract class EntityEuropaFish extends EntityWaterMob {
+public abstract class EntityEuropaFish extends EntityWaterMob implements IVomitResistant {
 
 	/** DataWatcher 16: 状态标志位 (bit 0 = 逃窜/激怒加速，bit 1 = 咬合/攻击动作) */
 	protected static final int DW_STATE_FLAGS = 16;
@@ -260,55 +260,65 @@ public abstract class EntityEuropaFish extends EntityWaterMob {
 		boolean inLiquid = isInSuitableLiquid();
 
 		if(!this.worldObj.isRemote) {
-			// 海中定期净化一切残留负面药水（如旧存档或第三方强行写入的中毒/凋零）与 HBM 辐射/污染累积，彻底杜绝无故掉血与毒雾漩涡
-			if(((this.ticksExisted + this.getEntityId()) % 20) == 0 && isInAcidSeawater()) {
-				this.setAir(300);
-				if(this.isBurning()) this.extinguish();
-				clearNegativePotionsAndHbmHazards();
-			}
+			if(!this.isEntityAlive() || this.deathTime > 0) {
+				setStateFlag(1, false);
+				setStateFlag(2, false);
+				this.motionX *= 0.82D;
+				this.motionZ *= 0.82D;
+				if(inLiquid) {
+					this.motionY *= 0.85D;
+				}
+			} else {
+				// 海中定期净化一切残留负面药水（如旧存档或第三方强行写入的中毒/凋零）与 HBM 辐射/污染累积，彻底杜绝无故掉血与毒雾漩涡
+				if(((this.ticksExisted + this.getEntityId()) % 20) == 0 && isInAcidSeawater()) {
+					this.setAir(300);
+					if(this.isBurning()) this.extinguish();
+					clearNegativePotionsAndHbmHazards();
+				}
 
-			// 错峰每 2 秒检测一次原生生态位匹配度（降低多鱼同帧扫描开销）：离开对应环境超过 5 秒后缓慢扣血致死
-			if(((this.ticksExisted + this.getEntityId()) % 40) == 0) {
-				this.cachedInNativeHabitat = isInNativeHabitat();
-				if(this.cachedInNativeHabitat) {
-					if(this.habitatStressTicks > 0) {
-						this.habitatStressTicks = Math.max(0, this.habitatStressTicks - 80);
-					}
-				} else {
-					this.habitatStressTicks += 40;
-					if(this.habitatStressTicks >= 100) {
-						this.attackEntityFrom(DamageSource.starve, 1.0F);
+				// 错峰每 2 秒检测一次原生生态位匹配度（降低多鱼同帧扫描开销）：离开对应环境超过 5 秒后缓慢扣血致死
+				if(((this.ticksExisted + this.getEntityId()) % 40) == 0) {
+					this.cachedInNativeHabitat = isInNativeHabitat();
+					if(this.cachedInNativeHabitat) {
+						if(this.habitatStressTicks > 0) {
+							this.habitatStressTicks = Math.max(0, this.habitatStressTicks - 80);
+						}
+					} else {
+						this.habitatStressTicks += 40;
+						if(this.habitatStressTicks >= 100) {
+							this.attackEntityFrom(DamageSource.starve, 1.0F);
+						}
 					}
 				}
-			}
 
-			if(inLiquid) {
-				this.fallDistance = 0.0F;
-				double desiredSpeed = updateAquaticBehavior();
-				if(desiredSpeed <= 0.0D) desiredSpeed = getCruiseSpeed();
+				if(inLiquid) {
+					this.fallDistance = 0.0F;
+					double desiredSpeed = updateAquaticBehavior();
+					if(desiredSpeed <= 0.0D) desiredSpeed = getCruiseSpeed();
 
-				applyObstacleAndDepthAvoidance();
-				normalizeSwimDir();
+					applyObstacleAndDepthAvoidance();
+					normalizeSwimDir();
 
-				double resp = getTurnResponsiveness();
-				double targetVX = this.swimDirX * desiredSpeed;
-				double targetVY = this.swimDirY * desiredSpeed;
-				double targetVZ = this.swimDirZ * desiredSpeed;
+					double resp = getTurnResponsiveness();
+					double targetVX = this.swimDirX * desiredSpeed;
+					double targetVY = this.swimDirY * desiredSpeed;
+					double targetVZ = this.swimDirZ * desiredSpeed;
 
-				this.motionX += (targetVX - this.motionX) * resp;
-				this.motionY += (targetVY - this.motionY) * resp;
-				this.motionZ += (targetVZ - this.motionZ) * resp;
+					this.motionX += (targetVX - this.motionX) * resp;
+					this.motionY += (targetVY - this.motionY) * resp;
+					this.motionZ += (targetVZ - this.motionZ) * resp;
 
-				updateYawFromMotion();
-			} else {
-				setStateFlag(1, false);
-				// 搁浅在陆地上时偶尔挣扎弹跳
-				if(this.onGround && this.rand.nextInt(18) == 0) {
-					this.motionY = 0.26D;
-					this.motionX += (this.rand.nextDouble() - 0.5D) * 0.18D;
-					this.motionZ += (this.rand.nextDouble() - 0.5D) * 0.18D;
-					this.rotationYaw += (this.rand.nextFloat() - 0.5F) * 70.0F;
-					this.worldObj.playSoundAtEntity(this, "liquid.splash", 0.25F, 1.3F + this.rand.nextFloat() * 0.3F);
+					updateYawFromMotion();
+				} else {
+					setStateFlag(1, false);
+					// 搁浅在陆地上时偶尔挣扎弹跳
+					if(this.onGround && this.rand.nextInt(18) == 0) {
+						this.motionY = 0.26D;
+						this.motionX += (this.rand.nextDouble() - 0.5D) * 0.18D;
+						this.motionZ += (this.rand.nextDouble() - 0.5D) * 0.18D;
+						this.rotationYaw += (this.rand.nextFloat() - 0.5F) * 70.0F;
+						this.worldObj.playSoundAtEntity(this, "liquid.splash", 0.25F, 1.3F + this.rand.nextFloat() * 0.3F);
+					}
 				}
 			}
 		}

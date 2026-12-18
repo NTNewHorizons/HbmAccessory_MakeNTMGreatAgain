@@ -407,6 +407,9 @@ public final class BrewLocalization {
 		reg("无水乙醇", "Anhydrous Ethanol");
 		reg("99.5°纯醇", "99.5% Pure Alcohol");
 		reg("高纯脱水", "Dehydrated");
+		reg("快速衰变", "Rapid Decay");
+		reg("荧光绿衰变", "Fluorescent Green Decay");
+		reg("乌鸦封标", "Raven Seal");
 		reg("绵密冰泡", "Frosty Foam");
 		reg("柔润微甜", "Silky Sweet");
 		reg("紫罗兰香", "Violet Aroma");

@@ -41,7 +41,7 @@ import net.minecraft.world.World;
  *   <li><b>产硅掉落（方案 B）</b>：击杀掉落 4~6 硅晶锭 + 4~6 高纯硅晶甲片（甲片粉碎/熔炼得 2 硅晶锭，化工厂/电弧炉精炼得 4 硅晶锭）。</li>
  * </ul>
  */
-public class EntitySilicaWheel extends EntityMob {
+public class EntitySilicaWheel extends EntityMob implements IVomitResistant {
 
 	public static final byte STATE_CRUISE = 0;
 	public static final byte STATE_WINDUP = 1;

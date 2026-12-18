@@ -17,6 +17,7 @@ public class EntityCentipedePart extends EntityDragonPart {
 
 	public final int segmentIndex;
 	private final EntitySeabedCentipede owner;
+	public boolean active = true;
 
 	public EntityCentipedePart(EntitySeabedCentipede owner, int segmentIndex, float width, float height) {
 		super(owner, "segment_" + segmentIndex, width, height);
@@ -25,9 +26,19 @@ public class EntityCentipedePart extends EntityDragonPart {
 		this.preventEntitySpawning = false;
 	}
 
+	public void setPartSize(float width, float height) {
+		this.setSize(width, height);
+	}
+
 	@Override
 	public boolean canBeCollidedWith() {
-		return this.owner != null && this.owner.isEntityAlive();
+		return this.active && this.isEntityAlive();
+	}
+
+	@Override
+	public boolean isEntityAlive() {
+		return this.active && !this.isDead && this.owner != null && !this.owner.isDead
+				&& this.owner.isEntityAlive() && this.owner.deathTime <= 0;
 	}
 
 	@Override

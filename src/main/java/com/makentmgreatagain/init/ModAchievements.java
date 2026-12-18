@@ -23,9 +23,8 @@ import net.minecraftforge.common.AchievementPage;
  * 没被页面收录（掉进原版 Minecraft 页）、在客户端触发（无效）、
  * 给多来源产物挂硬前置（1.7.10 前置是硬门槛，走另一条线的玩家永远点不亮）。</p>
  *
- * <p>坐标一格 24px，列右行下，可写负数。连线是「先横后竖」的折线，别让别的图标挡在路径上。
- * 本表布局：{@code (0,0) 芜！→ (1,0) 这是什么能喝吗？}，支线挂 (1,-1)、(1,2)、(3,1)，
- * 其余一律独立树根。</p>
+ * <p>坐标一格 24px，列右行下，可写负数。参照 HBM 原版 2~3 格舒展步长按象限分区：
+ * 中轴向右为白钨湿法主线与海水冶金区，左上为巨型工业与材料/环境泵区，正下为欧罗巴失联区，左下为核与光及彩蛋区。</p>
  */
 public final class ModAchievements {
 
@@ -61,11 +60,17 @@ public final class ModAchievements {
     public static Achievement pump_overworked;    // 吃力不讨好
     public static Achievement sea_dredge;         // 海底捞
     public static Achievement big_is_good;        // 大就是好
+    public static Achievement good_is_big;        // 好就是大（火电站）
     public static Achievement absolute_zero;      // 绝对零度
     public static Achievement helicopter;         // MAN！
     public static Achievement pump_strike;        // 她罢工了（隐藏：未解锁时标题与描述都是 ???）
     public static Achievement helicopter_elements; // HeLiCoPtEr
     public static Achievement ruin_estate;        // 遗迹房地产
+
+    // ---- 欧罗巴失联 ----
+    public static Achievement acid_rain_harvest;  // 老天爷赏酸吃
+    public static Achievement acid_sea_dredge;    // 这也是海底捞吗？
+    public static Achievement gull_fries;         // 去码头整点薯条
 
     // ---- 核与光 ----
     public static Achievement zero_roentgen;      // 0伦琴
@@ -118,107 +123,98 @@ public final class ModAchievements {
         if (initialized) return;
         initialized = true;
 
-        // ── 白钨矿湿法主线：矿 → 钨酸 ──
+        // ==========================================================================
+        // 1. 中轴向右：白钨矿湿法主线与浸出渣链（3 格水平 / 2 格垂直步长，对标 HBM 原版）
+        // ==========================================================================
         scheelite_mined = ach("mnga_scheelite_mined", 0, 0, blockStack(ModBlocks.ore_scheelite), null);
-        scheelite_acid = ach("mnga_scheelite_acid", 1, 0, itemStack(ModItems.tungstic_acid), scheelite_mined);
-
-        // 独立树根：钨粉还有原版钨矿、钨晶碎裂等来源，挂硬前置会锁死别的路线。
-        tungsten_carbide = ach("mnga_tungsten_carbide", 2, 0,
-                itemStack(com.hbm.items.ModItems.ingot_tungsten_carbide), null).setSpecial();
-
-        // ── 支线一：把矿石丢进熔炉，烧完什么也没有 ──
-        nothing_smelt = ach("mnga_nothing_smelt", 1, -1,
+        nothing_smelt = ach("mnga_nothing_smelt", 0, -2,
                 itemStack(com.hbm.items.ModItems.nothing), scheelite_mined);
-
-        // ── 支线二：累计挖 300 块 ──
-        scheelite_300 = ach("mnga_scheelite_300", 0, 1, blockStack(ModBlocks.ore_scheelite), scheelite_mined);
-
-        // ── 支线三：废酸闭环（16 份钨酸 ≈ 10,000 mB 废酸），放在钨酸正下方两格 ──
-        waste_acid = ach("mnga_waste_acid", 1, 2,
+        scheelite_300 = ach("mnga_scheelite_300", 0, 2, blockStack(ModBlocks.ore_scheelite), scheelite_mined);
+        scheelite_acid = ach("mnga_scheelite_acid", 3, 0, itemStack(ModItems.tungstic_acid), scheelite_mined);
+        waste_acid = ach("mnga_waste_acid", 3, 2,
                 fluidStack(ModFluids.WASTE_ACID.id), scheelite_acid);
-
-        // ── 浸出渣处理链：铍精矿只有 R1/R2 一个来源，前置成立 ──
-        beryllium_conc = ach("mnga_beryllium_conc", 3, 1,
+        beryllium_conc = ach("mnga_beryllium_conc", 3, -2,
                 itemStack(ModItems.beryllium_concentrate), scheelite_acid);
-
+        // 独立树根：钨粉还有原版钨矿、钨晶碎裂等来源，挂硬前置会锁死别的路线。
+        tungsten_carbide = ach("mnga_tungsten_carbide", 6, 0,
+                itemStack(com.hbm.items.ModItems.ingot_tungsten_carbide), null).setSpecial();
         // 独立树根：白砷另有 ISP 脱砷浸出、含砷金矿渣焙烧两个来源。
-        arsenic_cake = ach("mnga_arsenic_cake", 4, 1,
+        arsenic_cake = ach("mnga_arsenic_cake", 6, -2,
                 itemStack(ModItems.arsenic_trioxide), null);
-
         // 砷粒唯一的来源是 ⑪ 砷化氢热分解，输入就有白砷，这条硬前置是真的必然。
-        arsenic_nugget = ach("mnga_arsenic_nugget", 5, 1,
+        arsenic_nugget = ach("mnga_arsenic_nugget", 9, -2,
                 itemStack(com.hbm.items.ModItems.nugget_arsenic), arsenic_cake);
 
-        // ── 海水线：独立树，海水不是白钨的产物 ──
-        seawater = ach("mnga_seawater", 7, 0, blockStack(ModBlocks.environment_pump), null);
+        // ==========================================================================
+        // 2. 右下：海水、冶金与深海采集区（菱形舒展排布，与主线留白）
+        // ==========================================================================
+        seawater = ach("mnga_seawater", 6, 3, blockStack(ModBlocks.environment_pump), null);
+        chlorine = ach("mnga_chlorine", 8, 2, fluidStack(com.hbm.inventory.fluid.Fluids.CHLORINE.getID()), null);
+        lithium = ach("mnga_lithium", 8, 4, itemStack(com.hbm.items.ModItems.powder_lithium), null);
+        zinc = ach("mnga_zinc", 10, 3, itemStack(ModItems.powder_zinc_isp), null);
+        sea_dredge = ach("mnga_sea_dredge", 6, 5, blockStack(ModBlocks.deep_sea_nodule), null);
 
-        // 氯、锂各自成根：氯能由「水 + 盐粉」电解得到，锂走吸附线，两条都不碰对方。
-        chlorine = ach("mnga_chlorine", 8, 0, fluidStack(com.hbm.inventory.fluid.Fluids.CHLORINE.getID()), null);
-        lithium = ach("mnga_lithium", 9, 0, itemStack(com.hbm.items.ModItems.powder_lithium), null);
-
-        // ── 铅锌线：独立树 ──
-        zinc = ach("mnga_zinc", 4, 4, itemStack(ModItems.powder_zinc_isp), null);
-
-        // ── 彩蛋：各成一根，不串父子（否则会互相要求前置） ──
-        hover = ach("mnga_hover", 0, 4, itemStack(ModItems.hover_jetpack), null);
-        escape_abyss = ach("mnga_escape_abyss", 1, 4, itemStack(ModItems.cigarette_drx), null).setSpecial();
-
-        // 泡在自己电的那摊水里会被回灌电一下：纯彩蛋，独立一棵树
-        fork_shock = ach("mnga_fork_shock", 2, 4, itemStack(ModItems.electric_fork), null);
-
-        // ── 机制彩蛋：环境泵被架到超出高度带 10 档还在转（产出减半、耗电 5.25 倍）──
-        // 高空没有识别到介质，会落到兜底的抽水档，所以这台泵一定转得起来。
-        pump_overworked = ach("mnga_pump_overworked", 7, 6, blockStack(ModBlocks.environment_pump), null);
-
-        // ── 机制彩蛋：深海结核、大型机器、氦锭、耐摔合金（各自成根，互不前置）──
-        sea_dredge = ach("mnga_sea_dredge", 0, 5, blockStack(ModBlocks.deep_sea_nodule), null);
-        big_is_good = ach("mnga_big_is_good", 2, 5,
+        // ==========================================================================
+        // 3. 左上与左中：巨型工业、奇特材料与环境泵整活区（按成对主题分组）
+        // ==========================================================================
+        // 巨型机器双子星：「大就是好」×「好就是大」
+        big_is_good = ach("mnga_big_is_good", -4, -3,
                 blockStack(ModBlocks.machine_large_catalytic_chemical_factory), null);
-        absolute_zero = ach("mnga_absolute_zero", 4, 5, itemStack(ModItems.ingot_helium), null);
-        helicopter = ach("mnga_helicopter", 6, 5, itemStack(ModItems.ingot_helicopter), null);
+        good_is_big = ach("mnga_good_is_big", -4, -1,
+                blockStack(ModBlocks.large_thermal_power_station), null);
 
-        // ── 「她罢工了」：环境泵被架到 20 档以上，产出归零、机器直接停机 ──
-        // 隐藏成就：没解锁时界面里标题和描述都是 ???（见 HiddenAchievement）。
-        // 独立树根 —— 不挂 pump_overworked 前置，否则没解锁「吃力不讨好」的玩家永远点不亮它。
-        pump_strike = new HiddenAchievement("mnga_pump_strike", 7, 7,
+        // 奇特材料：液氦 & 耐摔合金双连
+        absolute_zero = ach("mnga_absolute_zero", -7, -3, itemStack(ModItems.ingot_helium), null);
+        helicopter = ach("mnga_helicopter", -7, -1, itemStack(ModItems.ingot_helicopter), null);
+        helicopter_elements = ach("mnga_helicopter_elements", -9, -1,
+                itemStack(ModItems.ingot_helicopter), null).setSpecial();
+
+        // 环境泵折磨双连：「吃力不讨好」×「她罢工了」（隐藏）
+        pump_overworked = ach("mnga_pump_overworked", -4, 1, blockStack(ModBlocks.environment_pump), null);
+        pump_strike = new HiddenAchievement("mnga_pump_strike", -4, 3,
                 blockStack(ModBlocks.environment_pump), null)
                 .initIndependentStat().setSpecial().registerStat();
 
-        // ── 「HeLiCoPtEr」：穿全套耐摔合金，且背包里同时有锭/板/线/螺栓/管/壳六种形态 ──
-        helicopter_elements = ach("mnga_helicopter_elements", 6, 7,
-                itemStack(ModItems.ingot_helicopter), null).setSpecial();
+        // ==========================================================================
+        // 4. 正下方：欧罗巴失联专区（2 格步长横排，右侧与「海底捞」遥相呼应）
+        // ==========================================================================
+        acid_rain_harvest = ach("mnga_acid_rain_harvest", 0, 5,
+                blockStack(ModBlocks.acid_rain_collector), null);
+        acid_sea_dredge = ach("mnga_acid_sea_dredge", 2, 5,
+                itemStack(ModItems.electric_fork), null);
+        gull_fries = ach("mnga_gull_fries", 4, 5,
+                itemStack(ModItems.gull_whistle), null);
 
-        // ── 「遗迹房地产」：在下界的日落六号内部放一张床 ──
-        ruin_estate = ach("mnga_ruin_estate", 0, 7,
-                itemStack(net.minecraft.init.Items.bed), null).setSpecial();
-
-        // ── 核与光：四条独立树根（核爆、种植站、核心、X 晶体互不相干，不挂前置）──
-        // 「0伦琴」：可控核爆炸发生器第一次响。这台机器只放音效和震屏，一滴辐射都不产生。
-        zero_roentgen = ach("mnga_zero_roentgen", 0, 8,
+        // ==========================================================================
+        // 5. 左下方：核与光（y=5）及探索彩蛋（y=7）（统一 2 格步长，借鉴 HBM 底部进度条）
+        // ==========================================================================
+        zero_roentgen = ach("mnga_zero_roentgen", -8, 5,
                 itemStack(ModNukeCores.get("u235")), null).setSpecial();
-
-        // 「日光灯」：工业种植站收下一朵向日葵 —— 它靠 GrowLights 长，压根晒不到太阳。
-        fluorescent = ach("mnga_fluorescent", 1, 8,
+        fluorescent = ach("mnga_fluorescent", -6, 5,
                 new ItemStack(net.minecraft.init.Blocks.double_plant, 1, 0), null);
-
-        // 「小馋猫」：十种可食用核心各吃一遍（计数见 onCoreEaten）
-        glutton = ach("mnga_glutton", 2, 8,
+        greenhouse = ach("mnga_greenhouse", -4, 5,
+                itemStack(ModItems.crystal_xen), null);
+        glutton = ach("mnga_glutton", -2, 5,
                 itemStack(ModNukeCores.get("pu239")), null).setSpecial();
 
-        // 「温室」：把一颗临熟的 X 晶体喂到成熟，此前它得在 600 伦琴以上的环境里长
-        greenhouse = ach("mnga_greenhouse", 3, 8,
-                itemStack(ModItems.crystal_xen), null);
+        hover = ach("mnga_hover", -8, 7, itemStack(ModItems.hover_jetpack), null);
+        fork_shock = ach("mnga_fork_shock", -6, 7, itemStack(ModItems.electric_fork), null);
+        escape_abyss = ach("mnga_escape_abyss", -4, 7, itemStack(ModItems.cigarette_drx), null).setSpecial();
+        ruin_estate = ach("mnga_ruin_estate", -2, 7,
+                itemStack(net.minecraft.init.Items.bed), null).setSpecial();
 
         // ── 页面：漏掉的成就会掉进默认的 "Minecraft" 页，新增时务必加到这里 ──
         AchievementPage.registerAchievementPage(new AchievementPage(PAGE_NAME,
                 scheelite_mined, scheelite_acid, tungsten_carbide, nothing_smelt, scheelite_300,
                 waste_acid, beryllium_conc, arsenic_cake, arsenic_nugget,
-                seawater, chlorine, lithium, zinc, hover, escape_abyss, fork_shock,
-                pump_overworked, sea_dredge, big_is_good, absolute_zero, helicopter,
-                pump_strike, helicopter_elements, ruin_estate,
-                zero_roentgen, fluorescent, glutton, greenhouse));
+                seawater, chlorine, lithium, zinc, sea_dredge,
+                big_is_good, good_is_big, absolute_zero, helicopter, helicopter_elements,
+                pump_overworked, pump_strike,
+                acid_rain_harvest, acid_sea_dredge, gull_fries,
+                zero_roentgen, fluorescent, greenhouse, glutton,
+                hover, fork_shock, escape_abyss, ruin_estate));
 
-        MakeNTMGreatAgain.LOG.info("[MNGA] 已注册成就页 " + PAGE_NAME + "，共 28 条");
+        MakeNTMGreatAgain.LOG.info("[MNGA] 已注册成就页 " + PAGE_NAME + "，共 32 条");
     }
 
     /**

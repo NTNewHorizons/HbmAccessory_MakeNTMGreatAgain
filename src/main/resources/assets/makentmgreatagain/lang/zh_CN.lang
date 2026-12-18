@@ -20,6 +20,7 @@ item.alloy_plate_reborn.name=高级合金胸甲
 item.alloy_legs_reborn.name=高级合金护腿
 item.alloy_boots_reborn.name=高级合金靴子
 item.alloy_pickaxe_reborn.name=高级合金镐
+item.alloy_pickaxe_reborn.desc=1000万以内最好的工具(大嘘)
 item.alloy_axe_reborn.name=高级合金斧
 item.alloy_shovel_reborn.name=高级合金锹
 item.alloy_hoe_reborn.name=高级合金锄
@@ -777,6 +778,18 @@ achievement.mnga_glutton.desc=吃遍 10 种可食用核心。
 
 achievement.mnga_greenhouse=温室
 achievement.mnga_greenhouse.desc=维持 600 伦琴。
+
+achievement.mnga_good_is_big=好就是大
+achievement.mnga_good_is_big.desc=放下火电站。烟囱不够粗，心里不踏实。
+
+achievement.mnga_acid_rain_harvest=老天爷赏酸吃
+achievement.mnga_acid_rain_harvest.desc=别人求雨求丰收，你求雨求硫酸。
+
+achievement.mnga_acid_sea_dredge=这也是海底捞吗？
+achievement.mnga_acid_sea_dredge.desc=在欧罗巴酸海里电鱼，汤底有点烧嘴。
+
+achievement.mnga_gull_fries=去码头整点薯条
+achievement.mnga_gull_fries.desc=原来宠物也要打工。
 
 # ---- 电锅炉(移植原版) ----
 tile.machine_boiler_electric_off.name=电锅炉
@@ -1775,6 +1788,8 @@ mnga.brew.guide.yuzusoft=洗矿废水(采矿废液) + 铀坯料 + 电离粒子 +
 mnga.brew.guide.yuzusoft.dial=任意路线 | 铀子厨特调 | Ciallo～
 mnga.brew.guide.anhydrous_ethanol=仅限纯乙醇基底（可投固体，混入其他液体即失效）
 mnga.brew.guide.anhydrous_ethanol.dial=任意路线 | 纯乙醇 | 不可混液
+mnga.brew.guide.rapid_decay=超重核废混液/衰变μ子气(任一或多种) + Tx-388/镅-241/镭-226/枯竭铅靶丸/快子胶囊(任一或多种)
+mnga.brew.guide.rapid_decay.dial=任意路线 | 快速衰变 | 速度III + 急迫VI (30分) + 200 RAD
 mnga.brew.drink.zhapi=这个%s扎啤吧，明天又有得笑了。
 
 # ---- 模块化精馏塔 ----
@@ -2046,6 +2061,7 @@ mnga.brew.vat_nei.note.general_ferment=成酒后继续盖盖可逐日陈化提�
 mnga.brew.vat_nei.note.big_smoke=热原油 + 熟鸡肉/鸡块/炸鸡罐头 + 糖；喝下自带 Big Smoke 语音
 mnga.brew.vat_nei.note.yuzusoft=洗矿废水 + 铀坯料 + 电离粒子 + 铁剑；喝下自带 Ciallo 语音 (+0.721 RAD)
 mnga.brew.vat_nei.note.anhydrous_ethanol=倒入纯乙醇盖盖发酵（可投固体，混其他液体失效）
+mnga.brew.vat_nei.note.rapid_decay=超重核废混液/衰变μ子气(任一或多种) + Tx-388/镅-241/镭-226/枯竭铅靶丸/快子胶囊(任一或多种)；速度III+急迫VI(30分)+200 RAD
 
 
 # ---- 欧罗巴失联 (Europa Lost) 第 1 期 ----
@@ -2223,7 +2239,7 @@ mnga.europa.armor.dissolved=护甲已被酸腐核海水摧毁!
 mnga.europa.chem.biorubber_vulcanize=橡胶锭 / 低压蒸汽
 mnga.europa.chem.acid_silt_wash=沙子 / 水
 mnga.europa.chem.eeloo_air_capture=氟石粉 / 钙粉 / 二氧化碳
-mnga.europa.chem.eeloo_air_silicon_sulfur=硅晶 / 硫粉
+mnga.europa.chem.eeloo_air_silicon_sulfur=硅粒 / 硫粉
 mnga.europa.chem.sif4_sulfuric=硅晶 / 氢氟酸
 mnga.europa.chem.hf_limestone_fluorite=氟石粉 / 水 / 二氧化碳
 mnga.europa.chem.hf_calcium_fluorite=氟石粉 / 氢气
@@ -2321,6 +2337,22 @@ mnga.europa.drop.status.no_beacon=§c  当前未绑定投放信标
 mnga.europa.drop.cmd.now_failed=§c投放未执行：请确认信标已露天部署、着陆区有空位且当前仍有剩余批次。
 mnga.europa.drop.cmd.stage_set=§a已将轨道补给阶段设置为第 %s 阶段。
 mnga.europa.drop.cmd.reset=§a已重置欧罗巴轨道物资投放进度。
+entity.makentmgreatagain.mnga_centipede_acid_spit.name=酸液弹
+death.attack.mnga.centipede_acid_spit=%1$s被酸液弹溶蚀了
+death.attack.mnga.centipede_acid_spit.player=%1$s在与%2$s激战时被酸液弹溶蚀了
+mnga.europa.tide.start=§2[渊潮] §7酸海翻涌，成群酸蜈正爬向基地。
+mnga.europa.tide.wave=§2[渊潮] §7第 %s/%s 波涌现（%s 只酸蜈）。
+mnga.europa.tide.wave_elite=§2[渊潮] §c第 %s/%s 波总攻涌现（%s 只酸蜈，含 %s 只重甲首领）！
+mnga.europa.tide.end=§a[渊潮] §7潮势退去（共 %s 波，累计 %s 只）。
+mnga.europa.tide.cmd.wrong_dim=§c请在欧罗巴维度内执行此指令。
+mnga.europa.tide.cmd.started=§a已触发渊潮（第 %s 档，共 %s 波，首波刷出 %s 只）。
+mnga.europa.tide.cmd.already_active=§e当前已处于渊潮中，请先执行 /europatide stop。
+mnga.europa.tide.cmd.no_target=§c未找到可刷怪的玩家目标或酸海落点。
+mnga.europa.tide.cmd.stopped=§a已中止渊潮，清理 %s 只残余酸蜈。
+mnga.europa.tide.cmd.not_active=§e当前未处于渊潮中。
+mnga.europa.tide.cmd.status_active=§b[渊潮] §a进行中 §7| 档位:%s | 波次:%s/%s | 存活:%s/%s | 冷却:0t | 等雨:否 | 已完成:%s
+mnga.europa.tide.cmd.status_wait=§b[渊潮] §e等雨触发 §7| 已完成:%s | 冷却:0t | 等雨:是(%s/%st) | 波次:0/0 | 存活:0
+mnga.europa.tide.cmd.status_cd=§b[渊潮] §7冷却中 | 已完成:%s | 冷却:%st | 等雨:否 | 波次:0/0 | 存活:0
 makentmgreatagain.chem.sugar_cellulose=糖
 makentmgreatagain.chem.sugar_formose=糖 / 水
 chem.synleather=皮革
@@ -2973,6 +3005,15 @@ mnga.air_curtain.dir.north=向北
 mnga.air_curtain.dir.south=向南
 mnga.air_curtain.dir.west=向西
 mnga.air_curtain.dir.east=向东
+tile.acid_rain_collector.name=集雨器
+tile.acid_rain_collector.desc1=露天收集雨水
+tile.rain_catchment_mesh.name=集雨器网板
+mnga.rain_collector.hud.collecting=收集中: +%s mB/s
+mnga.rain_collector.hud.storm_boost=风暴集雾: +%s mB/s (2.5x)
+mnga.rain_collector.hud.idle=待机中 (等待降雨)
+mnga.rain_collector.hud.no_sky=顶部受遮挡，无法集液
+mnga.rain_collector.hud.heat_blocked=火山高温区，无法收集
+mnga.rain_collector.hud.mesh=导流网板: %s 露天 / %s 已连接 (上限 %s)
 tile.haloniter_rock.name=卤硝岩
 makentmgreatagain.chem.haloniter_water=硝石粉 / 红石粉 / 氯化钾溶液
 makentmgreatagain.chem.haloniter_hf=硝石晶体 / 红石晶体 / 红磷粉

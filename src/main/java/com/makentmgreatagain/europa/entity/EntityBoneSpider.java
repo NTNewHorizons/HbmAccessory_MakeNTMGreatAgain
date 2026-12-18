@@ -38,7 +38,7 @@ import net.minecraft.world.World;
  *   <li>战斗：高血量、极高机动近战撕咬（必须用螯肢/口器正对玩家才可咬击）与悬崖猛扑、半血狂暴断棘（已移除远程骨刺齐射）。</li>
  * </ul>
  */
-public class EntityBoneSpider extends EntityMob {
+public class EntityBoneSpider extends EntityMob implements IVomitResistant {
 
 	private static final int DW_FLAGS = 16;        // bit0=狂暴, bit1=贴附表面, bit2=飞扑
 	private static final int DW_VOLLEY_TICKS = 17; // 保留同步槽兼容渲染器（恒为 0）
@@ -366,6 +366,17 @@ public class EntityBoneSpider extends EntityMob {
 		super.onLivingUpdate();
 
 		if(!this.worldObj.isRemote) {
+			if(!this.isEntityAlive() || this.deathTime > 0) {
+				this.setAttackTarget(null);
+				if(getBiteAnimTicks() > 0) {
+					this.dataWatcher.updateObject(DW_BITE_TICKS, Byte.valueOf((byte) 0));
+				}
+				setFlag(FLAG_ATTACHED, false);
+				setFlag(FLAG_LUNGING, false);
+				relaxNormalToUp();
+				syncBasisToDataWatcher();
+				return;
+			}
 			if(this.pounceCooldown > 0) this.pounceCooldown--;
 			if(this.meleeCooldown > 0) this.meleeCooldown--;
 			if(this.detachGraceTicks > 0) this.detachGraceTicks--;

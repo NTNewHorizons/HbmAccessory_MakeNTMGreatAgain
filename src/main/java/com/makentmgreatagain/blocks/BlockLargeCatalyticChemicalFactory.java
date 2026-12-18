@@ -5,6 +5,7 @@ import java.util.List;
 
 import com.hbm.blocks.BlockDummyable;
 import com.makentmgreatagain.MakeNTMGreatAgain;
+import com.makentmgreatagain.init.ModAchievements;
 import com.makentmgreatagain.tileentity.TileEntityLargeCatalyticChemicalFactory;
 import com.makentmgreatagain.tileentity.TileEntityLargeCatalyticChemicalFactoryPort;
 
@@ -81,6 +82,12 @@ public class BlockLargeCatalyticChemicalFactory extends BlockDummyable {
 	@Override
 	public int getOffset() {
 		return 3;
+	}
+
+	@Override
+	protected int getMetaForCore(World world, int x, int y, int z, EntityPlayer player, int original) {
+		ModAchievements.unlock(player, ModAchievements.big_is_good);
+		return super.getMetaForCore(world, x, y, z, player, original);
 	}
 
 	/**

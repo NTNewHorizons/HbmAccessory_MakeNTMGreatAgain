@@ -706,6 +706,7 @@ public final class BrewEngine {
 				float fateRoll = rand.nextFloat();
 				if(fateRoll < trashChance && !BrewLegendary.isBigSmokeCombo(baseFluid, ingredients)
 						&& !BrewLegendary.isYuzusoftCombo(baseFluid, ingredients)
+						&& !BrewLegendary.isRapidDecayCombo(baseFluid, ingredients)
 						&& (hasOtherFluids || scorched || !BrewLegendary.isAnhydrousEthanolCombo(baseFluid, ingredients))) {
 					// 突发发酵/糊锅/异物污染事故：沦为工业垃圾！
 					industrialTrash = true;
@@ -1296,6 +1297,15 @@ public final class BrewEngine {
 			ingHazards[0] = 0.0F;
 			out.hazRadiation = 0.0F;
 			out.residualRad = 0.721F;
+		} else if("快速衰变".equals(out.autoName)) {
+			// 锁定饮用增加精确 200 rad 辐射，避免靶丸/重核废液的背包辐射与高温灼烧叠加上去
+			ingHazards[0] = 0.0F;
+			ingHazards[2] = 0.0F;
+			out.hazRadiation = 0.0F;
+			out.hazHot = 0.0F;
+			out.igniteBurp = false;
+			out.cleanseRad = 0.0F;
+			out.residualRad = 200.0F;
 		}
 		applyPreservedHazards(out, ingHazards, inheritedHazards, rand);
 		for(int bit = 0; bit < BrewData.DROP_FLAG_COUNT; bit++) {

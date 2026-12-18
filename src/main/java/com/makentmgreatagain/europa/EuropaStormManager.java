@@ -540,8 +540,9 @@ public final class EuropaStormManager {
 			double mult = isHoverboat ? 0.52D : (ent.isSneaking() ? 0.55D : 1.0D);
 			if(ent instanceof com.makentmgreatagain.europa.entity.EntityFluoriteGolem
 					|| ent instanceof com.makentmgreatagain.europa.entity.EntityBoneSpider
-					|| ent instanceof com.makentmgreatagain.europa.entity.EntitySilicaWheel) {
-				mult *= 0.25D;
+					|| ent instanceof com.makentmgreatagain.europa.entity.EntitySilicaWheel
+					|| ent instanceof com.makentmgreatagain.europa.entity.EntitySeabedCentipede) {
+				mult *= 0.20D;
 			}
 			if(ent instanceof EntityPlayer && ((EntityPlayer) ent).capabilities.isCreativeMode) {
 				mult *= 0.25D;
@@ -799,7 +800,8 @@ public final class EuropaStormManager {
 				|| te instanceof TileEntityWineCabinet
 				|| te instanceof TileEntityDisplayBottle
 				|| te instanceof TileEntityBrewVat
-				|| te instanceof TileEntityAirCurtainEmitter) {
+				|| te instanceof TileEntityAirCurtainEmitter
+				|| te instanceof TileEntityAcidRainCollector) {
 			return false;
 		}
 		String cls = te.getClass().getName();

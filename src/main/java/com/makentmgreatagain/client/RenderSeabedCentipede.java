@@ -53,18 +53,48 @@ public class RenderSeabedCentipede extends Render {
 		float ageInTicks = cent.ticksExisted + partialTicks;
 		boolean biting = cent.isBitingVisual();
 		boolean hurt = (cent.hurtTime > 0);
+		int variant = cent.getVariant();
+		boolean elite = cent.isTideElite();
 		float scale = 0.0625F;
+
+		float modelScale = cent.getVariantModelScale();
+		float tintR = 1.0F, tintG = 1.0F, tintB = 1.0F;
+		float glowR = 1.0F, glowG = 1.0F, glowB = 1.0F;
+
+		switch(variant) {
+		case EntitySeabedCentipede.VARIANT_SWARMER:
+			tintR = 0.78F; tintG = 0.92F; tintB = 0.94F;
+			break;
+		case EntitySeabedCentipede.VARIANT_ARMORED:
+			if(elite) {
+				tintR = 0.62F; tintG = 0.42F; tintB = 0.56F;
+				glowR = 1.00F; glowG = 0.28F; glowB = 0.46F;
+			} else {
+				tintR = 0.55F; tintG = 0.58F; tintB = 0.65F;
+			}
+			break;
+		case EntitySeabedCentipede.VARIANT_SPITTER:
+			tintR = 0.78F; tintG = 1.00F; tintB = 0.42F;
+			glowR = 0.78F; glowG = 1.00F; glowB = 0.30F;
+			break;
+		default:
+			if(elite) {
+				tintR = 0.88F; tintG = 0.52F; tintB = 0.64F;
+				glowR = 1.00F; glowG = 0.30F; glowB = 0.45F;
+			}
+			break;
+		}
 
 		// Pass 1: 标准不透明实心几丁质渲染
 		this.bindTexture(TEX_BASE);
 		GL11.glPushMatrix();
 		GL11.glEnable(GL12.GL_RESCALE_NORMAL);
 		if(hurt) {
-			GL11.glColor4f(1.0F, 0.45F, 0.45F, 1.0F);
+			GL11.glColor4f(1.0F, 0.42F, 0.42F, 1.0F);
 		} else {
-			GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+			GL11.glColor4f(tintR, tintG, tintB, 1.0F);
 		}
-		renderAllSegments(cent, segCount, x, y, z, ex, ey, ez, walkPhase, biting, ageInTicks, partialTicks, scale);
+		renderAllSegments(cent, segCount, x, y, z, ex, ey, ez, walkPhase, biting, ageInTicks, partialTicks, scale, modelScale);
 		GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
 		GL11.glDisable(GL12.GL_RESCALE_NORMAL);
 		GL11.glPopMatrix();
@@ -86,12 +116,13 @@ public class RenderSeabedCentipede extends Render {
 				GL11.glPolygonOffset(-1.0F, -1.0F);
 				OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, 240.0F, 240.0F);
 				float glowIntensity = (!RenderEuropaFish.isCameraInAcidSea(partialTicks) && RenderEuropaFish.isEntityInAcidSea(cent)) ? 0.55F : 1.0F;
-				GL11.glColor4f(1.0F, 1.0F, 1.0F, glowIntensity);
+				GL11.glColor4f(glowR, glowG, glowB, glowIntensity);
 
 				GL11.glPushMatrix();
-				renderAllSegments(cent, segCount, x, y, z, ex, ey, ez, walkPhase, biting, ageInTicks, partialTicks, scale);
+				renderAllSegments(cent, segCount, x, y, z, ex, ey, ez, walkPhase, biting, ageInTicks, partialTicks, scale, modelScale);
 				GL11.glPopMatrix();
 			} finally {
+				GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
 				OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, savedLightX, savedLightY);
 				GL11.glPopAttrib();
 				this.bindTexture(TEX_BASE);
@@ -106,7 +137,7 @@ public class RenderSeabedCentipede extends Render {
 
 	private void renderAllSegments(EntitySeabedCentipede cent, int segCount,
 			double x, double y, double z, double ex, double ey, double ez,
-			float walkPhase, boolean biting, float ageInTicks, float partialTicks, float scale) {
+			float walkPhase, boolean biting, float ageInTicks, float partialTicks, float scale, float modelScale) {
 		for(int i = 0; i < segCount; i++) {
 			double sx = cent.prevSegX[i] + (cent.segX[i] - cent.prevSegX[i]) * partialTicks;
 			double sy = cent.prevSegY[i] + (cent.segY[i] - cent.prevSegY[i]) * partialTicks;
@@ -119,8 +150,8 @@ public class RenderSeabedCentipede extends Render {
 			GL11.glTranslated(x + (sx - ex), y + (sy - ey), z + (sz - ez));
 			GL11.glRotatef(180.0F - yaw, 0.0F, 1.0F, 0.0F);
 			GL11.glRotatef(-pitch, 1.0F, 0.0F, 0.0F);
-			// 转换到 Minecraft ModelRenderer 局部坐标系（-Y 向上，-Z 向前）
-			GL11.glScalef(-1.0F, -1.0F, 1.0F);
+			// 转换到 Minecraft ModelRenderer 局部坐标系（-Y 向上，-Z 向前），并按战术变种施加缩放
+			GL11.glScalef(-modelScale, -modelScale, modelScale);
 
 			if(i == 0) {
 				this.model.renderHead(scale, walkPhase, biting, ageInTicks);

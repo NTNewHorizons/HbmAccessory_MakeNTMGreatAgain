@@ -10,6 +10,7 @@ import net.minecraft.block.material.Material;
 import net.minecraft.entity.player.EntityPlayer;
 import cpw.mods.fml.common.network.internal.FMLNetworkHandler;
 import com.makentmgreatagain.MakeNTMGreatAgain;
+import com.makentmgreatagain.init.ModAchievements;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.World;
 import net.minecraftforge.common.util.ForgeDirection;
@@ -50,6 +51,12 @@ public class BlockLargeThermalPowerStation extends BlockDummyable {
 	public int getOffset() {
 		// 点击正面（南侧）最外一列时，核心格在点击格向里 4 格处
 		return 4;
+	}
+
+	@Override
+	protected int getMetaForCore(World world, int x, int y, int z, EntityPlayer player, int original) {
+		ModAchievements.unlock(player, ModAchievements.good_is_big);
+		return super.getMetaForCore(world, x, y, z, player, original);
 	}
 
 	/**

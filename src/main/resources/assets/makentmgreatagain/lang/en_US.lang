@@ -75,6 +75,7 @@ item.alloy_plate_reborn.name=Advanced Alloy Chestplate
 item.alloy_legs_reborn.name=Advanced Alloy Leggings
 item.alloy_boots_reborn.name=Advanced Alloy Boots
 item.alloy_pickaxe_reborn.name=Advanced Alloy Pickaxe
+item.alloy_pickaxe_reborn.desc=Best tool under 10 million (allegedly)
 item.alloy_axe_reborn.name=Advanced Alloy Axe
 item.alloy_shovel_reborn.name=Advanced Alloy Shovel
 item.alloy_hoe_reborn.name=Advanced Alloy Hoe
@@ -288,6 +289,18 @@ achievement.mnga_glutton.desc=Taste all ten edible cores.
 
 achievement.mnga_greenhouse=Greenhouse
 achievement.mnga_greenhouse.desc=Maintain 600 roentgen.
+
+achievement.mnga_good_is_big=Good Is Big
+achievement.mnga_good_is_big.desc=Place a Thermal Power Station. Bigger chimney, peace of mind.
+
+achievement.mnga_acid_rain_harvest=Acid From Above
+achievement.mnga_acid_rain_harvest.desc=Some pray for rain. You pray for sulfuric acid.
+
+achievement.mnga_acid_sea_dredge=Acid Hotpot?
+achievement.mnga_acid_sea_dredge.desc=Zap fish in Europa's acid sea. The broth bites back.
+
+achievement.mnga_gull_fries=Fries at the Pier
+achievement.mnga_gull_fries.desc=Even pets have to clock in.
 
 item.armor_battery_mk4.name=Power Armor Battery Pack Mk4
 item.armor_battery_mk4.desc=Triples the charge capacity of the armor it is installed in (+200%).
@@ -1772,6 +1785,8 @@ mnga.brew.guide.yuzusoft=Ore Slop + Uranium Billet + Ionized Particles + Iron Sw
 mnga.brew.guide.yuzusoft.dial=Any Route | Yuzusoft | Ciallo~
 mnga.brew.guide.anhydrous_ethanol=Pure Ethanol base only (solids OK; mixing other fluids breaks it)
 mnga.brew.guide.anhydrous_ethanol.dial=Any Route | Pure Ethanol | No Mixed Fluids
+mnga.brew.guide.rapid_decay=Transuranic Waste Mix / Decay Muon Vapor (any 1+) + Tx-388 / Am-241 / Ra-226 / Depleted Lead Pellet / Tachyon Capsule (any 1+)
+mnga.brew.guide.rapid_decay.dial=Any Route | Rapid Decay | Speed III + Haste VI (30m) + 200 RAD
 mnga.brew.drink.zhapi=This %s is having a Draft Beer!
 
 # ---- Modular Distillation Column ----
@@ -2217,7 +2232,7 @@ mnga.europa.armor.dissolved=Armor dissolved in acidic seawater!
 mnga.europa.chem.biorubber_vulcanize=Rubber Ingot / Low-Pressure Steam
 mnga.europa.chem.acid_silt_wash=Sand / Water
 mnga.europa.chem.eeloo_air_capture=Fluorite / Calcium / Carbon Dioxide
-mnga.europa.chem.eeloo_air_silicon_sulfur=Silicon / Sulfur
+mnga.europa.chem.eeloo_air_silicon_sulfur=Silicon Nugget / Sulfur
 mnga.europa.chem.sif4_sulfuric=Silicon / Hydrofluoric Acid
 mnga.europa.chem.hf_limestone_fluorite=Fluorite / Water / Carbon Dioxide
 mnga.europa.chem.hf_calcium_fluorite=Fluorite / Hydrogen
@@ -2315,8 +2330,25 @@ mnga.europa.drop.status.no_beacon=§c  No active Drop Beacon bound
 mnga.europa.drop.cmd.now_failed=§cDrop failed: ensure beacon is placed under open sky, pad has room, and batches remain.
 mnga.europa.drop.cmd.stage_set=§aOrbital drop stage set to Stage %s.
 mnga.europa.drop.cmd.reset=§aEuropa orbital supply drop progress reset.
+entity.makentmgreatagain.mnga_centipede_acid_spit.name=Acid Spit
+death.attack.mnga.centipede_acid_spit=%1$s was dissolved by acid spit
+death.attack.mnga.centipede_acid_spit.player=%1$s was dissolved by acid spit whilst fighting %2$s
+mnga.europa.tide.start=§2[Abyssal Tide] §7Centipedes are surging out of the acid sea.
+mnga.europa.tide.wave=§2[Abyssal Tide] §7Wave %s/%s surging (%s centipedes).
+mnga.europa.tide.wave_elite=§2[Abyssal Tide] §cWave %s/%s final assault (%s centipedes, %s armored elites)!
+mnga.europa.tide.end=§a[Abyssal Tide] §7The tide has receded (%s waves, %s total).
+mnga.europa.tide.cmd.wrong_dim=§cRun this command in the Europa dimension.
+mnga.europa.tide.cmd.started=§aAbyssal Tide started (Tier %s, %s waves, Wave 1 spawned %s).
+mnga.europa.tide.cmd.already_active=§eA tide is already active. Run /europatide stop first.
+mnga.europa.tide.cmd.no_target=§cNo valid target player or acid sea spawn found.
+mnga.europa.tide.cmd.stopped=§aAbyssal Tide stopped (%s centipedes cleared).
+mnga.europa.tide.cmd.not_active=§eNo tide is currently active.
+mnga.europa.tide.cmd.status_active=§b[Tide] §aActive §7| Tier:%s | Wave:%s/%s | Alive:%s/%s | CD:0t | Rain Wait:No | Done:%s
+mnga.europa.tide.cmd.status_wait=§b[Tide] §eAwaiting Rain §7| Done:%s | CD:0t | Rain Wait:Yes(%s/%st) | Wave:0/0 | Alive:0
+mnga.europa.tide.cmd.status_cd=§b[Tide] §7Cooldown | Done:%s | CD:%st | Rain Wait:No | Wave:0/0 | Alive:0
 mnga.brew.vat_nei.note.yuzusoft=Ore Slop + Uranium Billet + Ionized Particles + Iron Sword; Ciallo! (+0.721 RAD)
 mnga.brew.vat_nei.note.anhydrous_ethanol=Seal pure Ethanol to ferment (solids OK; no other fluids)
+mnga.brew.vat_nei.note.rapid_decay=Transuranic Waste Mix / Decay Muon Vapor (any 1+) + Tx-388 / Am-241 / Ra-226 / Depleted Lead Pellet / Tachyon Capsule (any 1+); Speed III + Haste VI (30m) + 200 RAD
 makentmgreatagain.chem.sugar_cellulose=Sugar
 makentmgreatagain.chem.sugar_formose=Sugar / Water
 chem.synleather=Leather
@@ -2969,6 +3001,15 @@ mnga.air_curtain.dir.north=North
 mnga.air_curtain.dir.south=South
 mnga.air_curtain.dir.west=West
 mnga.air_curtain.dir.east=East
+tile.acid_rain_collector.name=Acid Rain Core Collector
+tile.acid_rain_collector.desc1=Collects acid rain outdoors (water in other dimensions); immune to Europa storms
+tile.rain_catchment_mesh.name=Catchment Roof Mesh
+mnga.rain_collector.hud.collecting=Collecting: +%s mB/s
+mnga.rain_collector.hud.storm_boost=Storm Electrostatic Capture: +%s mB/s (2.5x)
+mnga.rain_collector.hud.idle=Idle (waiting for rain or storm)
+mnga.rain_collector.hud.no_sky=Sky obstructed
+mnga.rain_collector.hud.heat_blocked=Volcano heat zone - rain evaporates
+mnga.rain_collector.hud.mesh=Catchment Mesh: %s open-sky / %s connected (max %s)
 tile.haloniter_rock.name=Haloniter Rock
 makentmgreatagain.chem.haloniter_water=Niter / Redstone / Potassium Chloride
 makentmgreatagain.chem.haloniter_hf=Niter Crystal / Redstone Crystal / Red Phosphorus

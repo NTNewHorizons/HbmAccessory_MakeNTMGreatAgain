@@ -84,22 +84,13 @@ public class AchHandler {
         ModAchievements.unlock(event.entityPlayer, ModAchievements.seawater);
     }
 
-    /* ================= 放下大型机器 ================= */
+    /* ================= 遗迹放床 ================= */
 
-    /**
-     * 「大就是好」。多方块的核心块是普通 ItemBlock 放下的，PlaceEvent 会正常触发；
-     * 机器自己 setBlock 出来的结构件不会再走这个事件，所以只认核心块本身。
-     */
     @SubscribeEvent
     public void onBlockPlace(BlockEvent.PlaceEvent event) {
 
         if (event.world == null || event.world.isRemote) return;
         if (event.player == null) return;
-
-        if (event.placedBlock == ModBlocks.machine_large_catalytic_chemical_factory
-                || event.placedBlock == ModBlocks.machine_hybrid_catalytic_fraction_tower) {
-            ModAchievements.unlock(event.player, ModAchievements.big_is_good);
-        }
 
         // 「遗迹房地产」：在下界的日落六号内部放一张床
         if (event.placedBlock == net.minecraft.init.Blocks.bed) {

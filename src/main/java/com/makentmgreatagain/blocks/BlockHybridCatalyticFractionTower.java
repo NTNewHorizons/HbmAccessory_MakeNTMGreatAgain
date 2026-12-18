@@ -2,6 +2,7 @@ package com.makentmgreatagain.blocks;
 
 import com.hbm.blocks.BlockDummyable;
 import com.makentmgreatagain.MakeNTMGreatAgain;
+import com.makentmgreatagain.init.ModAchievements;
 import com.makentmgreatagain.tileentity.TileEntityHybridCatalyticFractionTower;
 import com.makentmgreatagain.tileentity.TileEntityHybridTowerPort;
 
@@ -115,6 +116,12 @@ public class BlockHybridCatalyticFractionTower extends BlockDummyable {
 	@Override
 	public int getOffset() {
 		return 2;
+	}
+
+	@Override
+	protected int getMetaForCore(World world, int x, int y, int z, EntityPlayer player, int original) {
+		ModAchievements.unlock(player, ModAchievements.big_is_good);
+		return super.getMetaForCore(world, x, y, z, player, original);
 	}
 
 	/**

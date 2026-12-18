@@ -989,12 +989,27 @@ public class TileEntityBrewVat extends TileEntity {
 				hadMixed || hadMilk);
 
 		// 若发酵前混装了多种流体，完整保留其余流体的属性/药效/危害与混合液色
+		boolean isRapidDecay = "快速衰变".equals(result.autoName);
 		if(hadMixed) {
-			result.color = blendRgb(prevVatColor, result.color, 0.30F);
+			boolean pureRapidDecayMix = isRapidDecay && !hadMilk;
+			if(pureRapidDecayMix) {
+				for(int i = 0; i < fluids.size(); i++) {
+					FluidType ft = fluids.get(i).type;
+					if(ft != null && ft != Fluids.NONE && !com.makentmgreatagain.brew.BrewLegendary.isRapidDecayFluid(ft)) {
+						pureRapidDecayMix = false;
+						break;
+					}
+				}
+			}
+			if(!pureRapidDecayMix) {
+				result.color = blendRgb(prevVatColor, result.color, 0.30F);
+			}
 			for(int i = 0; i < fluids.size(); i++) {
 				FluidType ft = fluids.get(i).type;
 				if(ft == null || ft == Fluids.NONE || ft == primary) continue;
-				applyFluidTraitsToBrew(ft, result);
+				if(!pureRapidDecayMix) {
+					applyFluidTraitsToBrew(ft, result);
+				}
 				String fLoc = BrewRegistry.getSafeFluidName(ft);
 				if(fLoc != null && fLoc.length() > 0 && result.brewedItems.size() < 12 && !result.brewedItems.contains(fLoc)) {
 					result.brewedItems.add(fLoc);
@@ -1018,7 +1033,9 @@ public class TileEntityBrewVat extends TileEntity {
 		else if(mat == VatMaterial.ICE) addTagUnique(result, "冰桶冷萃");
 		else if(mat == VatMaterial.NETHERRACK) addTagUnique(result, "炽桶热酿");
 
-		result.sealColor = computeSealColorByScore(result.score);
+		if(!isRapidDecay) {
+			result.sealColor = computeSealColorByScore(result.score);
+		}
 
 		this.liquorData = result;
 		this.liquidColor = result.color;

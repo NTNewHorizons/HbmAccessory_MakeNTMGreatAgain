@@ -43,7 +43,8 @@ public class RenderDisplayBottle extends TileEntitySpecialRenderer {
 		BIG_SMOKE_MEGA(false),
 		YUZUSOFT_RECT(false),
 		REAGENT_BOTTLE(true),
-		DRAFT_BEER_MUG(false);
+		DRAFT_BEER_MUG(false),
+		RAPID_DECAY_CAPSULE(false);
 
 		public final boolean isOpaqueBody;
 
@@ -126,6 +127,11 @@ public class RenderDisplayBottle extends TileEntitySpecialRenderer {
 		// 0C. 「无水乙醇」独占白色实验试剂瓶（黑盖条纹螺帽 + 蓝白化学试剂标签）
 		if("无水乙醇".equals(name)) {
 			return BottleStyle.REAGENT_BOTTLE;
+		}
+
+		// 0D. 「快速衰变」独占粒子胶囊造型（金属端盖支架 + 绿色荧光液芯 + 乌鸦徽记标签）
+		if("快速衰变".equals(name)) {
+			return BottleStyle.RAPID_DECAY_CAPSULE;
 		}
 
 		// 1. 茅台系列独占（飞天/王子/迎宾/镇老酒/假茅台）：其他任何酒均不可复用此模型
@@ -238,6 +244,7 @@ public class RenderDisplayBottle extends TileEntitySpecialRenderer {
 		case YUZUSOFT_RECT:       return AddonModels.bottleYuzusoftModel();
 		case REAGENT_BOTTLE:      return AddonModels.bottleReagentModel();
 		case DRAFT_BEER_MUG:      return AddonModels.bottleBeerMugModel();
+		case RAPID_DECAY_CAPSULE: return AddonModels.bottleRapidDecayModel();
 		default:                  return AddonModels.bottleWineModel();
 		}
 	}
@@ -260,6 +267,7 @@ public class RenderDisplayBottle extends TileEntitySpecialRenderer {
 		case YUZUSOFT_RECT:       return AddonModels.bottle_yuzusoft_tex;
 		case REAGENT_BOTTLE:      return AddonModels.bottle_reagent_tex;
 		case DRAFT_BEER_MUG:      return AddonModels.bottle_beer_mug_tex;
+		case RAPID_DECAY_CAPSULE: return AddonModels.bottle_rapid_decay_tex;
 		default:                  return AddonModels.bottle_wine_tex;
 		}
 	}
@@ -331,7 +339,12 @@ public class RenderDisplayBottle extends TileEntitySpecialRenderer {
 				float prevY = OpenGlHelper.lastBrightnessY;
 				GL11.glDisable(GL11.GL_LIGHTING);
 				OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, 240.0F, 240.0F);
-				GL11.glColor4f(Math.min(1.0F, r * 0.85F + 0.15F), Math.min(1.0F, g * 0.90F + 0.20F), Math.min(1.0F, b * 0.90F + 0.25F), 1.0F);
+				if(style == BottleStyle.RAPID_DECAY_CAPSULE) {
+					// 保持纯净高饱和绿色荧光，不被额外蓝偏移冲淡
+					GL11.glColor4f(Math.min(1.0F, r * 0.85F + 0.12F), Math.min(1.0F, g * 0.95F + 0.15F), Math.min(1.0F, b * 0.80F + 0.08F), 1.0F);
+				} else {
+					GL11.glColor4f(Math.min(1.0F, r * 0.85F + 0.15F), Math.min(1.0F, g * 0.90F + 0.20F), Math.min(1.0F, b * 0.90F + 0.25F), 1.0F);
+				}
 				model.renderPart("Liquid");
 				OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, prevX, prevY);
 				GL11.glEnable(GL11.GL_LIGHTING);
@@ -430,6 +443,11 @@ public class RenderDisplayBottle extends TileEntitySpecialRenderer {
 		// 铀子厨特调方形清透玻璃外壳，清晰透出浅绿酒液、丛雨与柚子社标志
 		if(style == BottleStyle.YUZUSOFT_RECT) {
 			GL11.glColor4f(0.90F, 0.96F, 0.92F, 0.28F);
+			return;
+		}
+		// 「快速衰变」粒子胶囊清透微绿硼硅收容玻璃外壳
+		if(style == BottleStyle.RAPID_DECAY_CAPSULE) {
+			GL11.glColor4f(0.78F, 1.0F, 0.82F, 0.30F);
 			return;
 		}
 		// 扎啤：平滑深紫透明玻璃瓶（贴图自带深紫渐变与淡紫高光，避免二次压暗）+ 金顶银边皇冠盖

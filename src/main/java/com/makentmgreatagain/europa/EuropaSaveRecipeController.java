@@ -288,27 +288,29 @@ public final class EuropaSaveRecipeController {
 					.outputFluids(new FluidStack(Fluids.CARBONDIOXIDE, 500)));
 		}
 
-		// 3b1. Eeloo大气直提硅硫（低产直出线）：2000 mB Eeloo大气 → 1 硅晶 + 1 硫粉
-		if(eelooAir != Fluids.NONE && ModItems.ingot_silicon != null && ModItems.sulfur != null) {
+		// 3b1. Eeloo大气碳热还原硅硫（消耗还原剂仅产硅粒）：4000 mB Eeloo大气 + 1 煤粉 → 6 硅粒 + 1 硫粉
+		if(eelooAir != Fluids.NONE && ModItems.nugget_silicon != null && ModItems.sulfur != null) {
 			registerChem(inst, CHEM_EELOO_AIR_SI_S, new GenericRecipe(CHEM_EELOO_AIR_SI_S)
 					.setupNamed(160, 300)
-					.setIcon(ModItems.ingot_silicon)
-					.inputFluids(new FluidStack(eelooAir, 2_000))
+					.setIcon(ModItems.nugget_silicon)
+					.inputItems(new OreDictStack(OreDictManager.COAL.dust(), 1))
+					.inputFluids(new FluidStack(eelooAir, 4_000))
 					.outputItems(
-							new ItemStack(ModItems.ingot_silicon, 1),
+							new ItemStack(ModItems.nugget_silicon, 6),
 							new ItemStack(ModItems.sulfur, 1)));
 		}
 
-		// 3b2. 四氟化硅酸解：1000 mB 四氟化硅 + 1000 mB 硫酸 → 1600 mB 氢氟酸 + 4 硅晶
+		// 3b2. 四氟化硅加氢酸解：1000 mB 四氟化硅 + 1000 mB 硫酸 + 500 mB 液氢 → 1 硅晶 + 1500 mB 氢氟酸
 		if(sif4 != Fluids.NONE && hf != Fluids.NONE && ModItems.ingot_silicon != null) {
 			registerChem(inst, CHEM_SIF4_SULFURIC, new GenericRecipe(CHEM_SIF4_SULFURIC)
-					.setupNamed(100, 200)
+					.setupNamed(120, 250)
 					.setIcon(ModItems.ingot_silicon)
 					.inputFluids(
 							new FluidStack(sif4, 1_000),
-							new FluidStack(Fluids.SULFURIC_ACID, 1_000))
-					.outputItems(new ItemStack(ModItems.ingot_silicon, 4))
-					.outputFluids(new FluidStack(hf, 1_600)));
+							new FluidStack(Fluids.SULFURIC_ACID, 1_000),
+							new FluidStack(Fluids.HYDROGEN, 500))
+					.outputItems(new ItemStack(ModItems.ingot_silicon, 1))
+					.outputFluids(new FluidStack(hf, 1_500)));
 		}
 
 		// 3c. 氢氟酸 + 石灰石粉 → 氟石粉：2 石灰石粉 + 1000 mB 氢氟酸 → 2 氟石粉 + 500 mB 水 + 500 mB 二氧化碳

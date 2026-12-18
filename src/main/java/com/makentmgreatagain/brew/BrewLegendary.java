@@ -322,6 +322,38 @@ public final class BrewLegendary {
 			return;
 		}
 
+		// 传奇 / 专属特调：「快速衰变」（超重核废混液 / 衰变μ子气 任一或多种 + Tx-388/镅-241/镭-226/枯竭铅靶丸/快子胶囊 任一或多种）
+		if(isRapidDecayCombo(baseFluid, ingredients)) {
+			out.autoName = "快速衰变";
+			out.color = 0x39FF4A;
+			out.sealColor = 0x26E645;
+			out.cherenkovGlow = true;
+			out.igniteBurp = false;
+			out.abv = 38.8F;
+			out.score = Math.max(tierFloor, Math.min(100.0F, Math.round((out.score + 18.0F) * 10.0F) / 10.0F));
+			out.antiDizzy = true;
+			out.instantHeal = 0.0F;
+			out.restoreFood = 0;
+			out.cureDebuffs = false;
+			out.specialTrait = BrewData.TRAIT_NONE;
+			out.residualRad = 200.0F;
+			out.cleanseRad = 0.0F;
+			out.hazRadiation = 0.0F;
+			out.hazHot = 0.0F;
+			out.sweet = 10;
+			out.sour = 34;
+			out.bitter = 42;
+			out.spicy = 58;
+			out.flavorTags.clear();
+			out.flavorTags.add("★ 传说秘酿");
+			out.flavorTags.add("荧光绿衰变");
+			out.flavorTags.add("乌鸦封标");
+			out.effects.clear();
+			out.effects.add(new BrewEffect(Potion.moveSpeed.id, 20 * 60 * 30, 2)); // 速度 III · 30 分钟
+			out.effects.add(new BrewEffect(Potion.digSpeed.id, 20 * 60 * 30, 5));  // 急迫 VI · 30 分钟
+			return;
+		}
+
 		// 传奇 14（隐藏彩蛋）：切伦科夫临界鸡尾酒（任意基底 + 辐照过载变异 + 核子特调）
 		if(out.agingMode == BrewData.AGING_OVERDOSE && out.routeId == BrewData.ROUTE_NUCLEAR) {
 			applyLegend(out, "切伦科夫临界鸡尾酒", 0x1CC8FF, 0x5CF2FF, 16.0F, tierFloor, true, true, "临界蓝闪", "狂暴超频");
@@ -624,6 +656,39 @@ public final class BrewLegendary {
 			}
 		}
 		return true;
+	}
+
+	/** 判断流体是否属于「快速衰变」配方允许的核废/衰变流体（超重核废混液、衰变μ子气）。 */
+	public static boolean isRapidDecayFluid(FluidType fluid) {
+		return isFluid(fluid, ModFluids.TRANSURANIC_WASTE_MIX)
+				|| isFluid(fluid, ModFluids.DECAY_MUON_VAPOR);
+	}
+
+	/** 判断单个固体原料是否属于「快速衰变」配方允许的 5 种物品之一。 */
+	public static boolean isRapidDecayItem(ItemStack st) {
+		if(st == null || st.getItem() == null) return false;
+		Item it = st.getItem();
+		if(it == com.makentmgreatagain.init.ModItems.pellet_tc388
+				|| it == ModItems.pellet_rtg_americium
+				|| it == ModItems.pellet_rtg_radium
+				|| it == com.makentmgreatagain.init.ModItems.tachyon_capsule) {
+			return true;
+		}
+		return it == ModItems.pellet_rtg_depleted
+				&& st.getItemDamage() == com.hbm.items.machine.ItemRTGPelletDepleted.DepletedRTGMaterial.LEAD.ordinal();
+	}
+
+	/** 判断是否满足「快速衰变」配方（超重核废混液/衰变μ子气 任意一种或多种 + 指定靶丸/快子胶囊 任意一种或多种）。 */
+	public static boolean isRapidDecayCombo(FluidType baseFluid, ItemStack[] ingredients) {
+		if(!isRapidDecayFluid(baseFluid) || ingredients == null) {
+			return false;
+		}
+		for(int i = 0; i < ingredients.length; i++) {
+			if(isRapidDecayItem(ingredients[i])) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/** 判断是否满足「铀子厨特调」配方（洗矿废水/采矿废液 + 铀坯料 + 电离粒子 + 铁剑）。 */

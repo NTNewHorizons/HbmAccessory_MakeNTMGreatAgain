@@ -66,7 +66,8 @@ public class ItemRendererHeroSword implements IItemRenderer {
 		float iaiCharge = -1.0F;
 		if(sword != null && holder instanceof net.minecraft.entity.player.EntityPlayer) {
 			net.minecraft.entity.player.EntityPlayer ep = (net.minecraft.entity.player.EntityPlayer) holder;
-			if(ep.isUsingItem() && sword.getSelectedSkill(item) == ItemHeroSword.SKILL_IAI) {
+			if(ep.isUsingItem() && ep.getItemInUse() != null && ep.getItemInUse().getItem() == sword
+					&& sword.getSelectedSkill(item) == ItemHeroSword.SKILL_IAI) {
 				int used = sword.getMaxItemUseDuration(item) - ep.getItemInUseCount();
 				iaiCharge = Math.max(0.0F, Math.min(1.0F, used / (float) ItemHeroSword.IAI_FULL_CHARGE_TICKS));
 				intensity = Math.max(intensity, 0.85F + 0.55F * iaiCharge);
@@ -85,19 +86,22 @@ public class ItemRendererHeroSword implements IItemRenderer {
 				GL11.glRotated(180.0D, 0.0D, 1.0D, 0.0D);
 				GL11.glRotated(-90.0D, 0.0D, 0.0D, 1.0D);
 				GL11.glTranslated(0.5D, 0.5D, 0.0D);
-				if(iaiCharge >= 0.0F) {
-					// 武士刀收鞘居合蓄力姿态：刀身压低后收、水平偏斜，蓄满时轻微高频震颤
-					double jitter = (iaiCharge >= 0.98F) ? (Math.sin(Minecraft.getSystemTime() * 0.09D) * 0.018D) : 0.0D;
-					GL11.glTranslated(-0.18D - 0.14D * iaiCharge + jitter, -0.26D - 0.08D * iaiCharge, -0.10D);
-					GL11.glRotated(-58.0D - 14.0D * iaiCharge, 0.0D, 0.0D, 1.0D);
-					GL11.glRotated(28.0D, 0.0D, 1.0D, 0.0D);
-					GL11.glRotated(-18.0D, 1.0D, 0.0D, 0.0D);
-				} else if(parryActive) {
-					GL11.glRotated(32.0D, 0.0D, 0.0D, 1.0D);
-					GL11.glRotated(-18.0D, 0.0D, 1.0D, 0.0D);
-				}
 				GL11.glScaled(1.36D * 2.0D, 1.36D * 2.0D, 0.68D * 2.0D);
 				GL11.glTranslated(-0.5D, -0.5D, 0.25D);
+				if(iaiCharge >= 0.0F) {
+					// 绕剑柄握点 (0.85, 0.15, 0) 做居合蓄力压低与满蓄力微颤，避免剑身翻转倒握
+					double jitter = (iaiCharge >= 0.98F) ? (Math.sin(Minecraft.getSystemTime() * 0.09D) * 0.008D) : 0.0D;
+					GL11.glTranslated(0.85D, 0.15D, 0.0D);
+					GL11.glTranslated(0.03D * iaiCharge + jitter, -0.05D - 0.06D * iaiCharge, 0.0D);
+					GL11.glRotated(-6.0D - 10.0D * iaiCharge, 0.0D, 0.0D, 1.0D);
+					GL11.glRotated(8.0D * iaiCharge, 0.0D, 1.0D, 0.0D);
+					GL11.glTranslated(-0.85D, -0.15D, 0.0D);
+				} else if(parryActive) {
+					GL11.glTranslated(0.85D, 0.15D, 0.0D);
+					GL11.glRotated(-24.0D, 0.0D, 0.0D, 1.0D);
+					GL11.glRotated(-18.0D, 0.0D, 1.0D, 0.0D);
+					GL11.glTranslated(-0.85D, -0.15D, 0.0D);
+				}
 				break;
 
 			case EQUIPPED:
@@ -108,14 +112,19 @@ public class ItemRendererHeroSword implements IItemRenderer {
 				GL11.glRotated(45.0D, 0.0D, 0.0D, 1.0D);
 				GL11.glRotated(180.0D, 0.0D, 1.0D, 0.0D);
 				GL11.glRotated(-45.0D, 0.0D, 0.0D, 1.0D);
-				if(iaiCharge >= 0.0F) {
-					GL11.glTranslated(-0.10D, -0.18D, 0.0D);
-					GL11.glRotated(-65.0D - 15.0D * iaiCharge, 0.0D, 0.0D, 1.0D);
-					GL11.glRotated(25.0D, 0.0D, 1.0D, 0.0D);
-				} else if(parryActive) {
-					GL11.glRotated(-22.0D, 0.0D, 1.0D, 0.0D);
-				}
 				GL11.glScaled(1.7D, 1.7D, 0.85D);
+				if(iaiCharge >= 0.0F) {
+					// 绕剑柄握点 (0.85, 0.15, 0) 旋转，确保手部始终紧握剑柄、剑尖朝前横沉蓄势
+					double jitter = (iaiCharge >= 0.98F) ? (Math.sin(Minecraft.getSystemTime() * 0.09D) * 0.008D) : 0.0D;
+					GL11.glTranslated(0.85D + jitter, 0.15D, 0.0D);
+					GL11.glRotated(-8.0D - 14.0D * iaiCharge, 0.0D, 0.0D, 1.0D);
+					GL11.glRotated(6.0D + 8.0D * iaiCharge, 0.0D, 1.0D, 0.0D);
+					GL11.glTranslated(-0.85D, -0.15D, 0.0D);
+				} else if(parryActive) {
+					GL11.glTranslated(0.85D, 0.15D, 0.0D);
+					GL11.glRotated(-20.0D, 0.0D, 1.0D, 0.0D);
+					GL11.glTranslated(-0.85D, -0.15D, 0.0D);
+				}
 				break;
 
 			case INVENTORY:

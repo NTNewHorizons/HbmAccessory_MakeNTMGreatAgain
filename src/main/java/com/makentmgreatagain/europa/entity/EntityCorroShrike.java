@@ -42,6 +42,8 @@ public class EntityCorroShrike extends EntityEuropaFlier {
 	private int attackCooldown;
 	/** 群体围攻俯冲计时：>0 时无视盘旋，整群高速俯冲追击目标 */
 	private int swarmDiveTicks;
+	/** 被捕酸笼卷舌拖拽或吞入消化期间的行动压制计时，避免在囊腔内继续飞出或隔壁啄伤玩家 */
+	private int trappedSuppressTicks;
 
 	/** 错峰缓存视线与室外暴露检测，大幅降低 30 只集群的射线开销 */
 	private boolean cachedCanSee;
@@ -123,19 +125,41 @@ public class EntityCorroShrike extends EntityEuropaFlier {
 		return super.canDespawn();
 	}
 
+	/** 被捕酸笼捕获/吞噬期间压制飞行与攻击行为。 */
+	public void suppressWhileTrapped(int ticks) {
+		if(ticks > this.trappedSuppressTicks) {
+			this.trappedSuppressTicks = ticks;
+		}
+		this.attackCooldown = Math.max(this.attackCooldown, 12);
+		this.peckAnimTicks = 0;
+		setFlightFlag(2, false);
+		setFlightFlag(4, false);
+	}
+
 	@Override
 	public boolean attackEntityFrom(DamageSource source, float amount) {
 		boolean hit = super.attackEntityFrom(source, amount);
-		if(hit && !this.worldObj.isRemote && source != null) {
-			Entity src = source.getEntity();
-			if(src instanceof EntityLivingBase && src != this
-					&& !(src instanceof EntityCorroShrike)
-					&& !(src instanceof EntityPlayer && ((EntityPlayer) src).capabilities.isCreativeMode)) {
-				EntityLivingBase attacker = (EntityLivingBase) src;
-				this.targetEntity = attacker;
-				this.distantApproach = false;
-				this.swarmDiveTicks = Math.max(this.swarmDiveTicks, 120);
-				alertFlockToDive(attacker, true);
+		if(hit && !this.worldObj.isRemote) {
+			boolean stillAlive = this.isEntityAlive() && this.deathTime <= 0;
+			if(!stillAlive) {
+				this.targetEntity = null;
+				this.swarmDiveTicks = 0;
+				this.peckAnimTicks = 0;
+				setFlightFlag(4, false);
+			}
+			if(source != null) {
+				Entity src = source.getEntity();
+				if(src instanceof EntityLivingBase && src != this
+						&& !(src instanceof EntityCorroShrike)
+						&& !(src instanceof EntityPlayer && ((EntityPlayer) src).capabilities.isCreativeMode)) {
+					EntityLivingBase attacker = (EntityLivingBase) src;
+					if(stillAlive) {
+						this.targetEntity = attacker;
+						this.distantApproach = false;
+						this.swarmDiveTicks = Math.max(this.swarmDiveTicks, 120);
+					}
+					alertFlockToDive(attacker, true);
+				}
 			}
 		}
 		return hit;
@@ -220,6 +244,18 @@ public class EntityCorroShrike extends EntityEuropaFlier {
 
 	@Override
 	protected void updateFlightBehavior() {
+		if(!this.isEntityAlive() || this.deathTime > 0) {
+			this.targetEntity = null;
+			this.swarmDiveTicks = 0;
+			return;
+		}
+		if(this.trappedSuppressTicks > 0) {
+			this.trappedSuppressTicks--;
+			if(this.attackCooldown > 0) this.attackCooldown--;
+			setFlightFlag(2, false);
+			setFlightFlag(4, false);
+			return;
+		}
 		if(this.attackCooldown > 0) this.attackCooldown--;
 		if(this.swarmDiveTicks > 0) this.swarmDiveTicks--;
 

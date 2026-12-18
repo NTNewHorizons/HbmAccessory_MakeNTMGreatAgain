@@ -38,7 +38,7 @@ import net.minecraft.world.World;
  *       消化敌人产生的工业化肥存入体内，右键直接领取；Shift+右键显示主人。</li>
  * </ul>
  */
-public class EntityAcidPitcher extends EntityMob {
+public class EntityAcidPitcher extends EntityMob implements IVomitResistant {
 
 	public static final byte STATE_IDLE   = 0;
 	public static final byte STATE_SNAP   = 1;
@@ -534,6 +534,9 @@ public class EntityAcidPitcher extends EntityMob {
 			target.motionY = 0.0D;
 			target.motionZ = 0.0D;
 			target.fallDistance = 0.0F;
+			if(target instanceof EntityCorroShrike) {
+				((EntityCorroShrike) target).suppressWhileTrapped(4);
+			}
 			target.setPosition(nx, ny, nz);
 
 			if(this.stateTicks >= TONGUE_TOTAL_TICKS) {
@@ -625,6 +628,11 @@ public class EntityAcidPitcher extends EntityMob {
 			if((this.stateTicks % 12) == 4) {
 				target.hurtResistantTime = 0;
 				target.attackEntityFrom(DMG_ACID_PITCHER, 10.0F);
+				if(!target.isEntityAlive()) {
+					target.motionX = 0.0D;
+					target.motionY = 0.0D;
+					target.motionZ = 0.0D;
+				}
 				this.worldObj.playSoundAtEntity(this, "mob.slime.small", 0.8F, 0.72F + this.rand.nextFloat() * 0.2F);
 				this.worldObj.playSoundAtEntity(this, "random.fizz", 0.45F, 1.2F);
 			}
@@ -777,6 +785,9 @@ public class EntityAcidPitcher extends EntityMob {
 		target.motionY = 0.0D;
 		target.motionZ = 0.0D;
 		target.fallDistance = 0.0F;
+		if(target instanceof EntityCorroShrike) {
+			((EntityCorroShrike) target).suppressWhileTrapped(4);
+		}
 		target.setPosition(x, y, z);
 	}
 
@@ -1109,7 +1120,8 @@ public class EntityAcidPitcher extends EntityMob {
 
 	@Override
 	protected String getLivingSound() {
-		return "mob.slime.small";
+		// 待机时不播放环境音，避免使用原版史莱姆音效造成出戏
+		return null;
 	}
 
 	@Override

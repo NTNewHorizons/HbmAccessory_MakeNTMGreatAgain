@@ -843,6 +843,20 @@ public class IndustrialBrewerHandler extends TemplateRecipeHandler {
 				fluidList(Fluids.ETHANOL),
 				null,
 				null);
+
+		ItemStack depletedLeadPellet = ModItems.pellet_rtg_depleted != null
+				? new ItemStack(ModItems.pellet_rtg_depleted, 1,
+						com.hbm.items.machine.ItemRTGPelletDepleted.DepletedRTGMaterial.LEAD.ordinal()) : null;
+		addCatalogBrewEntry(list, "快速衰变",
+				fluidList(ModFluids.TRANSURANIC_WASTE_MIX.type, ModFluids.DECAY_MUON_VAPOR.type),
+				Arrays.<List<ItemStack>>asList(
+						stackList(
+								safeItem(com.makentmgreatagain.init.ModItems.pellet_tc388),
+								safeItem(ModItems.pellet_rtg_americium),
+								safeItem(ModItems.pellet_rtg_radium),
+								depletedLeadPellet,
+								safeItem(com.makentmgreatagain.init.ModItems.tachyon_capsule))),
+				null);
 	}
 
 	private static void addCatalogBrewEntry(List<BrewerEntry> list, String autoName,

@@ -18,6 +18,9 @@
   ```
   .\gradlew.bat compileJava --offline --console=plain
   ```
+- 编译触发分级：
+  - 如果是正常修改配方数量、部分配方物品，在确保引用项目的方法和类别完全正常的情况下，可不运行 `.\gradlew.bat compileJava`。
+  - 如果是修改了较多 Java 类，必须运行 `.\gradlew.bat compileJava`。
 - **不要**在未确认的情况下运行 `build` / `jar` / `curseforge` 等打包任务：产出会覆盖 `build/libs`，用户多半正在用那个 jar 实测。
 - Gradle 用户目录是 `D:\GradleHome`（在工作区之外）。若 wrapper 报
   `FileNotFoundException: D:\GradleHome\wrapper\dists\...\*.lck (拒绝访问)`，说明该目录没有写权限，

@@ -195,7 +195,8 @@ public class BlockAcidNuclearSeawater extends BlockFluidClassic {
 				|| entity instanceof com.makentmgreatagain.europa.entity.EntityFluoriteGolem
 				|| entity instanceof com.makentmgreatagain.europa.entity.EntitySilicaWheel
 				|| entity instanceof com.makentmgreatagain.europa.entity.EntityAcidPitcher
-				|| entity instanceof com.makentmgreatagain.europa.entity.EntityEuropaSpike) {
+				|| entity instanceof com.makentmgreatagain.europa.entity.EntityEuropaSpike
+				|| entity instanceof com.makentmgreatagain.europa.entity.EntityCentipedeAcidSpit) {
 			return;
 		}
 

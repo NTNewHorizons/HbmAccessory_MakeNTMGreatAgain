@@ -143,6 +143,7 @@ public class ItemElectricFork extends ItemSwordAbilityPower {
 				shockSelf(player, ACID_SEA_SHOCK_DAMAGE);
 			}
 			stunNearbyEuropaFish(world, player, water[0] + 0.5D, water[1] + 0.5D, water[2] + 0.5D);
+			ModAchievements.unlock(player, ModAchievements.acid_sea_dredge);
 		} else if (isZappingOwnWater(world, player, water, SELF_SHOCK_RANGE)) {
 			shockSelf(player, SELF_SHOCK_DAMAGE);
 		}

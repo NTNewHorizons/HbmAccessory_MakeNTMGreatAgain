@@ -341,6 +341,8 @@ public class ModBlocks {
 	public static Block machine_adjustable_vent;
 	public static Block acid_glowstick;
 	public static Block orbital_drop_beacon;
+	public static Block acid_rain_collector;
+	public static Block rain_catchment_mesh;
 
 	public static void init() {
 		block_advanced_alloy = new BlockAdvancedAlloy()
@@ -1386,6 +1388,15 @@ public class ModBlocks {
 
 		orbital_drop_beacon = new com.makentmgreatagain.europa.BlockOrbitalDropBeacon();
 		GameRegistry.registerBlock(orbital_drop_beacon, ItemBlockBase.class, "orbital_drop_beacon");
+
+		acid_rain_collector = new com.makentmgreatagain.europa.BlockAcidRainCollector();
+		GameRegistry.registerBlock(acid_rain_collector, ItemBlockBase.class, "acid_rain_collector");
+		GameRegistry.registerTileEntity(
+				com.makentmgreatagain.europa.TileEntityAcidRainCollector.class,
+				"makentmgreatagain.acid_rain_collector");
+
+		rain_catchment_mesh = new com.makentmgreatagain.europa.BlockRainCatchmentMesh();
+		GameRegistry.registerBlock(rain_catchment_mesh, ItemBlockBase.class, "rain_catchment_mesh");
 
 	}
 

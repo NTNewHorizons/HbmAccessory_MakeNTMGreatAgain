@@ -58,7 +58,7 @@ public final class BrewCatalog {
 			d.hazCoal = 0.0F;
 			d.hazHydro = 0.0F;
 			d.hazExplosive = 0.0F;
-			d.residualRad = "铀子厨特调".equals(autoName) ? 0.721F : 0.0F;
+			d.residualRad = "铀子厨特调".equals(autoName) ? 0.721F : ("快速衰变".equals(autoName) ? 200.0F : 0.0F);
 			d.dropMask = BrewData.DROP_NONE;
 			for(int i = 0; i < BrewData.DROP_FLAG_COUNT; i++) {
 				d.dropCounts[i] = 0;
@@ -946,6 +946,21 @@ public final class BrewCatalog {
 				d.igniteBurp = true;
 				addTags(d, "99.5°纯醇", "高纯脱水");
 				addEff(d, Potion.damageBoost.id, 20 * 90, 0);
+				return d;
+			}
+		}));
+
+		// 61. 快速衰变（超重核废混液/衰变μ子气 任一或多种 + Tx-388/镅-241/镭-226/枯竭铅靶丸/快子胶囊 任一或多种）
+		list.add(new CatalogEntry("rapid_decay", "快速衰变", false, new DataBuilder() {
+			@Override
+			public BrewData build() {
+				BrewData d = baseBrew(BrewData.ROUTE_NUCLEAR, BrewData.AGING_NONE, 1,
+						38.8F, 95.0F, 0x39FF4A, 0x26E645, true, 10, 34, 42, 58);
+				d.antiDizzy = true;
+				d.residualRad = 200.0F;
+				addTags(d, "★ 传说秘酿", "荧光绿衰变", "乌鸦封标");
+				addEff(d, Potion.moveSpeed.id, 20 * 60 * 30, 2);
+				addEff(d, Potion.digSpeed.id, 20 * 60 * 30, 5);
 				return d;
 			}
 		}));

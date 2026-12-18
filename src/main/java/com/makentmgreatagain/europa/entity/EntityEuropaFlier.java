@@ -19,7 +19,7 @@ import net.minecraft.world.World;
  *   <li>当前阶段不产生任何掉落物。</li>
  * </ul>
  */
-public abstract class EntityEuropaFlier extends EntityFlying {
+public abstract class EntityEuropaFlier extends EntityFlying implements IVomitResistant {
 
 	/** DataWatcher 16: bit 0 = 停落收翅, bit 1 = 滑翔展翅, bit 2 = 啄击/攻击前冲 */
 	protected static final int DW_FLIGHT_FLAGS = 16;
@@ -116,20 +116,33 @@ public abstract class EntityEuropaFlier extends EntityFlying {
 		}
 
 		if(!this.worldObj.isRemote) {
-			this.fallDistance = 0.0F;
-			updateFlightBehavior();
+			if(this.isEntityAlive() && this.deathTime <= 0) {
+				this.fallDistance = 0.0F;
+				updateFlightBehavior();
 
-			// 防止飞入酸腐核海水或岩浆：贴近液面立即拉升（正在向船上主人肩头降落时放宽以免被弹飞）
-			if(shouldAvoidLiquidSurface()) {
-				int bx = MathHelper.floor_double(this.posX);
-				int by = MathHelper.floor_double(this.posY - 0.6D);
-				int bz = MathHelper.floor_double(this.posZ);
-				Block below = this.worldObj.getBlock(bx, by, bz);
-				Block at = this.worldObj.getBlock(bx, MathHelper.floor_double(this.posY), bz);
-				if((below != null && below.getMaterial().isLiquid())
-						|| (at != null && at.getMaterial().isLiquid())
-						|| (ModBlocks.acid_nuclear_seawater != null && below == ModBlocks.acid_nuclear_seawater)) {
-					this.motionY = Math.max(this.motionY + 0.14D, 0.24D);
+				// 防止飞入酸腐核海水或岩浆：贴近液面立即拉升（正在向船上主人肩头降落时放宽以免被弹飞）
+				if(shouldAvoidLiquidSurface()) {
+					int bx = MathHelper.floor_double(this.posX);
+					int by = MathHelper.floor_double(this.posY - 0.6D);
+					int bz = MathHelper.floor_double(this.posZ);
+					Block below = this.worldObj.getBlock(bx, by, bz);
+					Block at = this.worldObj.getBlock(bx, MathHelper.floor_double(this.posY), bz);
+					if((below != null && below.getMaterial().isLiquid())
+							|| (at != null && at.getMaterial().isLiquid())
+							|| (ModBlocks.acid_nuclear_seawater != null && below == ModBlocks.acid_nuclear_seawater)) {
+						this.motionY = Math.max(this.motionY + 0.14D, 0.24D);
+					}
+				}
+			} else {
+				// 死亡动画期间（deathTime 1..20）彻底停用飞行与攻击 AI，仅保留平滑减速坠落
+				setFlightFlag(2, false);
+				setFlightFlag(4, false);
+				this.motionX *= 0.78D;
+				this.motionZ *= 0.78D;
+				if(this.onGround) {
+					this.motionY = 0.0D;
+				} else {
+					this.motionY = Math.max(-0.35D, this.motionY - 0.06D);
 				}
 			}
 		}
@@ -165,7 +178,7 @@ public abstract class EntityEuropaFlier extends EntityFlying {
 				this.prevClientSmoothYaw = this.clientSmoothYaw;
 			}
 
-			if(!perched) {
+			if(!perched && this.isEntityAlive() && this.deathTime <= 0) {
 				double hSpeed = Math.sqrt(this.clientSmoothVx * this.clientSmoothVx + this.clientSmoothVz * this.clientSmoothVz);
 				float rate = gliding ? 0.05F : (getFlapSpeed() + (float) Math.min(0.40D, hSpeed * 0.75D));
 				this.wingPhase += rate;
@@ -199,7 +212,7 @@ public abstract class EntityEuropaFlier extends EntityFlying {
 				this.bankRoll *= 0.75F;
 			}
 		} else {
-			if(!perched) {
+			if(!perched && this.isEntityAlive() && this.deathTime <= 0) {
 				double hSpeed = Math.sqrt(this.motionX * this.motionX + this.motionZ * this.motionZ);
 				float rate = gliding ? 0.05F : (getFlapSpeed() + (float) Math.min(0.40D, hSpeed * 0.75D));
 				this.wingPhase += rate;

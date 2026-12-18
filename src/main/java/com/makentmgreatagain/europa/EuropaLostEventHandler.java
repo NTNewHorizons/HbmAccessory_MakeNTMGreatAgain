@@ -821,6 +821,7 @@ public class EuropaLostEventHandler {
 			guardNonEnvironmentPumps(world);
 			EuropaStormManager.tickWorld(world);
 			EuropaSupplyDropManager.tickWorld(world);
+			EuropaCentipedeTideManager.tickWorld(world);
 			if((world.getTotalWorldTime() % 10L) == 0L) {
 				EuropaCleanRoomManager.tickResidualZones(world);
 			}
@@ -1534,6 +1535,19 @@ public class EuropaLostEventHandler {
 		}
 		if(fish.isInAcidSeawater() && !com.makentmgreatagain.europa.entity.EntityEuropaFish.isAllowedUnderseaDamage(event.source)) {
 			event.setCanceled(true);
+		}
+	}
+
+	/** 重甲酸蜈（VARIANT_ARMORED）弹道减伤兜底：兼容 HBM Sedna MK4 绕过 attackEntityFrom 直走 LivingHurtEvent 的结算路径。 */
+	@SubscribeEvent
+	public void onCentipedeArmoredHurt(LivingHurtEvent event) {
+		if(event == null || event.entityLiving == null || event.source == null || event.ammount <= 0.0F) return;
+		if(event.entityLiving instanceof com.makentmgreatagain.europa.entity.EntitySeabedCentipede) {
+			com.makentmgreatagain.europa.entity.EntitySeabedCentipede cent =
+					(com.makentmgreatagain.europa.entity.EntitySeabedCentipede) event.entityLiving;
+			if(!cent.isBallisticReducedInAttack() && cent.isArmoredBallisticReduced(event.source)) {
+				event.ammount *= 0.60F;
+			}
 		}
 	}
 

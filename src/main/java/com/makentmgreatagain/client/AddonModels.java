@@ -633,6 +633,8 @@ public class AddonModels {
 			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/bottles/reagent_bottle.png");
 	public static final ResourceLocation bottle_beer_mug_tex =
 			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/bottles/zhapi_purple.png");
+	public static final ResourceLocation bottle_rapid_decay_tex =
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/bottles/rapid_decay_capsule.png");
 
 	private static IModelCustom bottleWine = null;
 	private static IModelCustom bottleWhisky = null;
@@ -651,6 +653,7 @@ public class AddonModels {
 	private static IModelCustom bottleYuzusoft = null;
 	private static IModelCustom bottleReagent = null;
 	private static IModelCustom bottleBeerMug = null;
+	private static IModelCustom bottleRapidDecay = null;
 
 	public static IModelCustom bottleWineModel() {
 		if(bottleWine == null) {
@@ -769,6 +772,13 @@ public class AddonModels {
 			bottleBeerMug = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/zhapi_purple.obj"));
 		}
 		return bottleBeerMug;
+	}
+
+	public static IModelCustom bottleRapidDecayModel() {
+		if(bottleRapidDecay == null) {
+			bottleRapidDecay = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/rapid_decay_capsule.obj"));
+		}
+		return bottleRapidDecay;
 	}
 
 	/** 「欧罗巴失联」正压空气洗涤机（2×3×2，参考航天版大气排放器机箱 + 旋转风叶） */

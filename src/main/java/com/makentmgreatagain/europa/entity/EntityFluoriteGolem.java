@@ -36,7 +36,7 @@ import net.minecraft.world.World;
  *   <li>定位：大量萤石（氟石）与钙粉的核心原生来源。</li>
  * </ul>
  */
-public class EntityFluoriteGolem extends EntityMob {
+public class EntityFluoriteGolem extends EntityMob implements IVomitResistant {
 
 	public static final byte STATE_DORMANT   = 0;
 	public static final byte STATE_AWAKENING = 1;
@@ -195,6 +195,16 @@ public class EntityFluoriteGolem extends EntityMob {
 
 	@Override
 	public void onLivingUpdate() {
+		if(!this.isEntityAlive() || this.deathTime > 0) {
+			super.onLivingUpdate();
+			if(!this.worldObj.isRemote) {
+				this.setAttackTarget(null);
+				this.slamAnimTicks = 0;
+				this.shardChargeTicks = 0;
+			}
+			return;
+		}
+
 		byte st = getGolemState();
 
 		// 休眠伪装态：彻底锁死移动与寻路，像天然萤石-石灰矿柱一样静立

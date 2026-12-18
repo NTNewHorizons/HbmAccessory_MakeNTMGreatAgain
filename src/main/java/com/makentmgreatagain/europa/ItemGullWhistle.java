@@ -4,6 +4,7 @@ import java.util.List;
 
 import com.makentmgreatagain.europa.entity.EntityAcidPetrel;
 import com.makentmgreatagain.europa.entity.EuropaGullRecallData;
+import com.makentmgreatagain.init.ModAchievements;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
@@ -306,6 +307,7 @@ public class ItemGullWhistle extends Item {
 		}
 		if(count > 0) {
 			sendMsg(player, EnumChatFormatting.GOLD, "mnga.gull.whistle.loot", Integer.valueOf(count));
+			ModAchievements.unlock(player, ModAchievements.gull_fries);
 		}
 		if(lowHpSkipped > 0) {
 			sendMsg(player, EnumChatFormatting.YELLOW, "mnga.gull.whistle.low_hp_resting", Integer.valueOf(lowHpSkipped));
