@@ -690,6 +690,9 @@ public final class EuropaStormManager {
 		int dim = world.provider != null ? world.provider.dimensionId : 0;
 
 		List<TileEntity> snapshot = new ArrayList<TileEntity>(world.loadedTileEntityList);
+		// 每轮按维度仅收集一次火山核心坐标，后续所有露天机器复用同一份列表（仍保留服务端种子判定）
+		ChunkProviderEuropaLost.VolcanoHeartSnapshot volcanoHearts =
+				ChunkProviderEuropaLost.collectVolcanoHearts(world, snapshot);
 		boolean dirty = false;
 
 		for(int i = 0; i < snapshot.size(); i++) {
@@ -700,9 +703,8 @@ public final class EuropaStormManager {
 			Block blk = world.getBlock(cx, cy, cz);
 			if(!isStormVulnerableMachine(world, te, blk, cx, cy, cz)) continue;
 
-			// 正压洁净室内或火山高温无雨区内完全免受酸雨腐蚀
+			// 正压洁净室内完全免受酸雨腐蚀
 			if(EuropaCleanRoomManager.getAtmosphereHaze(world, cx, cy, cz) < 0.35F) continue;
-			if(ChunkProviderEuropaLost.isInVolcanoHeatZone(world, cx + 0.5D, cz + 0.5D)) continue;
 
 			String cacheKey = dim + ":" + cx + "," + cy + "," + cz;
 			int meta = world.getBlockMetadata(cx, cy, cz);
@@ -712,13 +714,16 @@ public final class EuropaStormManager {
 				MACHINE_CACHE.put(cacheKey, entry);
 			}
 
-			// 顶棚遮挡每 40 tick 复检一次（使用区块缓存的 getPrecipitationHeight，O(1) 开销）
+			// 先判顶棚遮挡（使用区块缓存的 getPrecipitationHeight，O(1) 开销），有顶棚的机器直接跳过热区判定
 			if(now - entry.lastRainCheckTick >= 40L) {
 				entry.rainShielded = isMachineShieldedFromRain(world,
 						entry.minX, entry.maxX, entry.maxY, entry.minZ, entry.maxZ);
 				entry.lastRainCheckTick = now;
 			}
 			if(entry.rainShielded) continue;
+
+			// 仅对真正露天的机器复用本轮火山核心快照与确定性种子判定火山高温无雨区
+			if(ChunkProviderEuropaLost.isInVolcanoHeatZone(volcanoHearts, cx + 0.5D, cz + 0.5D)) continue;
 
 			String dmgKey = cx + "," + cy + "," + cz;
 			Integer prev = data.machineDamage.get(dmgKey);

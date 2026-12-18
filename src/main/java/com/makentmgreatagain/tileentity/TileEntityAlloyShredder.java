@@ -258,50 +258,82 @@ public class TileEntityAlloyShredder extends TileEntityMachineBase implements IE
 
 	/* ================= 均分（15 输入格重写版） ================= */
 
+	/** 输入整理分组：保留完整样本栈（Item + meta + 完整 NBT）与合计数量，重建时仅复制样本改堆叠数 */
+	private static final class StackGroup {
+		final ItemStack template;
+		int count;
+
+		StackGroup(ItemStack sample) {
+			this.template = sample.copy();
+			this.template.stackSize = 1;
+			this.count = 0;
+		}
+	}
+
+	private static boolean sameGroup(ItemStack a, ItemStack b) {
+		if(a == null || b == null) return false;
+		return a.getItem() == b.getItem()
+				&& a.getItemDamage() == b.getItemDamage()
+				&& ItemStack.areItemStackTagsEqual(a, b);
+	}
+
+	private static ItemStack copyWithSize(ItemStack template, int count) {
+		ItemStack copy = template.copy();
+		copy.stackSize = count;
+		return copy;
+	}
+
+	private static int stackLimitFor(ItemStack template) {
+		if(template == null || template.getItem() == null) return 64;
+		int limit = template.getItem().getItemStackLimit(template);
+		return limit > 0 ? limit : 64;
+	}
+
+	private List<StackGroup> collectInputGroups() {
+		List<StackGroup> list = new ArrayList<StackGroup>();
+		for(int i = SLOT_INPUT_START; i <= SLOT_INPUT_END; i++) {
+			ItemStack s = slots[i];
+			if(s == null || s.stackSize <= 0) continue;
+			StackGroup found = null;
+			for(int g = 0; g < list.size(); g++) {
+				if(sameGroup(list.get(g).template, s)) {
+					found = list.get(g);
+					break;
+				}
+			}
+			if(found == null) {
+				found = new StackGroup(s);
+				list.add(found);
+			}
+			found.count += s.stackSize;
+			slots[i] = null;
+		}
+		return list;
+	}
+
 	/**
 	 * 把输入区 15 格按种类重新均分（幂等：已经均分好时结果不变）：
-	 * 1) 收拢：按（物品+元数据）分组统计总量；
+	 * 1) 收拢：按（物品 + 元数据 + 完整 NBT）分组统计总量；
 	 * 2) 格数分配：每种先保底 1 格，剩余格子逐格发给"单格压力(count/格数)"最大的种类
 	 *    ——数量多的种类自动多拿格子，格子总数恒为 15；
-	 * 3) 铺格：种类在自己的格子间平均分配（余数前几格各多 1），单格封顶堆叠上限；
+	 * 3) 铺格：种类在自己的格子间平均分配（余数前几格各多 1），单格封顶堆叠上限，完整保留 NBT；
 	 * 4) 兜底：种类>15 或数量超出格子总容量时，先叠同类再找空格，
-	 *    仍装不下则丢到机器脚下，绝不吞物品。
+	 *    仍装不下则丢到机器脚下，绝不吞物品、绝不丢标签。
 	 */
 	public void redistribute() {
 
-		Map<String, int[]> totals = new LinkedHashMap<String, int[]>();   // key -> [count, meta]
-		Map<String, Item> items = new LinkedHashMap<String, Item>();
+		List<StackGroup> groupList = collectInputGroups();
+		if(groupList.isEmpty()) return;
 
-		for(int i = SLOT_INPUT_START; i <= SLOT_INPUT_END; i++) {
-			ItemStack s = slots[i];
-			if(s == null) continue;
-			String key = Item.getIdFromItem(s.getItem()) + ":" + s.getItemDamage();
-			int[] t = totals.get(key);
-			if(t == null) { t = new int[]{0, s.getItemDamage()}; totals.put(key, t); items.put(key, s.getItem()); }
-			t[0] += s.stackSize;
-			slots[i] = null;
-		}
-
-		if(totals.isEmpty()) return;
-
-		List<String> keys = new ArrayList<String>(totals.keySet());
-		int n = keys.size();
-
-		int[] counts = new int[n];
-		int[] metas = new int[n];
-		Item[] kinds = new Item[n];
+		int n = groupList.size();
 		int[] order = new int[n];
 		for(int g = 0; g < n; g++) {
-			int[] t = totals.get(keys.get(g));
-			counts[g] = t[0];
-			metas[g] = t[1];
-			kinds[g] = items.get(keys.get(g));
 			order[g] = g;
 		}
 
 		// 按数量降序（插入排序，数量相同保持先出现顺序；Java7 下无匿名类捕获问题）
 		for(int g = 1; g < n; g++) {
-			for(int h = g; h > 0 && counts[order[h]] > counts[order[h - 1]]; h--) {
+			for(int h = g; h > 0 && groupList.get(order[h]).count > groupList.get(order[h - 1]).count; h--) {
 				int tmp = order[h]; order[h] = order[h - 1]; order[h - 1] = tmp;
 			}
 		}
@@ -315,7 +347,7 @@ public class TileEntityAlloyShredder extends TileEntityMachineBase implements IE
 			int best = 0;
 			double bestLoad = -1.0;
 			for(int g = 0; g < groups; g++) {
-				double load = (double) counts[order[g]] / (double) cells[g];
+				double load = (double) groupList.get(order[g]).count / (double) cells[g];
 				if(load > bestLoad) { bestLoad = load; best = g; }
 			}
 			cells[best]++;
@@ -326,11 +358,9 @@ public class TileEntityAlloyShredder extends TileEntityMachineBase implements IE
 		int idx = 0;
 		for(int g = 0; g < groups; g++) {
 			int oi = order[g];
-			int count = counts[oi];
-			int meta = metas[oi];
-			Item it = kinds[oi];
-			int limit = it.getItemStackLimit(new ItemStack(it, 1, meta));
-			if(limit <= 0) limit = 64;
+			StackGroup grp = groupList.get(oi);
+			int count = grp.count;
+			int limit = Math.min(stackLimitFor(grp.template), this.getInventoryStackLimit());
 
 			int per = count / cells[g];
 			int extra = count % cells[g];
@@ -339,7 +369,7 @@ public class TileEntityAlloyShredder extends TileEntityMachineBase implements IE
 				int num = per + (j < extra ? 1 : 0);
 				while(num > 0 && idx < 15) {
 					int put = Math.min(num, limit);
-					slots[SLOT_INPUT_START + idx] = new ItemStack(it, put, meta);
+					slots[SLOT_INPUT_START + idx] = copyWithSize(grp.template, put);
 					idx++;
 					num -= put;
 				}
@@ -349,45 +379,51 @@ public class TileEntityAlloyShredder extends TileEntityMachineBase implements IE
 
 		// 种类数超过 15 的滞留组，整体进兜底
 		for(int g = groups; g < n; g++) {
-			leftovers.add(new int[]{ order[g], counts[order[g]] });
+			int oi = order[g];
+			leftovers.add(new int[]{ oi, groupList.get(oi).count });
 		}
 
-		// 兜底：先叠同类，再找空格，仍剩则丢地上
+		// 兜底：先叠同类，再找空格，仍剩则丢地上（均完整保留原 NBT）
 		for(int[] lo : leftovers) {
-			int oi = lo[0];
-			int remaining = putBack(kinds[oi], metas[oi], lo[1]);
-			if(remaining > 0) dropOverflow(kinds[oi], metas[oi], remaining);
+			ItemStack tmpl = groupList.get(lo[0]).template;
+			int remaining = putBack(tmpl, lo[1]);
+			if(remaining > 0) dropOverflow(tmpl, remaining);
 		}
 	}
 
-	/** 把 (item, meta, count) 塞回输入区：先叠加同类未满格，再放空格；返回剩余数量 */
-	private int putBack(Item it, int meta, int count) {
+	/** 把完整样本栈塞回输入区：先叠加同类（同物品+同meta+同NBT）未满格，再放空格；返回剩余数量 */
+	private int putBack(ItemStack template, int count) {
+		int limit = Math.min(stackLimitFor(template), this.getInventoryStackLimit());
 		for(int i = SLOT_INPUT_START; i <= SLOT_INPUT_END && count > 0; i++) {
 			ItemStack s = slots[i];
-			if(s != null && s.getItem() == it && s.getItemDamage() == meta && s.stackSize < s.getMaxStackSize()) {
-				int add = Math.min(count, s.getMaxStackSize() - s.stackSize);
+			if(s != null && sameGroup(s, template) && s.stackSize < limit) {
+				int add = Math.min(count, limit - s.stackSize);
 				s.stackSize += add;
 				count -= add;
 			}
 		}
 		for(int i = SLOT_INPUT_START; i <= SLOT_INPUT_END && count > 0; i++) {
 			if(slots[i] == null) {
-				int limit = it.getItemStackLimit(new ItemStack(it, 1, meta));
-				if(limit <= 0) limit = 64;
 				int put = Math.min(count, limit);
-				slots[i] = new ItemStack(it, put, meta);
+				slots[i] = copyWithSize(template, put);
 				count -= put;
 			}
 		}
 		return count;
 	}
 
-	/** 均分兜底：15 格实在装不下时丢到机器脚下，绝不吞玩家物品 */
-	private void dropOverflow(Item it, int meta, int count) {
-		ItemStack stack = new ItemStack(it, count, meta);
-		net.minecraft.entity.item.EntityItem ent = new net.minecraft.entity.item.EntityItem(
-				worldObj, xCoord + 0.5, yCoord + 1.5, zCoord + 0.5, stack);
-		worldObj.spawnEntityInWorld(ent);
+	/** 均分兜底：15 格实在装不下时按堆叠上限拆分并完整保留 NBT 丢到机器脚下，绝不吞玩家物品 */
+	private void dropOverflow(ItemStack template, int count) {
+		if(worldObj == null || template == null || count <= 0) return;
+		int limit = stackLimitFor(template);
+		while(count > 0) {
+			int drop = Math.min(count, limit);
+			ItemStack stack = copyWithSize(template, drop);
+			net.minecraft.entity.item.EntityItem ent = new net.minecraft.entity.item.EntityItem(
+					worldObj, xCoord + 0.5, yCoord + 1.5, zCoord + 0.5, stack);
+			worldObj.spawnEntityInWorld(ent);
+			count -= drop;
+		}
 	}
 
 	/* ================= 槽位准入与自动化 ================= */
@@ -541,39 +577,26 @@ public class TileEntityAlloyShredder extends TileEntityMachineBase implements IE
 	}
 
 	/**
-	 * 均分的逆操作：输入区 15 格里的同类物品（物品+元数据相同）合并堆叠，
+	 * 均分的逆操作：输入区 15 格里的同类物品（物品 + 元数据 + 完整 NBT 相同）合并堆叠，
 	 * 每格堆到该物品自己的堆叠上限，前面的格优先装满，空出的格留空。
-	 * 物品总量不变，绝不丢失。
+	 * 物品总量与 NBT 标签均完整保留，绝不丢失。
 	 */
 	public void compactInput() {
-		Map<String, int[]> totals = new LinkedHashMap<String, int[]>();
-		Map<String, Item> items = new LinkedHashMap<String, Item>();
-
-		for(int i = SLOT_INPUT_START; i <= SLOT_INPUT_END; i++) {
-			ItemStack s = slots[i];
-			if(s == null) continue;
-			String key = Item.getIdFromItem(s.getItem()) + ":" + s.getItemDamage();
-			int[] t = totals.get(key);
-			if(t == null) { t = new int[]{0, s.getItemDamage()}; totals.put(key, t); items.put(key, s.getItem()); }
-			t[0] += s.stackSize;
-			slots[i] = null;
-		}
+		List<StackGroup> groupList = collectInputGroups();
 
 		int idx = SLOT_INPUT_START;
-		for(Map.Entry<String, int[]> e : totals.entrySet()) {
-			Item it = items.get(e.getKey());
-			int meta = e.getValue()[1];
-			int count = e.getValue()[0];
-			int limit = it.getItemStackLimit(new ItemStack(it, 1, meta));
-			if(limit <= 0) limit = 64;
+		for(int g = 0; g < groupList.size(); g++) {
+			StackGroup grp = groupList.get(g);
+			int count = grp.count;
+			int limit = Math.min(stackLimitFor(grp.template), this.getInventoryStackLimit());
 
 			while(count > 0 && idx <= SLOT_INPUT_END) {
 				int put = Math.min(count, limit);
-				slots[idx++] = new ItemStack(it, put, meta);
+				slots[idx++] = copyWithSize(grp.template, put);
 				count -= put;
 			}
-			// 理论上不会走到这（合并后格数只会变少），保险：装不下的丢地上
-			if(count > 0) dropOverflow(it, meta, count);
+			// 理论上不会走到这（合并后格数只会变少），保险：装不下的完整保留 NBT 丢地上
+			if(count > 0) dropOverflow(grp.template, count);
 		}
 	}
 

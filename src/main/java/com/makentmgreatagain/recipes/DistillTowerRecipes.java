@@ -446,6 +446,18 @@ public final class DistillTowerRecipes {
 		}
 	}
 
+	public static ChemicalRecipe findById(String id, boolean brewMode) {
+		if(id == null || id.isEmpty()) return null;
+		ensureInit();
+
+		List<ChemicalRecipe> list = brewMode ? WD_RECIPES : RECIPES;
+		for(int i = 0; i < list.size(); i++) {
+			ChemicalRecipe r = list.get(i);
+			if(id.equals(r.id)) return r;
+		}
+		return null;
+	}
+
 	public static ChemicalRecipe findBestMatch(FluidType inputType, ItemStack solidSlot,
 			boolean vacuumActive, DistillTowerStats stats) {
 		return findBestMatch(inputType, solidSlot, vacuumActive, stats, false);

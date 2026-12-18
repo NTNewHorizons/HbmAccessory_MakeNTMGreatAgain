@@ -46,6 +46,7 @@ import net.minecraft.item.ItemSeedFood;
 import net.minecraft.item.ItemSeeds;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
 import net.minecraft.util.AxisAlignedBB;
 import net.minecraftforge.common.EnumPlantType;
 import net.minecraftforge.common.IPlantable;
@@ -98,11 +99,26 @@ public class TileEntityIndustrialCultivationStation extends TileEntityMachineBas
 	private final FluidTank[] receivingTanks = new FluidTank[] { tank };
 	private final FluidTank[] sendingTanks = new FluidTank[0];
 
+	/** 肥料缓冲分段条目：按投入顺序先进先出消耗，避免后投入的高级/低级肥料覆盖整池既有存量。 */
+	private static final class FertilizerDose {
+		int amount;
+		float speed;
+		int bonus;
+
+		FertilizerDose(int amount, float speed, int bonus) {
+			this.amount = amount;
+			this.speed = speed;
+			this.bonus = bonus;
+		}
+	}
+
 	public final int[] growthProgress = new int[CROP_COUNT];
 	private final float[] fluidCostRemainder = new float[CROP_COUNT];
 	public int fertilizerBuffer;
 	public float fertilizerSpeed = 1.0F;
 	public int fertilizerBonus = 0;
+	private final List<FertilizerDose> fertilizerQueue = new ArrayList<FertilizerDose>();
+	private float fertilizerBonusRemainder = 0.0F;
 	public int activePowerCost;
 	public float activeSpeedMultiplier = 1.0F;
 
@@ -581,17 +597,16 @@ public class TileEntityIndustrialCultivationStation extends TileEntityMachineBas
 			}
 		}
 
-		// 3. 肥料槽自动补充肥料缓冲（不同 HBM 肥料提供不同增速与增产档位）
+		// 3. 肥料槽自动补充肥料缓冲（按分段队列 FIFO 记录各类肥料份额，绝不用最后一份覆盖整池）
+		reconcileFertilizerQueue();
 		ItemStack fertStack = slots[SLOT_FERTILIZER];
 		if(fertStack != null && isValidFertilizer(fertStack)) {
 			int charge = getFertilizerCharge(fertStack);
-			if(fertilizerBuffer <= MAX_FERTILIZER - charge) {
+			if(charge > 0 && fertilizerBuffer <= MAX_FERTILIZER - charge) {
 				float spd = getFertilizerSpeed(fertStack);
 				int bonus = getFertilizerBonusYield(fertStack);
 				decrStackSize(SLOT_FERTILIZER, 1);
-				fertilizerBuffer = Math.min(MAX_FERTILIZER, fertilizerBuffer + charge);
-				fertilizerSpeed = spd;
-				fertilizerBonus = bonus;
+				enqueueFertilizer(charge, spd, bonus);
 				this.markDirty();
 			}
 		}
@@ -606,12 +621,13 @@ public class TileEntityIndustrialCultivationStation extends TileEntityMachineBas
 		float fluidCostMultiplier = Math.max(0.4F, (1.0F + speedLv * 0.25F) * (1.0F - efficiencyLv * 0.2F));
 		int fertilizerCost = Math.max(1, Math.round(FERTILIZER_PER_HARVEST * fluidCostMultiplier));
 		boolean hasFert = fertilizerBuffer >= fertilizerCost;
-		if(!hasFert) {
+		if(hasFert) {
+			syncActiveFertilizerDisplay(fertilizerCost);
+		} else {
 			fertilizerSpeed = 1.0F;
 			fertilizerBonus = 0;
 		}
 		float fertMul = hasFert ? Math.max(1.0F, fertilizerSpeed) : 1.0F;
-		int fertYield = hasFert ? fertilizerBonus : 0;
 
 		float totalSpeed = fluidSpeed * (1.0F + speedLv * 0.5F) * fertMul;
 		int powerCost = Math.max(20, Math.round(BASE_POWER_PER_TICK * (1.0F + speedLv * 0.6F) * (1.0F - powerLv * 0.2F)));
@@ -632,16 +648,20 @@ public class TileEntityIndustrialCultivationStation extends TileEntityMachineBas
 			if(crop.stackSize > 1) crop.stackSize = 1;
 
 			if(growthProgress[i] >= MAX_PROGRESS) {
+				hasFert = fertilizerBuffer >= fertilizerCost;
+				double exactBonus = hasFert ? peekHarvestExactBonus(fertilizerCost) : 0.0D;
+				int fertYield = hasFert ? (int) Math.floor(exactBonus + 1e-6D) : 0;
 				List<ItemStack> drops = computeHarvestDrops(crop, fertYield, fluidBonus);
 				if(canInsertAllOutputs(drops)) {
 					insertAllOutputs(drops);
 					if(hasFert) {
-						fertilizerBuffer = Math.max(0, fertilizerBuffer - fertilizerCost);
-						hasFert = fertilizerBuffer >= fertilizerCost;
-						if(!hasFert) {
+						this.fertilizerBonusRemainder = (float) Math.max(0.0D, exactBonus - fertYield);
+						consumeFertilizer(fertilizerCost);
+						if(fertilizerBuffer >= fertilizerCost) {
+							syncActiveFertilizerDisplay(fertilizerCost);
+						} else {
 							fertilizerSpeed = 1.0F;
 							fertilizerBonus = 0;
-							fertYield = 0;
 						}
 					}
 					growthProgress[i] = 0;
@@ -771,6 +791,96 @@ public class TileEntityIndustrialCultivationStation extends TileEntityMachineBas
 		return slot >= SLOT_OUTPUT_START && slot < SLOT_OUTPUT_START + OUTPUT_COUNT;
 	}
 
+	private void reconcileFertilizerQueue() {
+		if(fertilizerQueue.isEmpty() && fertilizerBuffer > 0) {
+			int amt = Math.min(MAX_FERTILIZER, fertilizerBuffer);
+			fertilizerQueue.add(new FertilizerDose(amt, Math.max(1.0F, fertilizerSpeed), Math.max(0, fertilizerBonus)));
+			fertilizerBuffer = amt;
+		} else if(!fertilizerQueue.isEmpty()) {
+			int total = 0;
+			for(int i = 0; i < fertilizerQueue.size(); ) {
+				FertilizerDose d = fertilizerQueue.get(i);
+				if(d == null || d.amount <= 0) {
+					fertilizerQueue.remove(i);
+				} else {
+					total += d.amount;
+					i++;
+				}
+			}
+			fertilizerBuffer = Math.min(MAX_FERTILIZER, total);
+		}
+	}
+
+	private void enqueueFertilizer(int charge, float speed, int bonus) {
+		int room = MAX_FERTILIZER - fertilizerBuffer;
+		int add = Math.min(charge, room);
+		if(add <= 0) return;
+		if(!fertilizerQueue.isEmpty()) {
+			FertilizerDose tail = fertilizerQueue.get(fertilizerQueue.size() - 1);
+			if(Math.abs(tail.speed - speed) < 1e-4F && tail.bonus == bonus) {
+				tail.amount += add;
+			} else {
+				fertilizerQueue.add(new FertilizerDose(add, speed, bonus));
+			}
+		} else {
+			fertilizerQueue.add(new FertilizerDose(add, speed, bonus));
+		}
+		fertilizerBuffer += add;
+	}
+
+	private double peekHarvestExactBonus(int cost) {
+		int rem = cost;
+		long weighted = 0L;
+		for(int i = 0; i < fertilizerQueue.size() && rem > 0; i++) {
+			FertilizerDose d = fertilizerQueue.get(i);
+			int take = Math.min(rem, d.amount);
+			weighted += (long) take * (long) d.bonus;
+			rem -= take;
+		}
+		return ((double) weighted / (double) Math.max(1, cost)) + this.fertilizerBonusRemainder;
+	}
+
+	private void syncActiveFertilizerDisplay(int cost) {
+		if(fertilizerQueue.isEmpty()) {
+			fertilizerSpeed = 1.0F;
+			fertilizerBonus = 0;
+			return;
+		}
+		int rem = Math.max(1, cost);
+		double spdSum = 0.0D;
+		int consumed = 0;
+		for(int i = 0; i < fertilizerQueue.size() && rem > 0; i++) {
+			FertilizerDose d = fertilizerQueue.get(i);
+			int take = Math.min(rem, d.amount);
+			spdSum += (double) take * (double) d.speed;
+			consumed += take;
+			rem -= take;
+		}
+		fertilizerSpeed = consumed > 0 ? (float) (spdSum / (double) consumed) : 1.0F;
+		fertilizerBonus = fertilizerQueue.get(0).bonus;
+	}
+
+	private void consumeFertilizer(int cost) {
+		int rem = cost;
+		while(!fertilizerQueue.isEmpty() && rem > 0) {
+			FertilizerDose head = fertilizerQueue.get(0);
+			int take = Math.min(rem, head.amount);
+			head.amount -= take;
+			rem -= take;
+			if(head.amount <= 0) {
+				fertilizerQueue.remove(0);
+			}
+		}
+		int total = 0;
+		for(int i = 0; i < fertilizerQueue.size(); i++) {
+			total += fertilizerQueue.get(i).amount;
+		}
+		fertilizerBuffer = total;
+		if(fertilizerBuffer <= 0) {
+			fertilizerBonusRemainder = 0.0F;
+		}
+	}
+
 	/* ========================== 网络同步 & NBT ========================== */
 
 	@Override
@@ -827,6 +937,31 @@ public class TileEntityIndustrialCultivationStation extends TileEntityMachineBas
 		this.fertilizerBuffer = nbt.getInteger("fertilizer");
 		this.fertilizerSpeed = nbt.hasKey("fertSpd") ? nbt.getFloat("fertSpd") : 1.0F;
 		this.fertilizerBonus = nbt.getInteger("fertBonus");
+		this.fertilizerBonusRemainder = nbt.hasKey("fertBonusRem") ? nbt.getFloat("fertBonusRem") : 0.0F;
+		this.fertilizerQueue.clear();
+		if(nbt.hasKey("fertQueue", 9)) {
+			NBTTagList qList = nbt.getTagList("fertQueue", 10);
+			int total = 0;
+			for(int i = 0; i < qList.tagCount(); i++) {
+				NBTTagCompound tag = qList.getCompoundTagAt(i);
+				int amt = tag.getInteger("amt");
+				float spd = tag.getFloat("spd");
+				int bns = tag.getInteger("bns");
+				if(amt > 0) {
+					int capped = Math.min(amt, MAX_FERTILIZER - total);
+					if(capped > 0) {
+						this.fertilizerQueue.add(new FertilizerDose(capped, Math.max(1.0F, spd), Math.max(0, bns)));
+						total += capped;
+					}
+				}
+			}
+			this.fertilizerBuffer = total;
+		} else if(this.fertilizerBuffer > 0) {
+			// 兼容旧存档：将单一肥料池迁移为首段队列条目
+			int amt = Math.min(MAX_FERTILIZER, this.fertilizerBuffer);
+			this.fertilizerQueue.add(new FertilizerDose(amt, Math.max(1.0F, this.fertilizerSpeed), Math.max(0, this.fertilizerBonus)));
+			this.fertilizerBuffer = amt;
+		}
 		for(int i = 0; i < CROP_COUNT; i++) {
 			fluidCostRemainder[i] = nbt.getFloat("fluidCostRemainder" + i);
 		}
@@ -844,6 +979,19 @@ public class TileEntityIndustrialCultivationStation extends TileEntityMachineBas
 		nbt.setInteger("fertilizer", this.fertilizerBuffer);
 		nbt.setFloat("fertSpd", this.fertilizerSpeed);
 		nbt.setInteger("fertBonus", this.fertilizerBonus);
+		nbt.setFloat("fertBonusRem", this.fertilizerBonusRemainder);
+		NBTTagList qList = new NBTTagList();
+		for(int i = 0; i < this.fertilizerQueue.size(); i++) {
+			FertilizerDose d = this.fertilizerQueue.get(i);
+			if(d != null && d.amount > 0) {
+				NBTTagCompound tag = new NBTTagCompound();
+				tag.setInteger("amt", d.amount);
+				tag.setFloat("spd", d.speed);
+				tag.setInteger("bns", d.bonus);
+				qList.appendTag(tag);
+			}
+		}
+		nbt.setTag("fertQueue", qList);
 		for(int i = 0; i < CROP_COUNT; i++) {
 			nbt.setFloat("fluidCostRemainder" + i, fluidCostRemainder[i]);
 		}

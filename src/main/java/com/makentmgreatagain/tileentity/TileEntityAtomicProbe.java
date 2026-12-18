@@ -80,6 +80,8 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 	// 9 格快捷幽灵过滤样本 + 内部 NBT 扩展过滤库（搜索批量添加，最多 256 项）
 	public final ItemStack[] filters = new ItemStack[FILTER_SLOTS];
 	public final List<ItemStack> nbtFilters = new ArrayList<ItemStack>();
+	/** 投送目标满且源容器拒绝回填时的持久暂存缓冲（存档持久化，每 tick 自动重试归还/重投，拆除时掉落，杜绝吞货） */
+	public final List<ItemStack> recoveryBuffer = new ArrayList<ItemStack>();
 
 	// 绑定的接收端列表（有序：索引越小优先级越高；targetUids 与 targets 1:1 对齐，防打掉原位重放后复活旧连接）
 	public long probeUid = 0L;
@@ -423,6 +425,7 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 	private final List<ActiveSenderEntry> recentSenders = new ArrayList<ActiveSenderEntry>();
 
 	private void tickReceiver() {
+		flushRecoveryBuffer();
 		if(worldObj != null && !recentSenders.isEmpty()) {
 			long now = worldObj.getTotalWorldTime();
 			java.util.Iterator<ActiveSenderEntry> it = recentSenders.iterator();
@@ -498,6 +501,7 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 	}
 
 	private void tickSender() {
+		flushRecoveryBuffer();
 		if(targets.isEmpty()) {
 			clearActivePlan();
 			setState(STATE_UNBOUND);
@@ -728,6 +732,91 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 		activeTargetListIdx = -1;
 	}
 
+	/** 将退回失败的余量写入持久恢复缓冲（按精确 Item+meta+NBT 合并，不丢任何标签与数量）。 */
+	private void storeInRecoveryBuffer(ItemStack stack) {
+		if(stack == null || stack.stackSize <= 0) return;
+		ItemStack copy = stack.copy();
+		int max = Math.max(1, copy.getMaxStackSize());
+		for(int i = 0; i < recoveryBuffer.size() && copy.stackSize > 0; i++) {
+			ItemStack exist = recoveryBuffer.get(i);
+			if(exist != null && areItemStacksMergeable(exist, copy) && exist.stackSize < max) {
+				int add = Math.min(copy.stackSize, max - exist.stackSize);
+				exist.stackSize += add;
+				copy.stackSize -= add;
+			}
+		}
+		while(copy.stackSize > 0) {
+			int put = Math.min(copy.stackSize, max);
+			ItemStack chunk = copy.copy();
+			chunk.stackSize = put;
+			recoveryBuffer.add(chunk);
+			copy.stackSize -= put;
+		}
+	}
+
+	/** 优先把持久恢复缓冲中的滞留物品归还源容器；源容器只出不进/已满时再尝试发往可达且允许接收的绑定目标。 */
+	public void flushRecoveryBuffer() {
+		if(recoveryBuffer.isEmpty()) return;
+		boolean changed = false;
+		for(int i = 0; i < recoveryBuffer.size(); ) {
+			ItemStack buf = recoveryBuffer.get(i);
+			if(buf == null || buf.stackSize <= 0) {
+				recoveryBuffer.remove(i);
+				changed = true;
+				continue;
+			}
+			int before = buf.stackSize;
+			ItemStack rem = insertIntoHost(buf);
+			if(rem != null && rem.stackSize > 0 && !isReceiver && !targets.isEmpty() && worldObj != null) {
+				for(int t = 0; t < targets.size() && rem != null && rem.stackSize > 0; t++) {
+					int[] pos = targets.get(t);
+					TileEntityAtomicProbe receiver = getLoadedReceiver(pos[0], pos[1], pos[2]);
+					if(receiver == null) continue;
+					if(!this.acceptsFilter(rem) || !receiver.acceptsFilter(rem)) continue;
+					if(getCachedRoute(receiver) == null) continue;
+					int room = receiver.computeAcceptRoom(rem, rem.stackSize);
+					if(room <= 0) continue;
+					ItemStack toSend = rem.splitStack(Math.min(room, rem.stackSize));
+					ItemStack left = receiver.insertIntoHost(toSend);
+					if(left != null && left.stackSize > 0) {
+						if(rem.stackSize <= 0) {
+							rem = left;
+						} else {
+							rem.stackSize += left.stackSize;
+						}
+					}
+				}
+			}
+			if(rem == null || rem.stackSize <= 0) {
+				recoveryBuffer.remove(i);
+				changed = true;
+			} else {
+				if(rem.stackSize != before) {
+					recoveryBuffer.set(i, rem);
+					changed = true;
+				}
+				i++;
+			}
+		}
+		if(changed) {
+			markDirty();
+		}
+	}
+
+	/** 探头方块被拆除时把持久恢复缓冲中的滞留物品全部掉落到地面，杜绝丢货。 */
+	public void dropRecoveryBuffer(net.minecraft.world.World world, int x, int y, int z) {
+		if(world == null || world.isRemote || recoveryBuffer.isEmpty()) return;
+		for(int i = 0; i < recoveryBuffer.size(); i++) {
+			ItemStack st = recoveryBuffer.get(i);
+			if(st == null || st.stackSize <= 0) continue;
+			net.minecraft.entity.item.EntityItem ent = new net.minecraft.entity.item.EntityItem(
+					world, x + 0.5D, y + 0.5D, z + 0.5D, st.copy());
+			world.spawnEntityInWorld(ent);
+		}
+		recoveryBuffer.clear();
+		markDirty();
+	}
+
 	/** 同一 tick 内直接从发送端宿主容器搬运至接收端宿主容器（支持最多 4 组 = 256 个分堆搬运，无音效，绝不吞货）。 */
 	private void executeDirectTransfer(TileEntityAtomicProbe receiver) {
 		boolean movedAny = false;
@@ -741,10 +830,18 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 				List<ItemStack> stacks = extractMultiFromHost(pendingSample, actual);
 				for(ItemStack s : stacks) {
 					if(s == null || s.stackSize <= 0) continue;
-					movedAny = true;
+					int sentCount = s.stackSize;
 					ItemStack leftover = receiver.insertIntoHost(s);
-					if(leftover != null && leftover.stackSize > 0) {
-						insertIntoHost(leftover);
+					int remCount = (leftover != null && leftover.stackSize > 0) ? leftover.stackSize : 0;
+					if(remCount < sentCount) {
+						movedAny = true;
+					}
+					if(remCount > 0) {
+						ItemStack unreturned = insertIntoHost(leftover);
+						if(unreturned != null && unreturned.stackSize > 0) {
+							storeInRecoveryBuffer(unreturned);
+							markDirty();
+						}
 					}
 				}
 				if(movedAny && roundRobin && !targets.isEmpty() && activeTargetListIdx >= 0) {
@@ -789,18 +886,16 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 		int pulseCap = Math.max(1, Math.min(HARD_MAX_SEND, maxSendPerPulse));
 
 		if(batchMode) {
+			int sideOnHost = getFacing().ordinal();
+			IInventory second = getSecondChest(host);
 			for(int i = 0; i < filters.length; i++) {
 				ItemStack f = filters[i];
 				if(f == null || f.stackSize <= 0) continue;
 				int req = Math.min(pulseCap, f.stackSize);
-				if(!receiver.acceptsFilter(f)) continue;
-				int avail = countExtractableInHost(f);
-				if(avail < req) continue;
-				int room = receiver.computeAcceptRoom(f, req);
-				if(room < req) continue;
-				ItemStack sample = findFirstExtractableMatching(f);
-				if(sample != null) {
-					return new TransferPlan(sample, req, true);
+				// 按过滤规则扫描源容器中实际可抽取的具体物品样本（精确按 Item+meta+NBT 统计、预留与抽取）
+				TransferPlan batchPlan = planBatchForFilter(host, second, sideOnHost, receiver, f, req);
+				if(batchPlan != null) {
+					return batchPlan;
 				}
 			}
 			return null;
@@ -813,6 +908,50 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 		IInventory second = getSecondChest(host);
 		if(second != null) {
 			return planFromSingle(second, sideOnHost, receiver, pulseCap);
+		}
+		return null;
+	}
+
+	private TransferPlan planBatchForFilter(IInventory first, IInventory second, int sideOnHost,
+			TileEntityAtomicProbe receiver, ItemStack filter, int req) {
+		List<ItemStack> seen = new ArrayList<ItemStack>();
+		TransferPlan p = planBatchFromSingle(first, sideOnHost, receiver, filter, req, seen);
+		if(p != null) return p;
+		if(second != null) {
+			return planBatchFromSingle(second, sideOnHost, receiver, filter, req, seen);
+		}
+		return null;
+	}
+
+	private TransferPlan planBatchFromSingle(IInventory inv, int sideOnHost, TileEntityAtomicProbe receiver,
+			ItemStack filter, int req, List<ItemStack> seen) {
+		int[] slots = getSlotsForSide(inv, sideOnHost);
+		boolean isSided = inv instanceof ISidedInventory;
+
+		for(int slot : slots) {
+			ItemStack stack = inv.getStackInSlot(slot);
+			if(stack == null || stack.stackSize <= 0) continue;
+			if(isSided && !((ISidedInventory) inv).canExtractItem(slot, stack, sideOnHost)) continue;
+			if(!matchesFilterEntry(stack, filter)) continue;
+			if(!receiver.acceptsFilter(stack)) continue;
+
+			boolean dup = false;
+			for(int k = 0; k < seen.size(); k++) {
+				if(areItemStacksMergeable(seen.get(k), stack)) {
+					dup = true;
+					break;
+				}
+			}
+			if(dup) continue;
+			ItemStack candidate = stack.copy();
+			candidate.stackSize = 1;
+			seen.add(candidate);
+
+			int avail = countExtractableInHost(candidate);
+			if(avail < req) continue;
+			int room = receiver.computeAcceptRoom(candidate, req);
+			if(room < req) continue;
+			return new TransferPlan(candidate, req, true);
 		}
 		return null;
 	}
@@ -1203,10 +1342,7 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 	}
 
 	private static boolean areItemsSameType(ItemStack a, ItemStack b) {
-		if(a == null || b == null) return false;
-		if(a.getItem() != b.getItem()) return false;
-		if(a.getHasSubtypes() && a.getItemDamage() != b.getItemDamage()) return false;
-		return true;
+		return areItemStacksMergeable(a, b);
 	}
 
 	private static boolean areItemStacksMergeable(ItemStack a, ItemStack b) {
@@ -1799,12 +1935,36 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 	public void writeToNBT(NBTTagCompound nbt) {
 		super.writeToNBT(nbt);
 		writeStateNBT(nbt);
+		if(!recoveryBuffer.isEmpty()) {
+			NBTTagList rbList = new NBTTagList();
+			for(int i = 0; i < recoveryBuffer.size(); i++) {
+				ItemStack st = recoveryBuffer.get(i);
+				if(st != null && st.stackSize > 0) {
+					NBTTagCompound tag = new NBTTagCompound();
+					st.writeToNBT(tag);
+					rbList.appendTag(tag);
+				}
+			}
+			if(rbList.tagCount() > 0) {
+				nbt.setTag("recoveryBuffer", rbList);
+			}
+		}
 	}
 
 	@Override
 	public void readFromNBT(NBTTagCompound nbt) {
 		super.readFromNBT(nbt);
 		readStateNBT(nbt);
+		recoveryBuffer.clear();
+		if(nbt.hasKey("recoveryBuffer", 9)) {
+			NBTTagList rbList = nbt.getTagList("recoveryBuffer", 10);
+			for(int i = 0; i < rbList.tagCount(); i++) {
+				ItemStack st = ItemStack.loadItemStackFromNBT(rbList.getCompoundTagAt(i));
+				if(st != null && st.stackSize > 0) {
+					recoveryBuffer.add(st);
+				}
+			}
+		}
 	}
 
 	private void writeStateNBT(NBTTagCompound nbt) {

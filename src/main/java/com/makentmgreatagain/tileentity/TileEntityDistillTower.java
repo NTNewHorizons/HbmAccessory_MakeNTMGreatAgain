@@ -108,6 +108,8 @@ public class TileEntityDistillTower extends TileEntityMachineBase
 	public String activeRecipeKey = "";
 	public float targetTempC = AMBIENT_TEMP;
 	private String lastRecipeId = "";
+	/** 当前批次的固体原料是否已在首次产出前预先扣除（持久化到 NBT，防止中断或重载后漏扣/重扣） */
+	private boolean solidConsumedForBatch = false;
 	private boolean dirtyPending = false;
 
 	private PortDef[] cachedPortDefs;
@@ -171,6 +173,7 @@ public class TileEntityDistillTower extends TileEntityMachineBase
 		this.activeRecipeKey = "";
 		this.targetTempC = AMBIENT_TEMP;
 		this.lastRecipeId = "";
+		this.solidConsumedForBatch = false;
 		this.dirtyPending = false;
 		this.portPositions.clear();
 		this.stats = new DistillTowerStats();
@@ -266,15 +269,34 @@ public class TileEntityDistillTower extends TileEntityMachineBase
 	}
 
 	private void tickDistillProcess(boolean brewMode) {
-		ChemicalRecipe rec = DistillTowerRecipes.findBestMatch(
-				tanks[0].getTankType(), slots[SLOT_SOLID_IN], vacuumEnabled, stats, brewMode);
+		ChemicalRecipe rec = null;
+		// 当前批次已经预先扣除固体原料且尚有剩余进料待处理时，优先延续原配方完成已扣料余量
+		if(this.solidConsumedForBatch && this.progress > 0
+				&& this.lastRecipeId != null && !this.lastRecipeId.isEmpty()) {
+			ChemicalRecipe active = DistillTowerRecipes.findById(this.lastRecipeId, brewMode);
+			if(active != null
+					&& active.inputFluid.type == tanks[0].getTankType()
+					&& active.vacuumRequired == vacuumEnabled
+					&& active.meetsStructure(stats)) {
+				rec = active;
+			}
+		}
+
+		if(rec == null) {
+			rec = DistillTowerRecipes.findBestMatch(
+					tanks[0].getTankType(), slots[SLOT_SOLID_IN], vacuumEnabled, stats, brewMode);
+		}
 
 		if(rec == null) {
 			this.working = false;
 			this.activeRecipeKey = "";
 			this.targetTempC = AMBIENT_TEMP;
 			this.lastRecipeId = "";
-			if(this.progress > 0) this.progress = 0;
+			if(this.progress > 0 || this.solidConsumedForBatch) {
+				this.progress = 0;
+				this.solidConsumedForBatch = false;
+				this.dirtyPending = true;
+			}
 			decayState();
 			return;
 		}
@@ -282,10 +304,16 @@ public class TileEntityDistillTower extends TileEntityMachineBase
 		if(!rec.id.equals(this.lastRecipeId)) {
 			this.lastRecipeId = rec.id;
 			this.progress = 0;
+			this.solidConsumedForBatch = false;
+			this.dirtyPending = true;
 		}
 
 		int batchIn = Math.max(1, rec.inputFluid.fill);
 		if(this.progress < 0 || this.progress >= batchIn) {
+			this.progress = 0;
+			this.solidConsumedForBatch = false;
+		}
+		if(rec.inputSolid != null && this.progress > 0 && !this.solidConsumedForBatch) {
 			this.progress = 0;
 		}
 
@@ -315,7 +343,8 @@ public class TileEntityDistillTower extends TileEntityMachineBase
 		int prevProg = this.progress;
 		int nextProg = prevProg + actualMb;
 
-		boolean hasInputs = actualMb >= 1 && rec.matchesSolid(slots[SLOT_SOLID_IN]);
+		boolean needSolid = rec.inputSolid != null && !this.solidConsumedForBatch;
+		boolean hasInputs = actualMb >= 1 && (!needSolid || rec.matchesSolid(slots[SLOT_SOLID_IN]));
 		boolean willSettleSolids = nextProg >= batchIn;
 		boolean hasSpace = hasInputs && canAcceptMicroOutputs(rec, yieldFactor, prevProg, nextProg, batchIn, willSettleSolids);
 
@@ -404,6 +433,21 @@ public class TileEntityDistillTower extends TileEntityMachineBase
 
 	private void executeMicroChemicalStep(ChemicalRecipe rec, int actualMb, float yieldFactor,
 			int prevProg, int nextProg, int batchIn) {
+		// 在本批次首次产生液相输出前先扣除固体原料，防止中途抽走固体或中断导致漏扣，同时持久化状态避免重扣
+		boolean paidSolidNow = false;
+		if(rec.inputSolid != null && !this.solidConsumedForBatch) {
+			if(!rec.matchesSolid(slots[SLOT_SOLID_IN])) {
+				this.working = false;
+				return;
+			}
+			slots[SLOT_SOLID_IN].stackSize -= rec.inputSolid.stackSize;
+			if(slots[SLOT_SOLID_IN].stackSize <= 0) {
+				slots[SLOT_SOLID_IN] = null;
+			}
+			this.solidConsumedForBatch = true;
+			paidSolidNow = true;
+		}
+
 		tanks[0].setFill(Math.max(0, tanks[0].getFill() - actualMb));
 		for(int i = 0; i < rec.outputFluids.length; i++) {
 			FluidStack out = rec.outputFluids[i];
@@ -422,15 +466,13 @@ public class TileEntityDistillTower extends TileEntityMachineBase
 
 		if(this.progress >= batchIn) {
 			this.progress = 0;
-			if(rec.inputSolid != null && slots[SLOT_SOLID_IN] != null) {
-				slots[SLOT_SOLID_IN].stackSize -= rec.inputSolid.stackSize;
-				if(slots[SLOT_SOLID_IN].stackSize <= 0) {
-					slots[SLOT_SOLID_IN] = null;
-				}
-			}
+			this.solidConsumedForBatch = false;
 			for(int i = 0; i < rec.outputSolids.length; i++) {
 				insertSolid(SLOT_SOLID_OUT1 + i, rec.outputSolids[i]);
 			}
+			this.dirtyPending = false;
+			this.markDirty();
+		} else if(paidSolidNow) {
 			this.dirtyPending = false;
 			this.markDirty();
 		}
@@ -688,6 +730,8 @@ public class TileEntityDistillTower extends TileEntityMachineBase
 		this.temperature = nbt.hasKey("temp") ? nbt.getFloat("temp") : AMBIENT_TEMP;
 		this.progress = nbt.getInteger("prog");
 		this.maxProgress = Math.max(1, nbt.getInteger("maxProg"));
+		this.lastRecipeId = nbt.hasKey("lastRec") ? nbt.getString("lastRec") : "";
+		this.solidConsumedForBatch = nbt.getBoolean("solidPaid");
 		for(int i = 0; i < tanks.length; i++) {
 			if(nbt.hasKey("tank_" + i)) {
 				tanks[i].readFromNBT(nbt, "tank_" + i);
@@ -724,6 +768,10 @@ public class TileEntityDistillTower extends TileEntityMachineBase
 		nbt.setFloat("temp", temperature);
 		nbt.setInteger("prog", progress);
 		nbt.setInteger("maxProg", maxProgress);
+		if(this.lastRecipeId != null && !this.lastRecipeId.isEmpty()) {
+			nbt.setString("lastRec", this.lastRecipeId);
+		}
+		nbt.setBoolean("solidPaid", this.solidConsumedForBatch);
 		for(int i = 0; i < tanks.length; i++) {
 			tanks[i].writeToNBT(nbt, "tank_" + i);
 		}

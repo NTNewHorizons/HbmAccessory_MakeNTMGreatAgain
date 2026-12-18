@@ -1271,8 +1271,9 @@ public class TileEntityIndustrialGasTurbine extends TileEntityMachineBase
 		return Math.max(0D, Math.min(1D, exhaustIntensity));
 	}
 
-	/** 检查 (bx, by, bz) 处是否对接了 5×5 排气接收设备（如余热锅炉或未来 5×5 排气管道）。 */
+	/** 检查 (bx, by, bz) 处是否对接了 5×5 排气接收设备（如余热锅炉或 5×5 排气管道）；绝不强制加载未加载区块。 */
 	private boolean isExhaustBlockedBySink(int bx, int by, int bz, ForgeDirection dir) {
+		if(worldObj == null || by < 0 || by > 255 || !worldObj.blockExists(bx, by, bz)) return false;
 		net.minecraft.tileentity.TileEntity te = worldObj.getTileEntity(bx, by, bz);
 		if(te instanceof IExhaustGasSink && ((IExhaustGasSink) te).isExhaustGasInletAt(bx, by, bz, dir)) {
 			return true;
@@ -1280,7 +1281,7 @@ public class TileEntityIndustrialGasTurbine extends TileEntityMachineBase
 		net.minecraft.block.Block blk = worldObj.getBlock(bx, by, bz);
 		if(blk instanceof BlockDummyable) {
 			int[] core = ((BlockDummyable) blk).findCore(worldObj, bx, by, bz);
-			if(core != null) {
+			if(core != null && worldObj.blockExists(core[0], core[1], core[2])) {
 				net.minecraft.tileentity.TileEntity coreTe = worldObj.getTileEntity(core[0], core[1], core[2]);
 				if(coreTe instanceof IExhaustGasSink && ((IExhaustGasSink) coreTe).isExhaustGasInletAt(bx, by, bz, dir)) {
 					return true;
@@ -1291,10 +1292,14 @@ public class TileEntityIndustrialGasTurbine extends TileEntityMachineBase
 	}
 
 	private double computeClearExhaustRange(ForgeDirection dir, double maxCandidate) {
+		if(worldObj == null || dir == ForgeDirection.UNKNOWN) return 0.0D;
 		int limit = (int) Math.ceil(maxCandidate);
 		for(int i = 1; i <= limit; i++) {
 			int bx = xCoord + dir.offsetX * (9 + i);
 			int bz = zCoord + dir.offsetZ * (9 + i);
+			if(!worldObj.blockExists(bx, yCoord + 2, bz)) {
+				return i == 1 ? 0.0D : Math.max(0.5D, i - 0.5D);
+			}
 			if(isExhaustBlockedBySink(bx, yCoord + 2, bz, dir)) {
 				return i == 1 ? 0.0D : Math.max(0.5D, i - 0.5D);
 			}
@@ -1347,6 +1352,10 @@ public class TileEntityIndustrialGasTurbine extends TileEntityMachineBase
 	public double liveOutletMassFlowKgS;
 	public int exhaustBlockedTicks;
 	public boolean exhaustBlockedTrip;
+	/** 直排口最近一次有效测得的开口比例（<0 表示尚未测得或正对接热气管网），防止口外区块卸载后将堵死出口误判为畅通 */
+	private double lastValidDirectOpenFrac = com.makentmgreatagain.gas.HotGasNetworkSolver.OPEN_FRACTION_UNKNOWN;
+	/** 排气口外相邻区块是否处于未加载的未知边界态 */
+	public boolean exhaustBoundaryUnknown;
 	private long lastNetworkReportTick = -1L;
 
 	@Override
@@ -1394,21 +1403,45 @@ public class TileEntityIndustrialGasTurbine extends TileEntityMachineBase
 	/**
 	 * 检测出风口是否被完全堵死（包括直排口前被实心方块封死，或所接热气管网/锅炉末端被封死导致背压顶到截止值）：
 	 * 气体持续积压达到截止背压 3 秒后自动触发泄压停机，防止内部过压。
+	 * <p>当排气口外区块未加载时记为未知边界（不强制加载邻块）：若有最近有效开口值则沿用之，
+	 * 否则暂停本端结算并保留当前背压与计时，待区块重新加载后自动刷新遮挡。</p>
 	 */
 	private void updateExhaustBlockageAndBuildup() {
 		double cutoffKPa = Math.max(1.0D, com.makentmgreatagain.config.GlobalConfig.hotGasTurbineCutoffBackpressureKPa);
 		boolean linkedToNet = (worldObj != null && lastNetworkReportTick >= worldObj.getTotalWorldTime() - 2L);
 
-		if(!linkedToNet) {
+		if(linkedToNet) {
+			exhaustBoundaryUnknown = false;
+			lastValidDirectOpenFrac = com.makentmgreatagain.gas.HotGasNetworkSolver.OPEN_FRACTION_UNKNOWN;
+		} else {
 			ForgeDirection dir = getExhaustDirection();
-			double openFrac = 1.0D;
-			if(dir != ForgeDirection.UNKNOWN) {
+			double openFrac = com.makentmgreatagain.gas.HotGasNetworkSolver.OPEN_FRACTION_UNKNOWN;
+			if(dir != ForgeDirection.UNKNOWN && worldObj != null) {
 				int fx = xCoord + dir.offsetX * 10;
 				int fy = yCoord + 2;
 				int fz = zCoord + dir.offsetZ * 10;
-				if(!isExhaustBlockedBySink(fx, fy, fz, dir)) {
-					openFrac = com.makentmgreatagain.gas.HotGasNetworkSolver.measureFaceOpenFraction(worldObj, fx, fy, fz, dir);
+				if(worldObj.blockExists(fx, fy, fz) && isExhaustBlockedBySink(fx, fy, fz, dir)) {
+					exhaustBoundaryUnknown = false;
+					openFrac = 1.0D;
+				} else {
+					double measured = com.makentmgreatagain.gas.HotGasNetworkSolver.measureFaceOpenFractionIfLoaded(worldObj, fx, fy, fz, dir);
+					if(measured >= 0.0D) {
+						exhaustBoundaryUnknown = false;
+						lastValidDirectOpenFrac = measured;
+						openFrac = measured;
+					} else {
+						exhaustBoundaryUnknown = true;
+						if(lastValidDirectOpenFrac >= 0.0D) {
+							openFrac = lastValidDirectOpenFrac;
+						} else {
+							// 口外区块未加载且无历史直排有效值（例如下游管道区块卸载）：暂停该端背压与跳机结算
+							return;
+						}
+					}
 				}
+			} else {
+				exhaustBoundaryUnknown = false;
+				openFrac = 1.0D;
 			}
 
 			if((running && !depressurizing) || (preheat > 0 && !depressurizing)) {
@@ -2044,9 +2077,28 @@ public class TileEntityIndustrialGasTurbine extends TileEntityMachineBase
 		return ua != null && ua.equals(b.getUnlocalizedName());
 	}
 
-	private boolean isLubeFluid(FluidType type) {
+	public boolean isLubeFluid(FluidType type) {
 		if(type == null) return false;
-		return sameFluid(type, Fluids.LUBRICANT) || sameFluid(type, ModFluids.METHANOL.type);
+		return sameFluid(type, Fluids.LUBRICANT)
+				|| (ModFluids.METHANOL != null && sameFluid(type, ModFluids.METHANOL.type));
+	}
+
+	public FluidType getIdentifierFluid(ItemStack stack) {
+		if(stack == null || !(stack.getItem() instanceof com.hbm.items.machine.IItemFluidIdentifier)) return Fluids.NONE;
+		FluidType f = ((com.hbm.items.machine.IItemFluidIdentifier) stack.getItem())
+				.getType(worldObj, xCoord, yCoord, zCoord, stack);
+		return f != null ? f : Fluids.NONE;
+	}
+
+	public boolean isLubeIdentifier(ItemStack stack) {
+		if(stack == null || !(stack.getItem() instanceof com.hbm.items.machine.IItemFluidIdentifier)) return false;
+		return isLubeFluid(getIdentifierFluid(stack));
+	}
+
+	public boolean isFuelIdentifier(ItemStack stack) {
+		if(stack == null || !(stack.getItem() instanceof com.hbm.items.machine.IItemFluidIdentifier)) return false;
+		FluidType f = getIdentifierFluid(stack);
+		return f != null && !sameFluid(f, Fluids.NONE) && !sameFluid(f, Fluids.LUBRICANT);
 	}
 
 	/**
@@ -2138,9 +2190,9 @@ public class TileEntityIndustrialGasTurbine extends TileEntityMachineBase
 		if(stack == null) return false;
 		switch(slot) {
 		case SLOT_ID_LUBE:
-			return stack.getItem() instanceof com.hbm.items.machine.IItemFluidIdentifier;
+			return isLubeIdentifier(stack);
 		case SLOT_ID_FUEL:
-			return stack.getItem() instanceof com.hbm.items.machine.IItemFluidIdentifier;
+			return isFuelIdentifier(stack);
 		case SLOT_BUCKET_IN:
 			// 收「满」容器往里倒：getEmptyContainer(满)!=null 才是满容器；
 			// 早先误用 getFullContainer(空→满) 导致任何流体桶都放不进
@@ -2195,6 +2247,12 @@ public class TileEntityIndustrialGasTurbine extends TileEntityMachineBase
 		nbt.setDouble("blowdownPeakThrottle", blowdownPeakThrottle);
 		nbt.setDouble("supplyMassFlowKgS", exhaustFlow);
 		nbt.setDouble("supplyTempC", supplyTempC);
+		nbt.setDouble("liveOutletBackpressureKPa", liveOutletBackpressureKPa);
+		nbt.setInteger("exhaustBlockedTicks", exhaustBlockedTicks);
+		nbt.setBoolean("exhaustBlockedTrip", exhaustBlockedTrip);
+		if(lastValidDirectOpenFrac >= 0.0D) {
+			nbt.setDouble("lastValidDirectOpenFrac", lastValidDirectOpenFrac);
+		}
 		for(int i = 0; i < tanks.length; i++) tanks[i].writeToNBT(nbt, "tank" + i);
 	}
 
@@ -2235,6 +2293,20 @@ public class TileEntityIndustrialGasTurbine extends TileEntityMachineBase
 		blowdownPeakThrottle = nbt.getDouble("blowdownPeakThrottle");
 		exhaustFlow = Math.max(0.0D, nbt.getDouble("supplyMassFlowKgS"));
 		supplyTempC = nbt.hasKey("supplyTempC") ? Math.max(MIN_TEMP, nbt.getDouble("supplyTempC")) : MIN_TEMP;
+		if(nbt.hasKey("liveOutletBackpressureKPa")) {
+			double bp = nbt.getDouble("liveOutletBackpressureKPa");
+			liveOutletBackpressureKPa = Double.isNaN(bp) ? 0.0D : Math.max(0.0D, bp);
+		}
+		exhaustBlockedTicks = Math.max(0, nbt.getInteger("exhaustBlockedTicks"));
+		exhaustBlockedTrip = nbt.getBoolean("exhaustBlockedTrip");
+		if(nbt.hasKey("lastValidDirectOpenFrac")) {
+			double savedOpen = nbt.getDouble("lastValidDirectOpenFrac");
+			lastValidDirectOpenFrac = (Double.isNaN(savedOpen) || savedOpen < 0.0D)
+					? com.makentmgreatagain.gas.HotGasNetworkSolver.OPEN_FRACTION_UNKNOWN
+					: Math.max(0.0D, Math.min(1.0D, savedOpen));
+		} else {
+			lastValidDirectOpenFrac = com.makentmgreatagain.gas.HotGasNetworkSolver.OPEN_FRACTION_UNKNOWN;
+		}
 		for(int i = 0; i < tanks.length; i++) tanks[i].readFromNBT(nbt, "tank" + i);
 	}
 

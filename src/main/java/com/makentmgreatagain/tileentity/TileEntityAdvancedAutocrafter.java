@@ -284,9 +284,14 @@ public class TileEntityAdvancedAutocrafter extends TileEntityMachineBase impleme
 				res = current.recipe.getCraftingResult(craftGrid);
 			}
 		} catch(Throwable ignored) {
+			res = null;
+		} finally {
+			for(int i = 0; i < 9; i++) {
+				craftGrid.setSlotDirect(i, null);
+			}
 		}
-		if(res == null && current.output != null) {
-			res = current.output.copy();
+		if(res == null || res.getItem() == null || res.stackSize <= 0) {
+			return null;
 		}
 		return res;
 	}
@@ -411,13 +416,9 @@ public class TileEntityAdvancedAutocrafter extends TileEntityMachineBase impleme
 	private boolean matchesIngredient(Object req, ItemStack stack) {
 		if(req == null || stack == null) return false;
 
+		// 固定物品格仅接受精确物品匹配（非矿辞配方槽位绝不因共享宽泛矿辞如 dye 而放行替代物）
 		if(req instanceof ItemStack) {
-			ItemStack target = (ItemStack) req;
-			if(exactMatch(target, stack)) return true;
-			if(useOreDict && sharesOreDict(target, stack)) {
-				return !matchNbt || ItemStack.areItemStackTagsEqual(target, stack);
-			}
-			return false;
+			return exactMatch((ItemStack) req, stack);
 		}
 
 		if(req instanceof List) {
@@ -442,19 +443,6 @@ public class TileEntityAdvancedAutocrafter extends TileEntityMachineBase impleme
 		if(tDmg != OreDictionary.WILDCARD_VALUE && tDmg != stack.getItemDamage()) return false;
 		if(matchNbt && !ItemStack.areItemStackTagsEqual(target, stack)) return false;
 		return true;
-	}
-
-	private static boolean sharesOreDict(ItemStack a, ItemStack b) {
-		int[] idsA = OreDictionary.getOreIDs(a);
-		if(idsA == null || idsA.length == 0) return false;
-		int[] idsB = OreDictionary.getOreIDs(b);
-		if(idsB == null || idsB.length == 0) return false;
-		for(int ia : idsA) {
-			for(int ib : idsB) {
-				if(ia == ib) return true;
-			}
-		}
-		return false;
 	}
 
 	@SuppressWarnings("rawtypes")

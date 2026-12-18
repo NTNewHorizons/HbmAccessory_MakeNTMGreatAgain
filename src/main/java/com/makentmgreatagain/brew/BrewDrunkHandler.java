@@ -659,6 +659,13 @@ public class BrewDrunkHandler {
 		}
 	}
 
+	/** 满酒瓶贴标配方只改酒标不倒空酒液，双端在工作台扣料前抑制空瓶返还，避免多得空瓶或客户端幽灵物品。 */
+	@SubscribeEvent
+	public void onItemCrafted(cpw.mods.fml.common.gameevent.PlayerEvent.ItemCraftedEvent event) {
+		if(event == null || event.crafting == null || event.craftMatrix == null) return;
+		RecipeBlindBottle.suppressContainerReturnOnCraft(event.crafting, event.craftMatrix);
+	}
+
 	@SubscribeEvent
 	public void onLivingJump(LivingEvent.LivingJumpEvent event) {
 		if(!(event.entityLiving instanceof EntityPlayer)) return;

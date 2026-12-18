@@ -79,6 +79,10 @@ public class BlockAtomicProbe extends BlockContainer implements ITooltipProvider
 	@Override
 	public void breakBlock(World world, int x, int y, int z, Block block, int meta) {
 		if(!world.isRemote) {
+			TileEntity te = world.getTileEntity(x, y, z);
+			if(te instanceof TileEntityAtomicProbe) {
+				((TileEntityAtomicProbe) te).dropRecoveryBuffer(world, x, y, z);
+			}
 			TileEntityAtomicProbe.unlinkBrokenProbe(world, x, y, z);
 		}
 		super.breakBlock(world, x, y, z, block, meta);

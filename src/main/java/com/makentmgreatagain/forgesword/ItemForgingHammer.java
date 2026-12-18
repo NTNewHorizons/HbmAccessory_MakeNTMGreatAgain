@@ -16,6 +16,7 @@ public class ItemForgingHammer extends Item {
 		this.setTextureName("makentmgreatagain:sword/forging_hammer");
 		this.setMaxStackSize(1);
 		this.setMaxDamage(512);
+		this.setNoRepair();
 		this.setFull3D();
 		this.setCreativeTab(ModCreativeTabs.TAB_GEAR);
 	}

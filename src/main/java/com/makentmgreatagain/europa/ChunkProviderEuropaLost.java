@@ -3,7 +3,9 @@ package com.makentmgreatagain.europa;
 import java.lang.reflect.Method;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
+import java.util.WeakHashMap;
 
 import com.hbm.blocks.BlockEnums.EnumStoneType;
 import com.hbm.blocks.generic.BlockDepth;
@@ -144,6 +146,31 @@ public class ChunkProviderEuropaLost implements IChunkProvider {
 	/** 火山地热无雨/无雪热区半径（覆盖整座火山口、玄武岩坡体及炽热外缘）。 */
 	public static final double VOLCANO_DRY_INNER_RADIUS = 68.0D;
 	public static final double VOLCANO_DRY_OUTER_RADIUS = 86.0D;
+	private static final double[] EMPTY_VOLCANO_COORDS = new double[0];
+	private static final Map<World, VolcanoHeartSnapshot> VOLCANO_HEART_CACHE =
+			new WeakHashMap<World, VolcanoHeartSnapshot>();
+
+	/** 单轮/单 tick 按维度缓存的已加载火山核心水平坐标快照（避免每台机器重复全表扫描 loadedTileEntityList）。 */
+	public static final class VolcanoHeartSnapshot {
+		public final long worldSeed;
+		public final boolean isRemote;
+		/** 交错保存 [x0, z0, x1, z1, ...] */
+		public final double[] heartXZ;
+		final long worldTick;
+		final int loadedTeSize;
+
+		public VolcanoHeartSnapshot(long worldSeed, boolean isRemote, double[] heartXZ, long worldTick, int loadedTeSize) {
+			this.worldSeed = worldSeed;
+			this.isRemote = isRemote;
+			this.heartXZ = (heartXZ != null) ? heartXZ : EMPTY_VOLCANO_COORDS;
+			this.worldTick = worldTick;
+			this.loadedTeSize = loadedTeSize;
+		}
+
+		public int getHeartCount() {
+			return this.heartXZ.length >> 1;
+		}
+	}
 
 	/** 静态哈希：供任意位置零开销判定该坐标是否处于某座自然火山的高温无雨/无雪热区内。 */
 	private static double staticHash01(long worldSeed, int x, int z, long salt) {
@@ -154,32 +181,89 @@ public class ChunkProviderEuropaLost implements IChunkProvider {
 		return ((h >>> 11) & 0x1FFFFFL) / (double) 0x1FFFFFL;
 	}
 
-	/**
-	 * 返回坐标 (wx, wz) 处的酸雨透射系数：{@code 0.0F} = 火山高温无雨区（完全不下雨/不积雪），
-	 * {@code 0..1} = 火山热区边缘蒸发过渡带，{@code 1.0F} = 常规酸雨区。
-	 * 双端通用：同时检查已加载的 {@link TileEntityVolcanoHeart}（兼容多人客户端）与服务端种子确定性坐标。
-	 */
-	public static float getVolcanoRainFactor(World world, double wx, double wz) {
-		if(world == null) return 1.0F;
-		double minDistSq = Double.MAX_VALUE;
-		double outerSq = VOLCANO_DRY_OUTER_RADIUS * VOLCANO_DRY_OUTER_RADIUS;
-
-		if(world.loadedTileEntityList != null && !world.loadedTileEntityList.isEmpty()) {
-			int n = world.loadedTileEntityList.size();
-			for(int i = 0; i < n; i++) {
-				Object o = world.loadedTileEntityList.get(i);
-				if(o instanceof TileEntityVolcanoHeart) {
-					TileEntityVolcanoHeart heart = (TileEntityVolcanoHeart) o;
-					double dx = wx - (heart.xCoord + 0.5D);
-					double dz = wz - (heart.zCoord + 0.5D);
-					double d2 = dx * dx + dz * dz;
-					if(d2 < minDistSq) minDistSq = d2;
+	/** 按维度收集一次当前已加载的火山核心坐标，并写入同 tick 缓存供本 tick 后续查询复用。 */
+	public static VolcanoHeartSnapshot collectVolcanoHearts(World world, List<?> teList) {
+		if(world == null) return new VolcanoHeartSnapshot(0L, true, EMPTY_VOLCANO_COORDS, -1L, 0);
+		long now = world.getTotalWorldTime();
+		int size = (teList != null) ? teList.size() : 0;
+		double[] coords = EMPTY_VOLCANO_COORDS;
+		if(size > 0) {
+			int count = 0;
+			for(int i = 0; i < size; i++) {
+				Object o = teList.get(i);
+				if(o instanceof TileEntityVolcanoHeart && !((TileEntityVolcanoHeart) o).isInvalid()) {
+					count++;
+				}
+			}
+			if(count > 0) {
+				coords = new double[count * 2];
+				int idx = 0;
+				for(int i = 0; i < size && idx < coords.length; i++) {
+					Object o = teList.get(i);
+					if(o instanceof TileEntityVolcanoHeart && !((TileEntityVolcanoHeart) o).isInvalid()) {
+						TileEntityVolcanoHeart heart = (TileEntityVolcanoHeart) o;
+						coords[idx++] = heart.xCoord + 0.5D;
+						coords[idx++] = heart.zCoord + 0.5D;
+					}
 				}
 			}
 		}
+		VolcanoHeartSnapshot snap = new VolcanoHeartSnapshot(world.getSeed(), world.isRemote, coords, now, size);
+		synchronized(VOLCANO_HEART_CACHE) {
+			VOLCANO_HEART_CACHE.put(world, snap);
+		}
+		return snap;
+	}
 
-		if(!world.isRemote && minDistSq > outerSq) {
-			long s = world.getSeed();
+	/** 获取当前世界在当前 tick 的火山核心坐标快照（同一世界同一 tick 最多扫描一次 loadedTileEntityList）。 */
+	public static VolcanoHeartSnapshot getVolcanoHeartsForTick(World world) {
+		if(world == null) return new VolcanoHeartSnapshot(0L, true, EMPTY_VOLCANO_COORDS, -1L, 0);
+		long now = world.getTotalWorldTime();
+		List<?> teList = world.loadedTileEntityList;
+		int size = (teList != null) ? teList.size() : 0;
+		synchronized(VOLCANO_HEART_CACHE) {
+			VolcanoHeartSnapshot cached = VOLCANO_HEART_CACHE.get(world);
+			if(cached != null && cached.worldTick == now && cached.loadedTeSize == size) {
+				return cached;
+			}
+		}
+		return collectVolcanoHearts(world, teList);
+	}
+
+	/** 维度卸载时移除该世界的火山核心坐标缓存。 */
+	public static void clearVolcanoHeartCache(World world) {
+		if(world == null) return;
+		synchronized(VOLCANO_HEART_CACHE) {
+			VOLCANO_HEART_CACHE.remove(world);
+		}
+	}
+
+	/** 服务器停止时清空全部火山核心坐标缓存。 */
+	public static void clearAllVolcanoHeartCache() {
+		synchronized(VOLCANO_HEART_CACHE) {
+			VOLCANO_HEART_CACHE.clear();
+		}
+	}
+
+	/**
+	 * 复用已收集的火山核心坐标快照计算酸雨透射系数（同时保留服务端确定性种子判定）：
+	 * {@code 0.0F} = 火山高温无雨区，{@code 0..1} = 边缘蒸发过渡带，{@code 1.0F} = 常规酸雨区。
+	 */
+	public static float getVolcanoRainFactor(VolcanoHeartSnapshot snapshot, double wx, double wz) {
+		if(snapshot == null) return 1.0F;
+		double minDistSq = Double.MAX_VALUE;
+		double outerSq = VOLCANO_DRY_OUTER_RADIUS * VOLCANO_DRY_OUTER_RADIUS;
+
+		double[] coords = snapshot.heartXZ;
+		for(int i = 0; i < coords.length; i += 2) {
+			double dx = wx - coords[i];
+			double dz = wz - coords[i + 1];
+			double d2 = dx * dx + dz * dz;
+			if(d2 < minDistSq) minDistSq = d2;
+		}
+
+		if(!snapshot.isRemote && minDistSq > outerSq) {
+			long s = snapshot.worldSeed;
 			int gx0 = (int) Math.floor(wx / FEATURE_CELL_SIZE);
 			int gz0 = (int) Math.floor(wz / FEATURE_CELL_SIZE);
 			for(int dx = -1; dx <= 1; dx++) {
@@ -203,6 +287,21 @@ public class ChunkProviderEuropaLost implements IChunkProvider {
 		if(minDistSq <= innerSq) return 0.0F;
 		double d = Math.sqrt(minDistSq);
 		return (float) ((d - VOLCANO_DRY_INNER_RADIUS) / (VOLCANO_DRY_OUTER_RADIUS - VOLCANO_DRY_INNER_RADIUS));
+	}
+
+	/**
+	 * 返回坐标 (wx, wz) 处的酸雨透射系数：{@code 0.0F} = 火山高温无雨区（完全不下雨/不积雪），
+	 * {@code 0..1} = 火山热区边缘蒸发过渡带，{@code 1.0F} = 常规酸雨区。
+	 * 双端通用：按世界同 tick 复用已加载 {@link TileEntityVolcanoHeart} 坐标列表与服务端种子确定性坐标。
+	 */
+	public static float getVolcanoRainFactor(World world, double wx, double wz) {
+		if(world == null) return 1.0F;
+		return getVolcanoRainFactor(getVolcanoHeartsForTick(world), wx, wz);
+	}
+
+	/** 判断坐标是否处于火山高温无雨/无雪区域内（<= 78 格），复用已收集的火山核心快照。 */
+	public static boolean isInVolcanoHeatZone(VolcanoHeartSnapshot snapshot, double wx, double wz) {
+		return getVolcanoRainFactor(snapshot, wx, wz) < 0.55F;
 	}
 
 	/** 判断坐标是否处于火山高温无雨/无雪区域内（<= 78 格）。 */

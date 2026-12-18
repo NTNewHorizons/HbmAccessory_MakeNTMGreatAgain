@@ -29,6 +29,7 @@ import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldSavedData;
+import net.minecraft.world.storage.MapStorage;
 
 /**
  * 欧罗巴失联「三阶段进度制轨道高空降落伞物资投放管理器」：
@@ -135,11 +136,27 @@ public final class EuropaSupplyDropManager {
 	}
 
 	public static DropData get(World world) {
-		if(world == null || world.perWorldStorage == null) return null;
-		DropData data = (DropData) world.perWorldStorage.loadData(DropData.class, DATA_NAME);
+		if(world == null) return null;
+		MapStorage storage = world.mapStorage != null ? world.mapStorage : world.perWorldStorage;
+		if(storage == null) return null;
+		DropData data = (DropData) storage.loadData(DropData.class, DATA_NAME);
 		if(data == null) {
+			// 兼容旧存档：若主世界共享 mapStorage 尚无记录，尝试从旧维度级 perWorldStorage 迁移一次
+			if(world.perWorldStorage != null && world.perWorldStorage != storage) {
+				DropData legacy = (DropData) world.perWorldStorage.loadData(DropData.class, DATA_NAME);
+				if(legacy != null) {
+					data = new DropData(DATA_NAME);
+					NBTTagCompound copy = new NBTTagCompound();
+					legacy.writeToNBT(copy);
+					data.readFromNBT(copy);
+					storage.setData(DATA_NAME, data);
+					data.markDirty();
+					storage.saveAllData();
+					return data;
+				}
+			}
 			data = new DropData(DATA_NAME);
-			world.perWorldStorage.setData(DATA_NAME, data);
+			storage.setData(DATA_NAME, data);
 			data.markDirty();
 		}
 		return data;

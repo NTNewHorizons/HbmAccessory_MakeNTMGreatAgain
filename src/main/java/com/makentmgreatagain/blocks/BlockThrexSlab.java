@@ -18,8 +18,11 @@ import net.minecraft.world.World;
  */
 public class BlockThrexSlab extends BlockSlab {
 
+	private final boolean isDouble;
+
 	public BlockThrexSlab(boolean isDouble) {
 		super(isDouble, Material.rock);
+		this.isDouble = isDouble;
 		setStepSound(HBMVersionCompat.plateMetalSound());
 		setHardness(50.0F);
 		setResistance(100000.0F);
@@ -39,7 +42,7 @@ public class BlockThrexSlab extends BlockSlab {
 
 	@Override
 	protected ItemStack createStackedBlock(int meta) {
-		return new ItemStack(Item.getItemFromBlock(ModBlocks.threx_slab), 2, 0);
+		return new ItemStack(Item.getItemFromBlock(ModBlocks.threx_slab), this.isDouble ? 2 : 1, 0);
 	}
 
 	@Override

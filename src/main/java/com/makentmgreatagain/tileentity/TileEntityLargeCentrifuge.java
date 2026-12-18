@@ -4,6 +4,8 @@ import java.util.HashMap;
 import java.util.List;
 
 import com.hbm.interfaces.IControlReceiver;
+import com.hbm.inventory.FluidContainer;
+import com.hbm.inventory.FluidContainerRegistry;
 import com.hbm.inventory.FluidStack;
 import com.hbm.inventory.RecipesCommon.AStack;
 import com.hbm.inventory.fluid.FluidType;
@@ -78,6 +80,7 @@ public class TileEntityLargeCentrifuge extends TileEntityLoadedBase implements I
 	public static final int TANK_CAP = 64_000;
 	public static final int COOLANT_CAP = 32_000;
 	public static final int CAN_AMOUNT = 1_000;
+	public static final int BARREL_AMOUNT = 16_000;
 	/** 基础冷却剂消耗：3 mB/t，随升级提高 */
 	public static final int BASE_COOLANT = 3;
 	public static final int BASE_DURATION = 180;
@@ -791,6 +794,69 @@ public class TileEntityLargeCentrifuge extends TileEntityLoadedBase implements I
 		this.tankIn.setType(SLOT_FLUID_ID, this.slots);
 	}
 
+	/** 查询满容器在 HBM 注册表中的容量与空容器（仅限离心机支持的 3 类罐/桶，注册表为空时按标准容量兜底） */
+	private static FluidContainer resolveFullContainer(ItemStack in) {
+		if(in == null || in.getItem() == null) return null;
+		boolean lead = in.getItem() == ModItems.fluid_tank_lead_full;
+		boolean normal = in.getItem() == ModItems.fluid_tank_full;
+		boolean barrel = in.getItem() == ModItems.fluid_barrel_full;
+		if(!lead && !normal && !barrel) return null;
+
+		FluidType type = Fluids.fromID(in.getItemDamage());
+		if(type == null || type == Fluids.NONE) return null;
+
+		List<FluidContainer> registered = FluidContainerRegistry.getContainers(type);
+		if(registered != null) {
+			ItemStack single = in.copy();
+			single.stackSize = 1;
+			for(FluidContainer c : registered) {
+				if(c != null && c.fullContainer != null && c.fullContainer.isItemEqual(single)) {
+					return c;
+				}
+			}
+		}
+
+		if(FluidContainerRegistry.allContainers.isEmpty()) {
+			if(type.hasNoContainer()) return null;
+			if(!lead && type.needsLeadContainer()) return null;
+			Item emptyItem = lead ? ModItems.fluid_tank_lead_empty
+					: normal ? ModItems.fluid_tank_empty : ModItems.fluid_barrel_empty;
+			int amount = barrel ? BARREL_AMOUNT : CAN_AMOUNT;
+			ItemStack fullSingle = in.copy();
+			fullSingle.stackSize = 1;
+			return new FluidContainer(fullSingle, new ItemStack(emptyItem, 1), type, amount);
+		}
+
+		return null;
+	}
+
+	/** 查询空容器在 HBM 注册表中对应的满容器与容量（仅限离心机支持的 3 类罐/桶，注册表为空时按标准容量兜底） */
+	private static FluidContainer resolveEmptyContainer(ItemStack empty, FluidType type) {
+		if(empty == null || empty.getItem() == null || type == null || type == Fluids.NONE) return null;
+		boolean lead = empty.getItem() == ModItems.fluid_tank_lead_empty;
+		boolean normal = empty.getItem() == ModItems.fluid_tank_empty;
+		boolean barrel = empty.getItem() == ModItems.fluid_barrel_empty;
+		if(!lead && !normal && !barrel) return null;
+
+		FluidContainer registered = FluidContainerRegistry.getContainer(type, empty);
+		if(registered != null && registered.fullContainer != null && registered.content > 0) {
+			return registered;
+		}
+
+		if(FluidContainerRegistry.allContainers.isEmpty()) {
+			if(type.hasNoContainer()) return null;
+			if(!lead && type.needsLeadContainer()) return null;
+			Item fullItem = lead ? ModItems.fluid_tank_lead_full
+					: normal ? ModItems.fluid_tank_full : ModItems.fluid_barrel_full;
+			int amount = barrel ? BARREL_AMOUNT : CAN_AMOUNT;
+			ItemStack emptySingle = empty.copy();
+			emptySingle.stackSize = 1;
+			return new FluidContainer(new ItemStack(fullItem, 1, type.getID()), emptySingle, type, amount);
+		}
+
+		return null;
+	}
+
 	private void handleCanisterInput() {
 
 		ItemStack in = this.slots[SLOT_CAN_IN];
@@ -802,40 +868,46 @@ public class TileEntityLargeCentrifuge extends TileEntityLoadedBase implements I
 			return;
 		}
 
-		boolean lead = in.getItem() == ModItems.fluid_tank_lead_full;
-		boolean normal = in.getItem() == ModItems.fluid_tank_full;
-		boolean barrel = in.getItem() == ModItems.fluid_barrel_full;
-		if(!lead && !normal && !barrel) return;
+		FluidContainer container = resolveFullContainer(in);
+		if(container == null || container.content <= 0 || container.type == null || container.type == Fluids.NONE) return;
 
-		Item emptyType = lead ? ModItems.fluid_tank_lead_empty
-				: normal ? ModItems.fluid_tank_empty : ModItems.fluid_barrel_empty;
-		if(this.slots[SLOT_CAN_OUT] != null && this.slots[SLOT_CAN_OUT].getItem() != emptyType) return;
-
-		FluidType type = Fluids.fromID(in.getItemDamage());
-		if(type == null || type == Fluids.NONE) return;
+		FluidType type = container.type;
+		int amount = container.content;
+		ItemStack emptyTemplate = container.emptyContainer;
+		ItemStack out = this.slots[SLOT_CAN_OUT];
+		if(emptyTemplate != null && out != null) {
+			if(out.getItem() != emptyTemplate.getItem()
+					|| out.getItemDamage() != emptyTemplate.getItemDamage()
+					|| !ItemStack.areItemStackTagsEqual(out, emptyTemplate)
+					|| out.stackSize >= Math.min(this.getInventoryStackLimit(), out.getMaxStackSize())) {
+				return;
+			}
+		}
 
 		// 冷四氟甲烷是冷却剂，灌进冷却剂罐；其它流体进加工用的输入罐
 		boolean isCoolant = type == Fluids.PERFLUOROMETHYL_COLD;
 		FluidTank target = isCoolant ? this.coolantCold : this.tankIn;
-		int capacity = isCoolant ? COOLANT_CAP : TANK_CAP;
 
-		// 目标罐为空时直接用桶里的流体定型；已有流体时必须同种
+		// 目标罐为空时直接用桶里的流体定型；已有流体时必须同种，且剩余容量须不小于容器注册容量
 		if(target.getFill() > 0 && target.getTankType() != type) return;
-		if(capacity - target.getFill() < CAN_AMOUNT) return;
+		if(target.getMaxFill() - target.getFill() < amount) return;
 
 		target.setTankType(type);
-		target.setFill(target.getFill() + CAN_AMOUNT);
+		target.setFill(target.getFill() + amount);
 
-		if(in.stackSize > 1) {
-			in.stackSize--;
-			if(this.slots[SLOT_CAN_OUT] == null) {
-				this.slots[SLOT_CAN_OUT] = new ItemStack(emptyType, 1);
-			} else {
-				this.slots[SLOT_CAN_OUT].stackSize++;
-			}
-		} else {
+		in.stackSize--;
+		if(in.stackSize <= 0) {
 			this.slots[SLOT_CAN_IN] = null;
-			this.slots[SLOT_CAN_OUT] = new ItemStack(emptyType, 1);
+		}
+
+		if(emptyTemplate != null) {
+			if(out == null) {
+				ItemStack copy = emptyTemplate.copy();
+				copy.stackSize = 1;
+				this.slots[SLOT_CAN_OUT] = copy;
+			} else {
+				out.stackSize++;
+			}
 		}
 
 		this.markDirty();
@@ -869,28 +941,33 @@ public class TileEntityLargeCentrifuge extends TileEntityLoadedBase implements I
 			ItemStack out = this.slots[SLOT_FILLED + i];
 			if(empty == null) continue;
 
-			boolean lead = empty.getItem() == ModItems.fluid_tank_lead_empty;
-			boolean normal = empty.getItem() == ModItems.fluid_tank_empty;
-			boolean barrel = empty.getItem() == ModItems.fluid_barrel_empty;
-			if(!lead && !normal && !barrel) continue;
-
-			Item fullType = lead ? ModItems.fluid_tank_lead_full
-					: normal ? ModItems.fluid_tank_full : ModItems.fluid_barrel_full;
-
 			// 槽位 i 严格对应输出罐 i（与四个输出面的方向绑定一致）：
 			// 原先是「从任意够量的罐里取第一个」，导致四个槽都只灌到罐0的流体。
 			FluidTank source = this.tanksOut[i];
-			if(source.getTankType() == Fluids.NONE || source.getFill() < CAN_AMOUNT) continue;
+			FluidType type = source.getTankType();
+			if(type == null || type == Fluids.NONE) continue;
 
-			if(out != null && (out.getItem() != fullType || out.getItemDamage() != source.getTankType().getID())) continue;
-			if(out != null && out.stackSize >= out.getMaxStackSize()) continue;
+			FluidContainer container = resolveEmptyContainer(empty, type);
+			if(container == null || container.fullContainer == null || container.content <= 0) continue;
 
-			source.setFill(source.getFill() - CAN_AMOUNT);
+			int amount = container.content;
+			// 输出罐存量不足容器注册容量时禁止生成满容器（如普通流体桶需满 16,000 mB）
+			if(source.getFill() < amount) continue;
+
+			ItemStack fullTemplate = container.fullContainer;
+			if(out != null && (out.getItem() != fullTemplate.getItem()
+					|| out.getItemDamage() != fullTemplate.getItemDamage()
+					|| !ItemStack.areItemStackTagsEqual(out, fullTemplate)
+					|| out.stackSize >= Math.min(this.getInventoryStackLimit(), out.getMaxStackSize()))) continue;
+
+			source.setFill(source.getFill() - amount);
 			empty.stackSize--;
 			if(empty.stackSize <= 0) this.slots[SLOT_FLUID_CAN + i] = null;
 
 			if(out == null) {
-				this.slots[SLOT_FILLED + i] = new ItemStack(fullType, 1, source.getTankType().getID());
+				ItemStack copy = fullTemplate.copy();
+				copy.stackSize = 1;
+				this.slots[SLOT_FILLED + i] = copy;
 			} else {
 				out.stackSize++;
 			}

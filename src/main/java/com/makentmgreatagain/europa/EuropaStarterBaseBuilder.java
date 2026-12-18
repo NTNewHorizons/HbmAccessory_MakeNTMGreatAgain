@@ -30,6 +30,7 @@ import cpw.mods.fml.common.registry.GameRegistry;
 import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
+import net.minecraft.inventory.IInventory;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
@@ -210,11 +211,22 @@ public final class EuropaStarterBaseBuilder {
 		}
 	}
 
-	/** 清理海面以上至屋顶通讯塔高度的空间（含正南栈道与南侧补给起降平台）。 */
+	/** 清理海面以上至屋顶通讯塔高度的空间（含正南栈道与南侧补给起降平台）；清场前先清空并移除容器 TileEntity，防止物品喷落。 */
 	private static void clearAirEnvelope(World w) {
 		for(int x = -25; x <= 20; x++) {
 			for(int z = -23; z <= 65; z++) {
 				for(int y = DECK_Y - 1; y <= DECK_Y + 22; y++) {
+					TileEntity te = w.getTileEntity(x, y, z);
+					if(te != null) {
+						if(te instanceof IInventory) {
+							IInventory inv = (IInventory) te;
+							int size = inv.getSizeInventory();
+							for(int s = 0; s < size; s++) {
+								inv.setInventorySlotContents(s, null);
+							}
+						}
+						w.removeTileEntity(x, y, z);
+					}
 					w.setBlockToAir(x, y, z);
 				}
 			}

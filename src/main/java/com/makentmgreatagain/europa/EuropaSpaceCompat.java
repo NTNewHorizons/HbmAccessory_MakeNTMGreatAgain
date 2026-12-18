@@ -42,6 +42,7 @@ import net.minecraft.world.WorldServer;
 import net.minecraft.world.biome.BiomeGenBase;
 import net.minecraft.world.biome.WorldChunkManagerHell;
 import net.minecraft.world.chunk.IChunkProvider;
+import net.minecraft.world.storage.MapStorage;
 import net.minecraftforge.common.DimensionManager;
 import net.minecraftforge.common.util.EnumHelper;
 
@@ -67,7 +68,11 @@ public final class EuropaSpaceCompat {
 
 	/** 航天版模式下 Sarnus 卫星 Eeloo 的独立维度 ID（紧接 SpaceConfig.thatmoDimension = 413025）。 */
 	public static final int EELOO_DIMENSION_ID = 413026;
+	/** 航天版硬盘处理器解析 Eeloo 星球坐标所需的最低处理器等级（1~3 级中设为 2 级，与 Eve/Dres 同级）。 */
+	public static final int EELOO_MIN_PROCESSING_LEVEL = 2;
 	private static final String EELOO_BASE_DATA_NAME = "mnga_europa_eeloo_base";
+	/** 标记当前线程正执行本附属自身发起的合法跨维传送（用于跨维白名单放行）。 */
+	private static final ThreadLocal<Boolean> INTERNAL_TRANSFER = new ThreadLocal<Boolean>();
 
 	private static boolean probed = false;
 	private static boolean spaceModLoaded = false;
@@ -130,6 +135,11 @@ public final class EuropaSpaceCompat {
 	/** 航天版 Eeloo 独立维度模式是否已成功激活（false 时无缝回退至普通 HBM 单世界模式）。 */
 	public static boolean isEelooModeActive() {
 		return isSpaceModLoaded() && eelooModeActive;
+	}
+
+	/** 当前线程是否正在执行本附属自身发起的跨维传送（开局/重生/重连拉回/非法跨维回退）。 */
+	public static boolean isInternalTransferActive() {
+		return Boolean.TRUE.equals(INTERNAL_TRANSFER.get());
 	}
 
 	/**
@@ -229,6 +239,7 @@ public final class EuropaSpaceCompat {
 		cCelestial.getField("type").set(eeloo, bodyEeloo);
 		cCelestial.getField("hasIce").setBoolean(eeloo, true);
 		cCelestial.getField("color").set(eeloo, new float[] { 0.56F, 0.64F, 0.38F });
+		setEelooMinProcessingLevel(cCelestial, eeloo, EELOO_MIN_PROCESSING_LEVEL);
 
 		// 2) 绑定 Eeloo岩石 与 酸蚀淤泥 贴图，保证 BlockOre 贴图拼接与轨道俯视预览自然融入 Eeloo 岩层
 		Method mBlockTex = cCelestial.getMethod("withBlockTextures", String.class, String.class);
@@ -337,6 +348,24 @@ public final class EuropaSpaceCompat {
 		} catch(Throwable ignored) {}
 
 		return true;
+	}
+
+	private static void setEelooMinProcessingLevel(Class<?> cCelestial, Object eeloo, int level) {
+		try {
+			Method mWithMin = cCelestial.getMethod("withMinProcessingLevel", int.class);
+			mWithMin.invoke(eeloo, Integer.valueOf(level));
+			return;
+		} catch(NoSuchMethodException ignored) {
+		} catch(Throwable t) {
+			MakeNTMGreatAgain.LOG.warn("[EuropaSpaceCompat] Failed to invoke CelestialBody.withMinProcessingLevel(" + level + "): " + t.getMessage());
+		}
+		try {
+			Field fMin = cCelestial.getDeclaredField("minProcessingLevel");
+			fMin.setAccessible(true);
+			fMin.setInt(eeloo, level);
+		} catch(Throwable t) {
+			MakeNTMGreatAgain.LOG.warn("[EuropaSpaceCompat] Optional Eeloo minProcessingLevel setup skipped: " + t.getMessage());
+		}
 	}
 
 	@SuppressWarnings("unchecked")
@@ -821,13 +850,19 @@ public final class EuropaSpaceCompat {
 	private static final class ExactCoordTeleporter extends Teleporter {
 		private final double tx, ty, tz;
 		private final float yaw;
+		private final float pitch;
 
 		ExactCoordTeleporter(WorldServer targetWorld, double tx, double ty, double tz, float yaw) {
+			this(targetWorld, tx, ty, tz, yaw, 0.0F);
+		}
+
+		ExactCoordTeleporter(WorldServer targetWorld, double tx, double ty, double tz, float yaw, float pitch) {
 			super(targetWorld);
 			this.tx = tx;
 			this.ty = ty;
 			this.tz = tz;
 			this.yaw = yaw;
+			this.pitch = pitch;
 		}
 
 		@Override
@@ -836,7 +871,7 @@ public final class EuropaSpaceCompat {
 			entity.motionX = 0.0D;
 			entity.motionY = 0.0D;
 			entity.motionZ = 0.0D;
-			entity.setLocationAndAngles(this.tx, this.ty, this.tz, this.yaw, 0.0F);
+			entity.setLocationAndAngles(this.tx, this.ty, this.tz, this.yaw, this.pitch);
 		}
 
 		@Override
@@ -851,26 +886,82 @@ public final class EuropaSpaceCompat {
 		}
 	}
 
-	/** 确保 Eeloo 维度已生成一次初始孤台-01（幂等）。 */
+	/** 判断给定方块是否为孤台-01 的人造建筑特征方块（自然地形绝不会生成此类方块）。 */
+	private static boolean isStarterBaseSignatureBlock(Block b) {
+		if(b == null || b == Blocks.air) return false;
+		return b == com.hbm.blocks.ModBlocks.concrete_colored
+				|| b == com.hbm.blocks.ModBlocks.concrete_colored_ext
+				|| b == com.hbm.blocks.ModBlocks.concrete_smooth
+				|| b == com.hbm.blocks.ModBlocks.concrete
+				|| b == com.hbm.blocks.ModBlocks.concrete_pillar
+				|| b == com.hbm.blocks.ModBlocks.steel_grate
+				|| b == com.hbm.blocks.ModBlocks.steel_scaffold
+				|| b == com.hbm.blocks.ModBlocks.deco_steel
+				|| b == com.hbm.blocks.ModBlocks.glass_boron
+				|| (ModBlocks.glass_erbium != null && b == ModBlocks.glass_erbium);
+	}
+
+	/** 方块级兜底检测：核查孤台-01 若干核心锚点是否已存在基地特征方块，防止标记丢失时重复重建并覆盖玩家建筑。 */
+	private static boolean isStarterBasePresent(WorldServer eeloo) {
+		if(eeloo == null) return false;
+		int[][] probes = new int[][] {
+			{ 0, EuropaStarterBaseBuilder.FLOOR_Y, 0 },
+			{ EuropaStarterBaseBuilder.SPAWN_X, EuropaStarterBaseBuilder.SPAWN_Y - 1, EuropaStarterBaseBuilder.SPAWN_Z },
+			{ -10, EuropaStarterBaseBuilder.DECK_Y, 0 },
+			{ 14, EuropaStarterBaseBuilder.DECK_Y, 0 },
+			{ 0, EuropaStarterBaseBuilder.FLOOR_Y, 10 },
+			{ 0, EuropaStarterBaseBuilder.DECK_Y, -16 }
+		};
+		for(int i = 0; i < probes.length; i++) {
+			Block b = eeloo.getBlock(probes[i][0], probes[i][1], probes[i][2]);
+			if(isStarterBaseSignatureBlock(b)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** 确保 Eeloo 维度已生成一次初始孤台-01（幂等；改存主世界共享 mapStorage 并兼容旧 perWorldStorage 迁移与方块兜底）。 */
 	public static WorldServer ensureEelooStarterBase() {
 		MinecraftServer server = MinecraftServer.getServer();
 		if(server == null) return null;
 		WorldServer eeloo = server.worldServerForDimension(EELOO_DIMENSION_ID);
 		if(eeloo == null) return null;
 
-		EelooBaseSavedData data = (EelooBaseSavedData) eeloo.perWorldStorage.loadData(EelooBaseSavedData.class, EELOO_BASE_DATA_NAME);
+		MapStorage storage = eeloo.mapStorage != null ? eeloo.mapStorage : eeloo.perWorldStorage;
+		if(storage == null) return eeloo;
+
+		EelooBaseSavedData data = (EelooBaseSavedData) storage.loadData(EelooBaseSavedData.class, EELOO_BASE_DATA_NAME);
 		if(data == null) {
 			data = new EelooBaseSavedData(EELOO_BASE_DATA_NAME);
-			eeloo.perWorldStorage.setData(EELOO_BASE_DATA_NAME, data);
+			storage.setData(EELOO_BASE_DATA_NAME, data);
+		}
+		// 兼容旧存档：若共享 mapStorage 尚无记录，尝试从旧 perWorldStorage 迁移一次
+		if(!data.baseBuilt && eeloo.perWorldStorage != null && eeloo.perWorldStorage != storage) {
+			EelooBaseSavedData legacy = (EelooBaseSavedData) eeloo.perWorldStorage.loadData(
+					EelooBaseSavedData.class, EELOO_BASE_DATA_NAME);
+			if(legacy != null && legacy.baseBuilt) {
+				data.baseBuilt = true;
+				data.markDirty();
+				storage.saveAllData();
+			}
 		}
 		if(!data.baseBuilt) {
-			eeloo.getWorldInfo().setSpawnPosition(
-					EuropaStarterBaseBuilder.SPAWN_X,
-					EuropaStarterBaseBuilder.SPAWN_Y,
-					EuropaStarterBaseBuilder.SPAWN_Z);
-			EuropaStarterBaseBuilder.build(eeloo);
-			data.baseBuilt = true;
-			data.markDirty();
+			if(isStarterBasePresent(eeloo)) {
+				MakeNTMGreatAgain.LOG.info("[EuropaSpaceCompat] Detected existing starter base blocks in Eeloo; skipping rebuild and persisting baseBuilt=true.");
+				data.baseBuilt = true;
+				data.markDirty();
+				storage.saveAllData();
+			} else {
+				eeloo.getWorldInfo().setSpawnPosition(
+						EuropaStarterBaseBuilder.SPAWN_X,
+						EuropaStarterBaseBuilder.SPAWN_Y,
+						EuropaStarterBaseBuilder.SPAWN_Z);
+				EuropaStarterBaseBuilder.build(eeloo);
+				data.baseBuilt = true;
+				data.markDirty();
+				storage.saveAllData();
+			}
 		}
 		return eeloo;
 	}
@@ -914,37 +1005,60 @@ public final class EuropaSpaceCompat {
 		return transferPlayerToEelooCoords(player, eeloo, tx, ty, tz, yaw);
 	}
 
+	/**
+	 * 通用精确跨维传送：将玩家精准送回指定维度与坐标，并同步更新 {@code playerNetServerHandler} 与周边区块。
+	 * 全程置位 {@link #INTERNAL_TRANSFER}，保证不会被跨维白名单二次拦截。
+	 */
+	public static boolean transferPlayerToDimensionCoords(EntityPlayerMP player, int targetDim,
+			double tx, double ty, double tz, float yaw, float pitch) {
+		MinecraftServer server = MinecraftServer.getServer();
+		if(player == null || server == null) return false;
+		WorldServer targetWorld = server.worldServerForDimension(targetDim);
+		if(targetWorld == null) return false;
+
+		Boolean prev = INTERNAL_TRANSFER.get();
+		INTERNAL_TRANSFER.set(Boolean.TRUE);
+		try {
+			// 关键修复：PlayerRespawnEvent 在 NetHandlerPlayServer.processClientStatus 覆写 playerEntity 之前触发；
+			// 必须先将 playerNetServerHandler.playerEntity 绑定到当前新玩家实体，否则 setPlayerLocation 只会移动已死亡旧实体，
+			// 导致服务端新实体坐标停留在远处、目标区块永不下发、客户端永远卡在空虚天空 (-1, 73, 3)！
+			if(player.playerNetServerHandler != null && player.playerNetServerHandler.playerEntity != player) {
+				player.playerNetServerHandler.playerEntity = player;
+			}
+			if(player.ridingEntity != null) {
+				player.mountEntity(null);
+			}
+			if(player.dimension != targetDim) {
+				server.getConfigurationManager().transferPlayerToDimension(
+						player, targetDim, new ExactCoordTeleporter(targetWorld, tx, ty, tz, yaw, pitch));
+			}
+			player.fallDistance = 0.0F;
+			player.motionX = 0.0D;
+			player.motionY = 0.0D;
+			player.motionZ = 0.0D;
+			player.setLocationAndAngles(tx, ty, tz, yaw, pitch);
+			targetWorld.theChunkProviderServer.loadChunk(MathHelper.floor_double(tx) >> 4, MathHelper.floor_double(tz) >> 4);
+			targetWorld.getPlayerManager().updatePlayerPertinentChunks(player);
+			if(player.playerNetServerHandler != null) {
+				player.playerNetServerHandler.setPlayerLocation(tx, ty, tz, yaw, pitch);
+			} else {
+				player.setPositionAndUpdate(tx, ty, tz);
+			}
+			return true;
+		} finally {
+			if(prev == null) {
+				INTERNAL_TRANSFER.remove();
+			} else {
+				INTERNAL_TRANSFER.set(prev);
+			}
+		}
+	}
+
 	private static boolean transferPlayerToEelooCoords(EntityPlayerMP player, WorldServer eeloo,
 			double tx, double ty, double tz, float yaw) {
-		MinecraftServer server = MinecraftServer.getServer();
-		if(player == null || server == null || eeloo == null) return false;
-
-		// 关键修复：PlayerRespawnEvent 在 NetHandlerPlayServer.processClientStatus 覆写 playerEntity 之前触发；
-		// 必须先将 playerNetServerHandler.playerEntity 绑定到当前新玩家实体，否则 setPlayerLocation 只会移动已死亡旧实体，
-		// 导致服务端新实体坐标停留在远处、目标区块永不下发、客户端永远卡在空虚天空 (-1, 73, 3)！
-		if(player.playerNetServerHandler != null && player.playerNetServerHandler.playerEntity != player) {
-			player.playerNetServerHandler.playerEntity = player;
-		}
-		if(player.ridingEntity != null) {
-			player.mountEntity(null);
-		}
-		if(player.dimension != EELOO_DIMENSION_ID) {
-			server.getConfigurationManager().transferPlayerToDimension(
-					player, EELOO_DIMENSION_ID, new ExactCoordTeleporter(eeloo, tx, ty, tz, yaw));
-		}
-		player.fallDistance = 0.0F;
-		player.motionX = 0.0D;
-		player.motionY = 0.0D;
-		player.motionZ = 0.0D;
-		player.setLocationAndAngles(tx, ty, tz, yaw, 0.0F);
-		eeloo.theChunkProviderServer.loadChunk(MathHelper.floor_double(tx) >> 4, MathHelper.floor_double(tz) >> 4);
-		eeloo.getPlayerManager().updatePlayerPertinentChunks(player);
-		if(player.playerNetServerHandler != null) {
-			player.playerNetServerHandler.setPlayerLocation(tx, ty, tz, yaw, 0.0F);
-		} else {
-			player.setPositionAndUpdate(tx, ty, tz);
-		}
-		return true;
+		if(player == null || eeloo == null) return false;
+		int dim = eeloo.provider != null ? eeloo.provider.dimensionId : EELOO_DIMENSION_ID;
+		return transferPlayerToDimensionCoords(player, dim, tx, ty, tz, yaw, 0.0F);
 	}
 
 	// ---- 航天版大气/空气泵双向互通 ----

@@ -100,6 +100,8 @@ public class ItemIndustrialBottle extends Item {
 
 	public static final int META_EMPTY = 0;
 	public static final int META_FILLED = 1;
+	/** 仅在贴标配方扣料瞬间用于抑制工作台额外返还空瓶的临时标记 */
+	public static final String NBT_SUPPRESS_CONTAINER = "mngaNoContainer";
 	public static final DamageSource DMG_ARSENIC_BREW = new DamageSource("mnga.arsenic_brew")
 			.setDamageBypassesArmor().setDamageIsAbsolute();
 
@@ -154,14 +156,32 @@ public class ItemIndustrialBottle extends Item {
 		return 16;
 	}
 
+	/** 标记该满瓶在本次合成扣除时不返还空瓶（仅贴标等原地保留瓶身的配方使用）。 */
+	public static void markSuppressContainer(ItemStack stack) {
+		if(!isFilled(stack)) return;
+		if(!stack.hasTagCompound()) {
+			stack.setTagCompound(new NBTTagCompound());
+		}
+		stack.stackTagCompound.setBoolean(NBT_SUPPRESS_CONTAINER, true);
+	}
+
+	/** 清理可能残留的容器抑制临时标记。 */
+	public static void clearSuppressContainer(ItemStack stack) {
+		if(stack == null || !stack.hasTagCompound()) return;
+		if(stack.stackTagCompound.hasKey(NBT_SUPPRESS_CONTAINER)) {
+			stack.stackTagCompound.removeTag(NBT_SUPPRESS_CONTAINER);
+		}
+	}
+
 	@Override
 	public boolean hasContainerItem(ItemStack stack) {
-		return isFilled(stack);
+		if(!isFilled(stack)) return false;
+		return !(stack.hasTagCompound() && stack.stackTagCompound.getBoolean(NBT_SUPPRESS_CONTAINER));
 	}
 
 	@Override
 	public ItemStack getContainerItem(ItemStack stack) {
-		return isFilled(stack) ? createEmpty(1) : null;
+		return hasContainerItem(stack) ? createEmpty(1) : null;
 	}
 
 	@Override
@@ -630,6 +650,7 @@ public class ItemIndustrialBottle extends Item {
 	@Override
 	public void onUpdate(ItemStack stack, World world, Entity entity, int slot, boolean held) {
 		if(world == null || world.isRemote || stack == null) return;
+		clearSuppressContainer(stack);
 		// 强制清理任何铁砧自定义显示名，避免酒瓶改名引发异常与斜体显示
 		if(stack.hasTagCompound() && stack.stackTagCompound.hasKey("display", 10)) {
 			NBTTagCompound disp = stack.stackTagCompound.getCompoundTag("display");

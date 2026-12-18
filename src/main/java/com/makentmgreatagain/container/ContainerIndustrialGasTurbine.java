@@ -51,6 +51,20 @@ public class ContainerIndustrialGasTurbine extends Container {
 
 			if(index < TileEntityIndustrialGasTurbine.SLOT_COUNT) {
 				if(!this.mergeItemStack(stack, TileEntityIndustrialGasTurbine.SLOT_COUNT, this.inventorySlots.size(), true)) return null;
+			} else if(stack.getItem() instanceof com.hbm.items.machine.IItemFluidIdentifier) {
+				// 润滑流体识别码进润滑槽（甲醇兼容双槽，润滑槽已占时再尝试燃料槽）；其他燃料识别码直接进燃料槽
+				if(te.isLubeIdentifier(stack)) {
+					if(!this.mergeItemStack(stack, TileEntityIndustrialGasTurbine.SLOT_ID_LUBE, TileEntityIndustrialGasTurbine.SLOT_ID_LUBE + 1, false)) {
+						if(!te.isFuelIdentifier(stack)
+								|| !this.mergeItemStack(stack, TileEntityIndustrialGasTurbine.SLOT_ID_FUEL, TileEntityIndustrialGasTurbine.SLOT_ID_FUEL + 1, false)) {
+							return null;
+						}
+					}
+				} else if(te.isFuelIdentifier(stack)) {
+					if(!this.mergeItemStack(stack, TileEntityIndustrialGasTurbine.SLOT_ID_FUEL, TileEntityIndustrialGasTurbine.SLOT_ID_FUEL + 1, false)) return null;
+				} else {
+					return null;
+				}
 			} else {
 				if(!this.mergeItemStack(stack, 0, TileEntityIndustrialGasTurbine.SLOT_COUNT, false)) return null;
 			}
@@ -109,10 +123,10 @@ public class ContainerIndustrialGasTurbine extends Container {
 		return moved;
 	}
 
-	/** 流体识别码槽 */
-	private static class SlotId extends Slot {
+	/** 流体识别码槽：严格区分润滑油/甲醇识别槽与燃料识别槽 */
+	private class SlotId extends Slot {
 		public SlotId(IInventory inv, int id, int x, int y) { super(inv, id, x, y); }
-		@Override public boolean isItemValid(ItemStack s) { return s != null && s.getItem() instanceof com.hbm.items.machine.IItemFluidIdentifier; }
+		@Override public boolean isItemValid(ItemStack s) { return te.isItemValidForSlot(this.getSlotIndex(), s); }
 		@Override public int getSlotStackLimit() { return 1; }
 	}
 

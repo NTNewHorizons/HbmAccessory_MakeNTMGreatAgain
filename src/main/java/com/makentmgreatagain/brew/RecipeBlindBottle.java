@@ -3,6 +3,7 @@ package com.makentmgreatagain.brew;
 import com.makentmgreatagain.items.ItemIndustrialBottle;
 
 import net.minecraft.init.Items;
+import net.minecraft.inventory.IInventory;
 import net.minecraft.inventory.InventoryCrafting;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.crafting.IRecipe;
@@ -13,8 +14,9 @@ import net.minecraft.world.World;
  */
 public class RecipeBlindBottle implements IRecipe {
 
-	@Override
-	public boolean matches(InventoryCrafting inv, World world) {
+	/** 校验合成矩阵是否严格匹配「1 瓶有标满酒瓶 + 1 张纸」。 */
+	public static boolean matchesMatrix(IInventory inv) {
+		if(inv == null) return false;
 		ItemStack bottle = null;
 		boolean hasPaper = false;
 		for(int i = 0; i < inv.getSizeInventory(); i++) {
@@ -33,6 +35,29 @@ public class RecipeBlindBottle implements IRecipe {
 			}
 		}
 		return bottle != null && hasPaper;
+	}
+
+	/**
+	 * 贴标只变更酒标而不倒空瓶内酒液：在 {@code ItemCraftedEvent} 触发、工作台扣除原料之前
+	 * 标记原满瓶跳过本次空瓶返还，同时保持其它消耗酒液的配方/燃料正常返还空瓶。
+	 */
+	public static boolean suppressContainerReturnOnCraft(ItemStack crafted, IInventory craftMatrix) {
+		if(!ItemIndustrialBottle.isBlind(crafted) || !matchesMatrix(craftMatrix)) {
+			return false;
+		}
+		for(int i = 0; i < craftMatrix.getSizeInventory(); i++) {
+			ItemStack st = craftMatrix.getStackInSlot(i);
+			if(ItemIndustrialBottle.isFilled(st)) {
+				ItemIndustrialBottle.markSuppressContainer(st);
+				return true;
+			}
+		}
+		return false;
+	}
+
+	@Override
+	public boolean matches(InventoryCrafting inv, World world) {
+		return matchesMatrix(inv);
 	}
 
 	@Override

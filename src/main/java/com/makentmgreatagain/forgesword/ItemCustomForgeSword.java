@@ -420,7 +420,30 @@ public class ItemCustomForgeSword extends ItemSword {
 
 		NBTTagCompound data = getOrCreateData(sword);
 		int oldMaxDur = Math.max(1, getMaxDamageValue(sword));
-		float dmgRatio = Math.max(0.0F, Math.min(1.0F, (float) sword.getItemDamage() / (float) oldMaxDur));
+		int curDmg = Math.max(0, sword.getItemDamage());
+		// 精确追踪磨损比例，避免高耐久换低耐久再换回时因四舍五入归零白嫖修复
+		double dmgRatio;
+		if(curDmg <= 0) {
+			dmgRatio = 0.0D;
+			data.removeTag("WearRatio");
+			data.removeTag("WearSyncDmg");
+		} else {
+			double rawRatio = Math.min(1.0D, (double) curDmg / (double) oldMaxDur);
+			if(data.hasKey("WearRatio") && data.hasKey("WearSyncDmg")) {
+				double savedRatio = Math.max(0.0D, Math.min(1.0D, data.getDouble("WearRatio")));
+				int syncDmg = data.getInteger("WearSyncDmg");
+				if(curDmg == syncDmg) {
+					dmgRatio = savedRatio;
+				} else if(curDmg > syncDmg) {
+					double deltaRatio = (double) (curDmg - syncDmg) / (double) oldMaxDur;
+					dmgRatio = Math.min(1.0D, savedRatio + deltaRatio);
+				} else {
+					dmgRatio = rawRatio;
+				}
+			} else {
+				dmgRatio = rawRatio;
+			}
+		}
 
 		ItemStack oldPartOut = null;
 		NBTTagCompound newAlloy = copyAlloyOrDefault(newPart);
@@ -486,7 +509,17 @@ public class ItemCustomForgeSword extends ItemSword {
 		recomputeAndCacheDurability(sword);
 
 		int newMaxDur = Math.max(1, getMaxDamageValue(sword));
-		sword.setItemDamage(Math.max(0, Math.min(newMaxDur - 1, Math.round(dmgRatio * newMaxDur))));
+		if(dmgRatio <= 0.0D) {
+			sword.setItemDamage(0);
+			data.removeTag("WearRatio");
+			data.removeTag("WearSyncDmg");
+		} else {
+			int newDmg = (int) Math.ceil(dmgRatio * (double) newMaxDur - 1e-9D);
+			newDmg = Math.max(1, Math.min(newMaxDur - 1, newDmg));
+			sword.setItemDamage(newDmg);
+			data.setDouble("WearRatio", dmgRatio);
+			data.setInteger("WearSyncDmg", newDmg);
+		}
 		return oldPartOut;
 	}
 
@@ -542,6 +575,8 @@ public class ItemCustomForgeSword extends ItemSword {
 		int curDmg = sword.getItemDamage();
 		int heal = Math.min(curDmg, Math.max(25, Math.round(maxDur * repairFrac)));
 		sword.setItemDamage(Math.max(0, curDmg - heal));
+		data.removeTag("WearRatio");
+		data.removeTag("WearSyncDmg");
 		return heal;
 	}
 

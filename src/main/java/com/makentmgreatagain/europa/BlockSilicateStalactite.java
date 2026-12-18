@@ -147,9 +147,7 @@ public class BlockSilicateStalactite extends Block {
 
 	@Override
 	public int quantityDropped(int meta, int fortune, Random rand) {
-		if(fortune > 0) {
-			return 1 + rand.nextInt(Math.min(2, fortune) + 1);
-		}
+		// 掉落自身且可重新摆放的方块不受时运增产，防止放回反复采挖自复制
 		return 1;
 	}
 }

@@ -430,10 +430,20 @@ public class TileEntityBrewVat extends TileEntity {
 		return c;
 	}
 
-	/** 倒入指定量的 HBM 流体（调用方已校验容器总容量 <= 8000 mB 且余量足够）；支持桶内任意混装并按体积比例混色与保留全部属性。 */
-	public boolean pourHbmFluid(FluidType type, int amountMb, String playerName) {
+	/** 校验当前酒桶能否接收指定类型与数量的 HBM 流体（纯判定，不修改桶内状态）。 */
+	public boolean canPourHbmFluid(FluidType type, int amountMb) {
+		if(this.sealed) return false;
 		if(type == null || type == Fluids.NONE || amountMb <= 0 || amountMb > MAX_CAPACITY) return false;
 		if(fillMb + amountMb > MAX_CAPACITY) return false;
+		return state == STATE_EMPTY
+				|| state == STATE_FLUID
+				|| state == STATE_FERMENTING
+				|| (state == STATE_LIQUOR && liquorData != null);
+	}
+
+	/** 倒入指定量的 HBM 流体（调用方已校验容器总容量 <= 8000 mB 且余量足够）；支持桶内任意混装并按体积比例混色与保留全部属性。 */
+	public boolean pourHbmFluid(FluidType type, int amountMb, String playerName) {
+		if(!canPourHbmFluid(type, amountMb)) return false;
 		BrewRegistry.init();
 		int col = resolveFluidColor(type);
 

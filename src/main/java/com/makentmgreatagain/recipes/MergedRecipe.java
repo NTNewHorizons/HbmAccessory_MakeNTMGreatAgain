@@ -6,6 +6,8 @@ import java.util.List;
 import com.hbm.inventory.FluidStack;
 import com.hbm.inventory.RecipesCommon.AStack;
 import com.hbm.inventory.RecipesCommon.ComparableStack;
+import com.hbm.inventory.RecipesCommon.NBTStack;
+import com.hbm.inventory.RecipesCommon.OreDictStack;
 import com.hbm.inventory.fluid.FluidType;
 import com.hbm.inventory.recipes.loader.GenericRecipe;
 import com.hbm.inventory.recipes.loader.GenericRecipes;
@@ -256,39 +258,46 @@ public final class MergedRecipe {
 		list.add(out);
 	}
 
-	/** 物品同种判定：item + meta + NBT */
-	private static boolean sameItem(AStack a, AStack b) {
-		ItemStack sa = single(a);
-		ItemStack sb = single(b);
-		if(sa == null || sb == null) return false;
-		return stackKey(sa).equals(stackKey(sb));
-	}
-
-	private static ItemStack single(AStack stack) {
-		List<ItemStack> all = stack.extractForNEI();
-		return all != null && !all.isEmpty() ? all.get(0) : null;
-	}
-
 	/**
-	 * 合并只在「确定物品」之间进行。
-	 *
-	 * <p>矿辞输入（一个 AStack 对应多种物品）无法确定玩家会放哪一种，
-	 * 直接保留原样、不参与累加，避免把不同物品错误合并。</p>
+	 * 物品同种判定：
+	 * <ul>
+	 *   <li>{@link OreDictStack} 按矿辞名称严格相等合并，避免用首候选物品误撞不同矿辞；</li>
+	 *   <li>{@link NBTStack} 按 item + meta + NBT 严格相等合并；</li>
+	 *   <li>{@link ComparableStack} 按 item + meta 严格相等合并；</li>
+	 *   <li>跨类型（如 OreDictStack 与 ComparableStack）不合并，各自独立保留。</li>
+	 * </ul>
 	 */
-	private static AStack copyOf(AStack in) {
-		if(in instanceof ComparableStack) {
-			ComparableStack comp = (ComparableStack) in;
-			return new ComparableStack(comp.item, in.stacksize, comp.meta);
+	private static boolean sameItem(AStack a, AStack b) {
+		if(a == null || b == null) return false;
+		if(a instanceof OreDictStack && b instanceof OreDictStack) {
+			OreDictStack oa = (OreDictStack) a;
+			OreDictStack ob = (OreDictStack) b;
+			return oa.name != null && oa.name.equals(ob.name);
 		}
-		return in;
+		if(a instanceof NBTStack && b instanceof NBTStack) {
+			NBTStack na = (NBTStack) a;
+			NBTStack nb = (NBTStack) b;
+			if(na.item != nb.item || na.meta != nb.meta) return false;
+			return na.nbt == null ? nb.nbt == null : na.nbt.equals(nb.nbt);
+		}
+		if(a.getClass() == ComparableStack.class && b.getClass() == ComparableStack.class) {
+			ComparableStack ca = (ComparableStack) a;
+			ComparableStack cb = (ComparableStack) b;
+			return ca.item == cb.item && ca.meta == cb.meta;
+		}
+		return false;
 	}
 
+	/** 深拷贝输入项，避免修改原始静态配方里的 AStack。 */
+	private static AStack copyOf(AStack in) {
+		if(in == null) return null;
+		return in.copy();
+	}
+
+	/** 按累加后的总数量生成新的 AStack（同时支持 ComparableStack、NBTStack 与 OreDictStack）。 */
 	private static AStack withSize(AStack in, int size) {
-		if(in instanceof ComparableStack) {
-			ComparableStack comp = (ComparableStack) in;
-			return new ComparableStack(comp.item, size, comp.meta);
-		}
-		return in;
+		if(in == null) return null;
+		return in.copy(size);
 	}
 
 	/** item + meta + NBT 的唯一键 */

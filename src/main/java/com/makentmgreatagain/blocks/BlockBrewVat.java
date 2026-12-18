@@ -298,21 +298,31 @@ public class BlockBrewVat extends BlockContainer implements ILookOverlay, IToolt
 			}
 		}
 
-		// 3c. IFillableItem 容器（如单罐容量 <= 8000 mB 时允许手动倒入 1000 mB）
+		// 3c. IFillableItem 容器（如化学喷射器、吸液管等，单罐容量 <= 8000 mB）：先校验酒桶能否接收，再按容器实际转出量入账
 		if(held.getItem() instanceof IFillableItem) {
 			IFillableItem fillable = (IFillableItem) held.getItem();
 			FluidType f2 = fillable.getFirstFluidType(held);
 			int fill = fillable.getFill(held);
 			if(f2 != null && f2 != Fluids.NONE && fillable.providesFluid(f2, held)
 					&& fill > 0 && fill <= TileEntityBrewVat.MAX_CAPACITY) {
-				int take = Math.min(TileEntityBrewVat.BOTTLE_MB, Math.min(fill, TileEntityBrewVat.MAX_CAPACITY - te.fillMb));
-				if(take > 0 && te.pourHbmFluid(f2, take, player.getCommandSenderName())) {
-					if(!player.capabilities.isCreativeMode) {
-						fillable.tryEmpty(f2, take, held);
+				int maxTake = Math.min(TileEntityBrewVat.BOTTLE_MB, Math.min(fill, TileEntityBrewVat.MAX_CAPACITY - te.fillMb));
+				if(maxTake > 0 && te.canPourHbmFluid(f2, maxTake)) {
+					boolean creative = player != null && player.capabilities.isCreativeMode;
+					ItemStack drainTarget = creative ? held.copy() : held;
+					int beforeFill = fillable.getFill(drainTarget);
+					int drained = fillable.tryEmpty(f2, maxTake, drainTarget);
+					int afterFill = fillable.getFill(drainTarget);
+					int actual = Math.min(drained, maxTake);
+					if(beforeFill >= afterFill) {
+						actual = Math.min(actual, beforeFill - afterFill);
 					}
-					syncPlayerInv(player);
-					world.playSoundEffect(x + 0.5D, y + 0.6D, z + 0.5D, "game.neutral.swim.splash", 0.65F, 1.0F);
-					return true;
+					if(actual > 0 && te.pourHbmFluid(f2, actual, player != null ? player.getCommandSenderName() : "")) {
+						if(player != null) syncPlayerInv(player);
+						if(world != null) {
+							world.playSoundEffect(x + 0.5D, y + 0.6D, z + 0.5D, "game.neutral.swim.splash", 0.65F, 1.0F);
+						}
+						return true;
+					}
 				}
 			}
 		}

@@ -45,10 +45,12 @@ public final class BlockEelooDecor {
 
 	/** Eeloo 系列台阶（kind: 0=岩石, 1=圆石, 2=石砖）。 */
 	public static class BlockEelooSlab extends BlockSlab {
+		private final boolean isDouble;
 		private final int kind;
 
 		public BlockEelooSlab(boolean isDouble, int kind, String name, String tex, float hardness) {
 			super(isDouble, Material.rock);
+			this.isDouble = isDouble;
 			this.kind = kind;
 			setBlockName(name);
 			setBlockTextureName(MakeNTMGreatAgain.MODID + ":" + tex);
@@ -81,7 +83,7 @@ public final class BlockEelooDecor {
 
 		@Override
 		protected ItemStack createStackedBlock(int meta) {
-			return new ItemStack(Item.getItemFromBlock(getSingleSlabBlock()), 2, 0);
+			return new ItemStack(Item.getItemFromBlock(getSingleSlabBlock()), this.isDouble ? 2 : 1, 0);
 		}
 
 		@Override

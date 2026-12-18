@@ -154,18 +154,21 @@ public class BlockLimestoneStalagmite extends Block {
 		int baseY = top ? (y - 1) : y;
 		int otherY = top ? (y - 1) : (y + 1);
 
-		// 同步拆除配对的另一半，保证挖一次即整体破碎
-		if(!world.isRemote && world.getBlock(x, otherY, z) == this) {
-			world.setBlockToAir(x, otherY, z);
-		}
-
+		// 必须先移除当前被挖块本身，再清除配对段：
+		// 若先删底段再调 super，底段变更会触发顶段 onNeighborBlockChange 提前把顶段删成空气，
+		// 导致 super.removedByPlayer 返回 false，挖尖顶时零掉落且不刷拟态氟晶石魔。
 		boolean removed = super.removedByPlayer(world, player, x, y, z, willHarvest);
 
-		if(removed && !world.isRemote && mimic) {
-			// 创造模式下潜行拆除允许安静清理；其余情况（生存挖掘或创造直接测试）均立即破壳唤醒氟晶石魔
-			boolean silentCreativeDelete = (player != null && player.capabilities.isCreativeMode && player.isSneaking());
-			if(!silentCreativeDelete) {
-				revealFluoriteGolem(world, x, baseY, z, player);
+		if(removed && !world.isRemote) {
+			if(world.getBlock(x, otherY, z) == this) {
+				world.setBlockToAir(x, otherY, z);
+			}
+			if(mimic) {
+				// 创造模式下潜行拆除允许安静清理；其余情况（生存挖掘或创造直接测试）均立即破壳唤醒氟晶石魔
+				boolean silentCreativeDelete = (player != null && player.capabilities.isCreativeMode && player.isSneaking());
+				if(!silentCreativeDelete) {
+					revealFluoriteGolem(world, x, baseY, z, player);
+				}
 			}
 		}
 		return removed;
@@ -174,25 +177,26 @@ public class BlockLimestoneStalagmite extends Block {
 	@Override
 	public void onNeighborBlockChange(World world, int x, int y, int z, Block neighbor) {
 		if(world.isRemote) return;
+		if(world.getBlock(x, y, z) != this) return;
 		int meta = world.getBlockMetadata(x, y, z);
 		boolean top = isTopMeta(meta);
 		boolean mimic = isMimicMeta(meta);
 
 		if(top) {
-			// 下段已不存在时清理残留顶段
+			// 下段已不存在时清理残留顶段（不重复结算掉落/石魔）
 			if(world.getBlock(x, y - 1, z) != this) {
 				world.setBlockToAir(x, y, z);
 			}
 			return;
 		}
 
-		// 若底段下方的支撑方块被挖空：整根坍塌，拟态石魔同样破壳现身防逃课
+		// 若底段下方的支撑方块被挖空：先原子清除底段自身，防止删顶段时邻居通知重入导致结算两次
 		Block below = world.getBlock(x, y - 1, z);
 		if(below == null || !below.isOpaqueCube()) {
+			if(!world.setBlockToAir(x, y, z)) return;
 			if(world.getBlock(x, y + 1, z) == this) {
 				world.setBlockToAir(x, y + 1, z);
 			}
-			world.setBlockToAir(x, y, z);
 			if(mimic) {
 				EntityPlayer near = world.getClosestVulnerablePlayer(x + 0.5D, y + 1.0D, z + 0.5D, 16.0D);
 				revealFluoriteGolem(world, x, y, z, near);

@@ -66,6 +66,8 @@ public class TileEntityHeatRecoverySteamGenerator extends TileEntityMachineBase
 	public boolean exhaustConnected;
 	public boolean coldDuctConnected;
 	public float coldOutletOpenFraction = 1.0F;
+	public boolean hasValidColdOutletOpen;
+	public boolean coldOutletBoundaryUnknown;
 	public double inletTempC = HotGasNetworkSolver.T_AMB_C;
 	public double inletGaugeKPa;
 	public double outletTempC = HotGasNetworkSolver.T_AMB_C;
@@ -450,6 +452,9 @@ public class TileEntityHeatRecoverySteamGenerator extends TileEntityMachineBase
 		nbt.setDouble("hxFlowKgS", hxFlowKgS);
 		nbt.setDouble("coldExitFlowKgS", coldExitFlowKgS);
 		nbt.setDouble("bodyTempC", bodyTempC);
+		if(hasValidColdOutletOpen) {
+			nbt.setFloat("coldOutletOpenFraction", coldOutletOpenFraction);
+		}
 		tanks[0].writeToNBT(nbt, "tank0");
 		tanks[1].writeToNBT(nbt, "tank1");
 	}
@@ -467,6 +472,15 @@ public class TileEntityHeatRecoverySteamGenerator extends TileEntityMachineBase
 		outletEnergyJ = (ou > 1000.0D && !Double.isNaN(ou)) ? ou : HotGasNetworkSolver.AMBIENT_ENERGY;
 		hxFlowKgS = nbt.hasKey("hxFlowKgS") ? nbt.getDouble("hxFlowKgS") : 0.0D;
 		coldExitFlowKgS = nbt.hasKey("coldExitFlowKgS") ? nbt.getDouble("coldExitFlowKgS") : 0.0D;
+		if(nbt.hasKey("coldOutletOpenFraction")) {
+			float co = nbt.getFloat("coldOutletOpenFraction");
+			if(!Float.isNaN(co) && co >= 0.0F) {
+				coldOutletOpenFraction = Math.max(0.0F, Math.min(1.0F, co));
+				hasValidColdOutletOpen = true;
+			}
+		} else {
+			hasValidColdOutletOpen = false;
+		}
 		double tb = nbt.hasKey("bodyTempC") ? nbt.getDouble("bodyTempC") : HotGasNetworkSolver.T_AMB_C;
 		bodyTempC = (Double.isNaN(tb) || tb < HotGasNetworkSolver.T_AMB_C) ? HotGasNetworkSolver.T_AMB_C : Math.min(HotGasNetworkSolver.HRSG_BODY_MAX_TEMP_C, tb);
 		inletTempC = HotGasNetworkSolver.tempC(inletMassKg, inletEnergyJ);

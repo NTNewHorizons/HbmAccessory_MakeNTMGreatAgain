@@ -194,11 +194,17 @@ public final class HotGasNetworkSolver {
 		}
 	}
 
+	/** 未加载区块边界的未知遮挡/开口率哨兵值（严禁把未加载区块误判为畅通空气） */
+	public static final double OPEN_FRACTION_UNKNOWN = -1.0D;
+
 	/**
-	 * 评估世界坐标 (bx, by, bz) 处方块对烟气通流的遮挡权重（0.0=空气/无碰撞，1.0=完整实心/玻璃，半砖等按碰撞体积占比）。
+	 * 评估世界坐标 (bx, by, bz) 处方块对烟气通流的遮挡权重（0.0=空气/无碰撞，1.0=完整实心/玻璃，半砖等按碰撞体积占比）；
+	 * 若目标坐标位于未加载区块，返回 {@link #OPEN_FRACTION_UNKNOWN} 且绝不触发区块加载。
 	 */
-	public static double measureBlockObstruction(World world, int bx, int by, int bz) {
-		if(world == null || !world.blockExists(bx, by, bz)) return 0.0D;
+	public static double measureBlockObstructionIfLoaded(World world, int bx, int by, int bz) {
+		if(world == null) return OPEN_FRACTION_UNKNOWN;
+		if(by < 0 || by > 255) return 0.0D;
+		if(!world.blockExists(bx, by, bz)) return OPEN_FRACTION_UNKNOWN;
 		Block blk = world.getBlock(bx, by, bz);
 		if(blk == null || blk.isAir(world, bx, by, bz) || blk instanceof BlockHotGasDuct) return 0.0D;
 		if(blk.isOpaqueCube()) return 1.0D;
@@ -212,10 +218,19 @@ public final class HotGasNetworkSolver {
 	}
 
 	/**
-	 * 扫描垂直于 face、以 (cx, cy, cz) 为中心的 3×3 净开口截面，返回可通流比例 φ ∈ [0.0, 1.0]。
+	 * 评估世界坐标 (bx, by, bz) 处方块对烟气通流的遮挡权重（兼容旧调用；未加载区块返回 0.0）。
 	 */
-	public static double measureFaceOpenFraction(World world, int cx, int cy, int cz, ForgeDirection face) {
-		if(world == null || face == null || face == ForgeDirection.UNKNOWN) return 1.0D;
+	public static double measureBlockObstruction(World world, int bx, int by, int bz) {
+		double obs = measureBlockObstructionIfLoaded(world, bx, by, bz);
+		return obs < 0.0D ? 0.0D : obs;
+	}
+
+	/**
+	 * 扫描垂直于 face、以 (cx, cy, cz) 为中心的 3×3 净开口截面，返回可通流比例 φ ∈ [0.0, 1.0]；
+	 * 若 9 格中任意一格位于未加载区块，立即返回 {@link #OPEN_FRACTION_UNKNOWN}（不强制加载相邻区块）。
+	 */
+	public static double measureFaceOpenFractionIfLoaded(World world, int cx, int cy, int cz, ForgeDirection face) {
+		if(world == null || face == null || face == ForgeDirection.UNKNOWN) return OPEN_FRACTION_UNKNOWN;
 		int u1x, u1y, u1z, u2x, u2y, u2z;
 		if(face.offsetY != 0) {
 			u1x = 1; u1y = 0; u1z = 0;
@@ -228,13 +243,25 @@ public final class HotGasNetworkSolver {
 		double blocked = 0.0D;
 		for(int a = -1; a <= 1; a++) {
 			for(int b = -1; b <= 1; b++) {
-				blocked += measureBlockObstruction(world,
+				double obs = measureBlockObstructionIfLoaded(world,
 						cx + u1x * a + u2x * b,
 						cy + u1y * a + u2y * b,
 						cz + u1z * a + u2z * b);
+				if(obs < 0.0D) {
+					return OPEN_FRACTION_UNKNOWN;
+				}
+				blocked += obs;
 			}
 		}
 		return Math.max(0.0D, Math.min(1.0D, 1.0D - blocked / 9.0D));
+	}
+
+	/**
+	 * 兼容旧签名：扫描垂直于 face、以 (cx, cy, cz) 为中心的 3×3 净开口截面。
+	 * 若任意采样格未加载，返回 {@link #OPEN_FRACTION_UNKNOWN}，调用方应沿用最近有效值或暂停结算。
+	 */
+	public static double measureFaceOpenFraction(World world, int cx, int cy, int cz, ForgeDirection face) {
+		return measureFaceOpenFractionIfLoaded(world, cx, cy, cz, face);
 	}
 
 	/* ========================== 内部图数据结构 ========================== */
@@ -405,7 +432,7 @@ public final class HotGasNetworkSolver {
 		Block blk = world.getBlock(bx, by, bz);
 		if(blk instanceof BlockDummyable) {
 			int[] core = ((BlockDummyable) blk).findCore(world, bx, by, bz);
-			if(core != null) {
+			if(core != null && world.blockExists(core[0], core[1], core[2])) {
 				return world.getTileEntity(core[0], core[1], core[2]);
 			}
 		}
@@ -592,6 +619,8 @@ public final class HotGasNetworkSolver {
 				// 相邻管道
 				TileEntityHotGasDuct nb = d.findNeighborDuct(dir);
 				if(nb != null && ductNodes.containsKey(nb)) {
+					d.mouthBoundaryUnknown[di] = false;
+					d.lastValidMouthOpenFrac[di] = -1.0F;
 					String key = (d.xCoord < nb.xCoord || (d.xCoord == nb.xCoord && (d.yCoord < nb.yCoord || (d.yCoord == nb.yCoord && d.zCoord < nb.zCoord))))
 							? (d.xCoord + "," + d.yCoord + "," + d.zCoord + ":" + di)
 							: (nb.xCoord + "," + nb.yCoord + "," + nb.zCoord + ":" + dirIndex(dir.getOpposite()));
@@ -623,6 +652,8 @@ public final class HotGasNetworkSolver {
 					HrsgSimState hs = hrsgStates.get(h);
 					if(h.isExhaustGasInletAt(adjX, adjY, adjZ, dir)) {
 						// 管道 -> 锅炉热端入口腔（含 1 节标准直管摩阻，保证 2 节 10m 管道精确贡献 0.051 kPa）
+						d.mouthBoundaryUnknown[di] = false;
+						d.lastValidMouthOpenFrac[di] = -1.0F;
 						double k = kappa * (DARCY_F * (CELL_LEN / CELL_DIAM) + 0.5D * zetaA);
 						GasEdge e = new GasEdge(EDGE_PIPE, nA, hs.inletNode, k, CELL_LEN, d.portFlowKgS[di], openA);
 						e.ductA = d;
@@ -634,6 +665,8 @@ public final class HotGasNetworkSolver {
 					}
 					if(h.isExhaustGasOutletAt(adjX, adjY, adjZ, dir.getOpposite())) {
 						// 锅炉冷端出口腔 -> 冷端管道
+						d.mouthBoundaryUnknown[di] = false;
+						d.lastValidMouthOpenFrac[di] = -1.0F;
 						double k = kappa * (DARCY_F * (CELL_LEN / CELL_DIAM) + 0.5D * zetaA);
 						GasEdge e = new GasEdge(EDGE_PIPE, hs.outletNode, nA, k, CELL_LEN, -d.portFlowKgS[di], openA);
 						e.ductB = d;
@@ -650,6 +683,8 @@ public final class HotGasNetworkSolver {
 					TileEntityExhaustTreatmentUnit s = (TileEntityExhaustTreatmentUnit) adj;
 					ScrubSimState ss = scrubStates.get(s);
 					if(s.isExhaustGasInletAt(adjX, adjY, adjZ, dir)) {
+						d.mouthBoundaryUnknown[di] = false;
+						d.lastValidMouthOpenFrac[di] = -1.0F;
 						double k = kappa * (DARCY_F * (CELL_LEN / CELL_DIAM) + 0.5D * zetaA);
 						GasEdge e = new GasEdge(EDGE_PIPE, nA, ss.inletNode, k, CELL_LEN, d.portFlowKgS[di], openA);
 						e.ductA = d;
@@ -660,6 +695,8 @@ public final class HotGasNetworkSolver {
 						continue;
 					}
 					if(s.isExhaustGasOutletAt(adjX, adjY, adjZ, dir.getOpposite())) {
+						d.mouthBoundaryUnknown[di] = false;
+						d.lastValidMouthOpenFrac[di] = -1.0F;
 						double k = kappa * (DARCY_F * (CELL_LEN / CELL_DIAM) + 0.5D * zetaA);
 						GasEdge e = new GasEdge(EDGE_PIPE, ss.outletNode, nA, k, CELL_LEN, -d.portFlowKgS[di], openA);
 						e.ductB = d;
@@ -677,14 +714,37 @@ public final class HotGasNetworkSolver {
 						&& !(adj instanceof TileEntityExhaustTreatmentUnit)) {
 					IExhaustGasSource src = (IExhaustGasSource) adj;
 					if(src.isExhaustGasOutletAt(adjX, adjY, adjZ, dir.getOpposite())) {
+						d.mouthBoundaryUnknown[di] = false;
+						d.lastValidMouthOpenFrac[di] = -1.0F;
 						sources.add(new SourceLink(src, adjX, adjY, adjZ, dir.getOpposite(), nA, d, di, null, null));
 						uniqueExternalSources.add(src);
 						continue;
 					}
 				}
 
-				// 敞开自由末端 -> 大气排气口（检测口外 3×3 是否被实体方块堵住）
-				double mouthOpen = measureFaceOpenFraction(world, adjX, adjY, adjZ, dir);
+				// 敞开自由末端 -> 大气排气口（口外或相邻管位处于未加载区块时记为未知边界：沿用最近有效值或暂停该端结算）
+				int nbCoreX = d.xCoord + dir.offsetX * 5;
+				int nbCoreY = d.yCoord + dir.offsetY * 5;
+				int nbCoreZ = d.zCoord + dir.offsetZ * 5;
+				boolean nbChunkLoaded = (nbCoreY < 0 || nbCoreY > 255) || world.blockExists(nbCoreX, nbCoreY, nbCoreZ);
+				double measuredMouth = nbChunkLoaded
+						? measureFaceOpenFractionIfLoaded(world, adjX, adjY, adjZ, dir)
+						: OPEN_FRACTION_UNKNOWN;
+				double mouthOpen;
+				if(measuredMouth < 0.0D) {
+					d.mouthBoundaryUnknown[di] = true;
+					if(d.lastValidMouthOpenFrac[di] >= 0.0F) {
+						mouthOpen = d.lastValidMouthOpenFrac[di];
+					} else {
+						// 原本连着下游设备或尚未测得自由排口，区块未加载时暂停该端大气排放结算
+						d.portFlowKgS[di] = 0.0D;
+						continue;
+					}
+				} else {
+					d.mouthBoundaryUnknown[di] = false;
+					d.lastValidMouthOpenFrac[di] = (float) measuredMouth;
+					mouthOpen = measuredMouth;
+				}
 				double kAtm = kappa * (DARCY_F * (2.5D / CELL_DIAM) + 0.5D * zetaA + ZETA_OUTLET);
 				GasEdge e = new GasEdge(EDGE_ATM, nA, null, kAtm, CELL_LEN, d.portFlowKgS[di], Math.min(openA, mouthOpen));
 				e.ductA = d;
@@ -740,8 +800,8 @@ public final class HotGasNetworkSolver {
 						prevSs.hasOutletDuct = true;
 						hrsgHotConnected.add(h);
 					}
-				} else {
-					// 热端敞开在空气中：自然与环境平衡
+				} else if(world.blockExists(srcX, srcY, srcZ)) {
+					// 仅当热端外侧区块已加载且确认敞开在空气中时才与大气平衡；未加载区块视为未知边界暂停该端泄压
 					double kOpen = kappa * ZETA_OUTLET;
 					edges.add(new GasEdge(EDGE_ATM, hs.inletNode, null, kOpen, CELL_LEN, -h.inletFlowKgS, 1.0D));
 				}
@@ -794,22 +854,39 @@ public final class HotGasNetworkSolver {
 						prevSs.hasOutletDuct = true;
 						scrubInConnected.add(s);
 					}
-				} else {
+				} else if(world.blockExists(srcX, srcY, srcZ)) {
 					double kOpen = kappa * ZETA_OUTLET;
 					edges.add(new GasEdge(EDGE_ATM, ss.inletNode, null, kOpen, CELL_LEN, -s.inletFlowKgS, 1.0D));
 				}
 			}
 
 			if(!ss.hasOutletDuct) {
-				double outOpen = (fdir != ForgeDirection.UNKNOWN)
-						? measureFaceOpenFraction(world, s.xCoord + fdir.offsetX * 7, s.yCoord + 2, s.zCoord + fdir.offsetZ * 7, fdir)
+				double measuredOut = (fdir != ForgeDirection.UNKNOWN)
+						? measureFaceOpenFractionIfLoaded(world, s.xCoord + fdir.offsetX * 7, s.yCoord + 2, s.zCoord + fdir.offsetZ * 7, fdir)
 						: 1.0D;
-				s.outletOpenFraction = (float) outOpen;
-				double kOutAtm = kappa * ZETA_OUTLET;
-				GasEdge outAtm = new GasEdge(EDGE_ATM, ss.outletNode, null, kOutAtm, CELL_LEN, s.exitFlowKgS, outOpen);
-				outAtm.scrubRef = s;
-				edges.add(outAtm);
+				if(measuredOut < 0.0D) {
+					s.outletBoundaryUnknown = true;
+					if(s.hasValidOutletOpen) {
+						double outOpen = s.outletOpenFraction;
+						double kOutAtm = kappa * ZETA_OUTLET;
+						GasEdge outAtm = new GasEdge(EDGE_ATM, ss.outletNode, null, kOutAtm, CELL_LEN, s.exitFlowKgS, outOpen);
+						outAtm.scrubRef = s;
+						edges.add(outAtm);
+					} else {
+						s.exitFlowKgS = 0.0D;
+					}
+				} else {
+					s.outletBoundaryUnknown = false;
+					s.hasValidOutletOpen = true;
+					s.outletOpenFraction = (float) measuredOut;
+					double kOutAtm = kappa * ZETA_OUTLET;
+					GasEdge outAtm = new GasEdge(EDGE_ATM, ss.outletNode, null, kOutAtm, CELL_LEN, s.exitFlowKgS, measuredOut);
+					outAtm.scrubRef = s;
+					edges.add(outAtm);
+				}
 			} else {
+				s.outletBoundaryUnknown = false;
+				s.hasValidOutletOpen = false;
 				s.outletOpenFraction = 1.0F;
 			}
 		}
@@ -819,15 +896,32 @@ public final class HotGasNetworkSolver {
 			HrsgSimState hs = hrsgStates.get(h);
 			ForgeDirection fdir = h.getFlowDirection();
 			if(!hs.hasColdDuct) {
-				double coldOpen = (fdir != ForgeDirection.UNKNOWN)
-						? measureFaceOpenFraction(world, h.xCoord + fdir.offsetX * 11, h.yCoord + 2, h.zCoord + fdir.offsetZ * 11, fdir)
+				double measuredCold = (fdir != ForgeDirection.UNKNOWN)
+						? measureFaceOpenFractionIfLoaded(world, h.xCoord + fdir.offsetX * 11, h.yCoord + 2, h.zCoord + fdir.offsetZ * 11, fdir)
 						: 1.0D;
-				h.coldOutletOpenFraction = (float) coldOpen;
-				double kColdOut = kappa * ZETA_OUTLET;
-				GasEdge coldAtm = new GasEdge(EDGE_ATM, hs.outletNode, null, kColdOut, CELL_LEN, h.coldExitFlowKgS, coldOpen);
-				coldAtm.hrsgRef = h;
-				edges.add(coldAtm);
+				if(measuredCold < 0.0D) {
+					h.coldOutletBoundaryUnknown = true;
+					if(h.hasValidColdOutletOpen) {
+						double coldOpen = h.coldOutletOpenFraction;
+						double kColdOut = kappa * ZETA_OUTLET;
+						GasEdge coldAtm = new GasEdge(EDGE_ATM, hs.outletNode, null, kColdOut, CELL_LEN, h.coldExitFlowKgS, coldOpen);
+						coldAtm.hrsgRef = h;
+						edges.add(coldAtm);
+					} else {
+						h.coldExitFlowKgS = 0.0D;
+					}
+				} else {
+					h.coldOutletBoundaryUnknown = false;
+					h.hasValidColdOutletOpen = true;
+					h.coldOutletOpenFraction = (float) measuredCold;
+					double kColdOut = kappa * ZETA_OUTLET;
+					GasEdge coldAtm = new GasEdge(EDGE_ATM, hs.outletNode, null, kColdOut, CELL_LEN, h.coldExitFlowKgS, measuredCold);
+					coldAtm.hrsgRef = h;
+					edges.add(coldAtm);
+				}
 			} else {
+				h.coldOutletBoundaryUnknown = false;
+				h.hasValidColdOutletOpen = false;
 				h.coldOutletOpenFraction = 1.0F;
 			}
 		}

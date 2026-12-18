@@ -118,14 +118,22 @@ public class TileEntityHybridCatalyticFractionTower extends TileEntityMachineBas
 	}
 
 	private boolean acceptsBucketFor(int slot, ItemStack stack) {
+		if(stack == null || stack.getItem() == null) return false;
+		if(stack.getItem() instanceof IItemFluidIdentifier) return false;
+		if(HybridFractionRecipes.catalystTier(stack) > 0) return false;
 		if(stack.getItem() instanceof api.hbm.fluidmk2.IFillableItem) return true;
-		if(stack.getItem() == net.minecraft.init.Items.bucket) return true;
+		if(stack.getItem() == com.hbm.items.ModItems.fluid_barrel_infinite) return slot == 2 || slot == 4;
 		if(slot == 2 || slot == 4) {
 			FluidType in = tanks[slot == 2 ? 0 : 1].getTankType();
-			// 罐型未定（NONE）时先放行，等识别码/首桶定型后自然收紧
-			if(in == null || in == Fluids.NONE) return true;
+			// 罐型未定（NONE）时仅放行有效满流体容器，防止把催化剂或杂物当成进料桶
+			if(in == null || in == Fluids.NONE) {
+				FluidType held = com.hbm.inventory.FluidContainerRegistry.getFluidType(stack);
+				return (held != null && held != Fluids.NONE)
+						|| com.hbm.inventory.FluidContainerRegistry.getEmptyContainer(stack) != null;
+			}
 			return com.hbm.inventory.FluidContainerRegistry.getFluidContent(stack, in) > 0;
 		}
+		if(stack.getItem() == net.minecraft.init.Items.bucket) return true;
 		for(int t = 2; t <= 5; t++) {
 			FluidType out = tanks[t].getTankType();
 			if(out != null && com.hbm.inventory.FluidContainerRegistry.getFullContainer(stack, out) != null) return true;
@@ -491,7 +499,9 @@ public class TileEntityHybridCatalyticFractionTower extends TileEntityMachineBas
 		if(type == catalystType) return;
 
 		this.catalystType = type;
-		networkPackNT(50);
+		if(worldObj != null && !worldObj.isRemote) {
+			networkPackNT(50);
+		}
 	}
 
 	/**

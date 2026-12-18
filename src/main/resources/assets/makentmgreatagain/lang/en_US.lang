@@ -2988,3 +2988,4 @@ tile.alexandrite_phase_brick.desc=Right-click with a solid block to set a paint$
 mnga.phase_brick.mode.light_ghost=Phase Polarity: Phase on Light (Hidden Door)
 mnga.phase_brick.mode.light_solid=Phase Polarity: Solidify on Light (Light Bridge)
 makentmgreatagain.chem.alexandrite_phase_brick=Photosensitive Phase Brick / Hydrogen
+mnga.europa.space_transfer_blocked=[Orbital Protocol] Acid ionosphere interference blocked non-spacecraft transit. Use a spacecraft to travel between dimensions.

@@ -64,6 +64,12 @@ public class TileEntityHotGasDuct extends TileEntityMachineBase implements IExha
 	public double nodeDensity = HotGasNetworkSolver.AMBIENT_RHO;
 	/** 管内 3×3×3 空间受玩家摆放方块影响后的有效通流截面比例 φ ∈ [0.0, 1.0] */
 	public float openAreaFraction = 1.0F;
+	/** 各方向自由末端最近一次有效测得的口外开口比例（<0 表示当前或上次对接了设备/管道，或尚未测得） */
+	public final float[] lastValidMouthOpenFrac = new float[] { -1.0F, -1.0F, -1.0F, -1.0F, -1.0F, -1.0F };
+	/** 各方向口外或相邻区块处于未加载的未知边界态 */
+	public final boolean[] mouthBoundaryUnknown = new boolean[6];
+	/** 管内截面扫描触及未加载区块（沿用最近有效 openAreaFraction） */
+	public boolean interiorBoundaryUnknown;
 	public float networkStrength;
 	public int networkSourceCount;
 	public int networkSinkCount;
@@ -107,7 +113,7 @@ public class TileEntityHotGasDuct extends TileEntityMachineBase implements IExha
 		Block blk = worldObj.getBlock(bx, by, bz);
 		if(blk instanceof BlockDummyable) {
 			int[] core = ((BlockDummyable) blk).findCore(worldObj, bx, by, bz);
-			if(core != null) {
+			if(core != null && worldObj.blockExists(core[0], core[1], core[2])) {
 				return worldObj.getTileEntity(core[0], core[1], core[2]);
 			}
 		}
@@ -127,18 +133,27 @@ public class TileEntityHotGasDuct extends TileEntityMachineBase implements IExha
 		return null;
 	}
 
-	/** 重算本节 6 个面的连接掩码（相邻管道 / 外部排气源 / 外部排气接收端 / 锅炉热端与冷端）。 */
+	/** 重算本节 6 个面的连接掩码（相邻管道 / 外部排气源 / 外部排气接收端 / 锅炉热端与冷端）；未加载邻块保留原连接位不抖动。 */
 	public int computeConnectionMask() {
 		int mask = 0;
 		for(int i = 0; i < ALL_DIRS.length; i++) {
 			ForgeDirection dir = ALL_DIRS[i];
+			int nx = xCoord + dir.offsetX * 5;
+			int ny = yCoord + dir.offsetY * 5;
+			int nz = zCoord + dir.offsetZ * 5;
+			int adjX = xCoord + dir.offsetX * 3;
+			int adjY = yCoord + 2 + dir.offsetY * 3;
+			int adjZ = zCoord + dir.offsetZ * 3;
+			boolean nbLoaded = (ny < 0 || ny > 255) || (worldObj != null && worldObj.blockExists(nx, ny, nz));
+			boolean adjLoaded = (adjY < 0 || adjY > 255) || (worldObj != null && worldObj.blockExists(adjX, adjY, adjZ));
+			if(!nbLoaded || !adjLoaded) {
+				mask |= (this.connMask & DIR_BITS[i]);
+				continue;
+			}
 			if(findNeighborDuct(dir) != null) {
 				mask |= DIR_BITS[i];
 				continue;
 			}
-			int adjX = xCoord + dir.offsetX * 3;
-			int adjY = yCoord + 2 + dir.offsetY * 3;
-			int adjZ = zCoord + dir.offsetZ * 3;
 			TileEntity adj = resolveCoreTileAt(adjX, adjY, adjZ);
 			if(adj == null || adj == this || adj instanceof TileEntityHotGasDuct) continue;
 
@@ -203,11 +218,13 @@ public class TileEntityHotGasDuct extends TileEntityMachineBase implements IExha
 	}
 
 	/**
-	 * 扫描本节 3×3×3 内部空间的玩家摆放方块，按所有激活通流轴向的 3×3 截面取最窄处的通流比例 φ ∈ [0, 1]。
+	 * 扫描本节 3×3×3 内部空间的玩家摆放方块，按所有激活通流轴向的 3×3 截面取最窄处的通流比例 φ ∈ [0, 1]；
+	 * 若跨区块导致任意采样格未加载，保留最近一次有效 {@link #openAreaFraction} 且绝不强制加载邻块。
 	 */
 	public void refreshOpenAreaFraction() {
 		if(worldObj == null) {
 			openAreaFraction = 1.0F;
+			interiorBoundaryUnknown = false;
 			return;
 		}
 		int openMask = getEffectiveOpenMask();
@@ -223,7 +240,12 @@ public class TileEntityHotGasDuct extends TileEntityMachineBase implements IExha
 				double blocked = 0.0D;
 				for(int rx = -1; rx <= 1; rx++) {
 					for(int ry = 1; ry <= 3; ry++) {
-						blocked += HotGasNetworkSolver.measureBlockObstruction(worldObj, xCoord + rx, yCoord + ry, zCoord + rz);
+						double obs = HotGasNetworkSolver.measureBlockObstructionIfLoaded(worldObj, xCoord + rx, yCoord + ry, zCoord + rz);
+						if(obs < 0.0D) {
+							interiorBoundaryUnknown = true;
+							return;
+						}
+						blocked += obs;
 					}
 				}
 				double open = Math.max(0.0D, 1.0D - blocked / 9.0D);
@@ -236,7 +258,12 @@ public class TileEntityHotGasDuct extends TileEntityMachineBase implements IExha
 				double blocked = 0.0D;
 				for(int rz = -1; rz <= 1; rz++) {
 					for(int ry = 1; ry <= 3; ry++) {
-						blocked += HotGasNetworkSolver.measureBlockObstruction(worldObj, xCoord + rx, yCoord + ry, zCoord + rz);
+						double obs = HotGasNetworkSolver.measureBlockObstructionIfLoaded(worldObj, xCoord + rx, yCoord + ry, zCoord + rz);
+						if(obs < 0.0D) {
+							interiorBoundaryUnknown = true;
+							return;
+						}
+						blocked += obs;
 					}
 				}
 				double open = Math.max(0.0D, 1.0D - blocked / 9.0D);
@@ -249,7 +276,12 @@ public class TileEntityHotGasDuct extends TileEntityMachineBase implements IExha
 				double blocked = 0.0D;
 				for(int rx = -1; rx <= 1; rx++) {
 					for(int rz = -1; rz <= 1; rz++) {
-						blocked += HotGasNetworkSolver.measureBlockObstruction(worldObj, xCoord + rx, yCoord + ry, zCoord + rz);
+						double obs = HotGasNetworkSolver.measureBlockObstructionIfLoaded(worldObj, xCoord + rx, yCoord + ry, zCoord + rz);
+						if(obs < 0.0D) {
+							interiorBoundaryUnknown = true;
+							return;
+						}
+						blocked += obs;
 					}
 				}
 				double open = Math.max(0.0D, 1.0D - blocked / 9.0D);
@@ -257,6 +289,7 @@ public class TileEntityHotGasDuct extends TileEntityMachineBase implements IExha
 			}
 		}
 
+		interiorBoundaryUnknown = false;
 		openAreaFraction = (float) Math.max(0.0D, Math.min(1.0D, minOpen));
 	}
 
@@ -533,6 +566,19 @@ public class TileEntityHotGasDuct extends TileEntityMachineBase implements IExha
 		}
 	}
 
+	/**
+	 * 判断当前 tick 是否应调用 {@link #networkPackNT(int)}：
+	 * <ul>
+	 *   <li>连接变更立即同步；</li>
+	 *   <li>每 20 tick（{@code worldTime % 20 == 0}）所有坐标的管道统一调用一次，确保与
+	 *       {@code TileEntityLoadedBase.networkPackNT} 的 20-tick 去重心跳周期对齐（避免奇数坐标永远被去重丢弃）；</li>
+	 *   <li>其余 tick 仍按 {@code x + z} 奇偶交错发送，分摊活跃期网络带宽。</li>
+	 * </ul>
+	 */
+	public static boolean shouldSyncNetwork(boolean maskChanged, long worldTime, int x, int z) {
+		return maskChanged || (worldTime % 20L) == 0L || ((worldTime + x + z) & 1L) == 0L;
+	}
+
 	@Override
 	public void updateEntity() {
 		if(worldObj.isRemote) {
@@ -548,8 +594,8 @@ public class TileEntityHotGasDuct extends TileEntityMachineBase implements IExha
 		HotGasNetworkSolver.stepNetworkIfNeeded(this);
 		updateServerInteriorEffects();
 
-		// 连接变更立即同步，平时每 2 tick 同步一次保证压差/温度/流量读数顺滑实时
-		if(maskChanged || ((worldObj.getTotalWorldTime() + xCoord + zCoord) & 1L) == 0L) {
+		// 连接变更立即同步，每 20 tick 全量对齐心跳，其余 tick 按奇偶交错同步
+		if(shouldSyncNetwork(maskChanged, worldObj.getTotalWorldTime(), xCoord, zCoord)) {
 			this.networkPackNT(100);
 		}
 	}
@@ -656,8 +702,17 @@ public class TileEntityHotGasDuct extends TileEntityMachineBase implements IExha
 		nbt.setDouble("gasMassKg", gasMassKg);
 		nbt.setDouble("gasEnergyJ", gasEnergyJ);
 		nbt.setDouble("wallTempC", wallTempC);
+		nbt.setDouble("nodeFlowKgS", nodeFlowKgS);
+		nbt.setFloat("openAreaFraction", openAreaFraction);
+		nbt.setFloat("networkStrength", networkStrength);
+		nbt.setInteger("networkSourceCount", networkSourceCount);
+		nbt.setInteger("networkSinkCount", networkSinkCount);
+		nbt.setInteger("networkDuctCount", networkDuctCount);
 		for(int i = 0; i < 6; i++) {
 			nbt.setDouble("portFlow_" + i, portFlowKgS[i]);
+			if(lastValidMouthOpenFrac[i] >= 0.0F) {
+				nbt.setFloat("mouthOpen_" + i, lastValidMouthOpenFrac[i]);
+			}
 		}
 	}
 
@@ -672,9 +727,36 @@ public class TileEntityHotGasDuct extends TileEntityMachineBase implements IExha
 		gasEnergyJ = (u > 1000.0D && !Double.isNaN(u)) ? u : HotGasNetworkSolver.AMBIENT_ENERGY;
 		double wt = nbt.hasKey("wallTempC") ? nbt.getDouble("wallTempC") : HotGasNetworkSolver.tempC(gasMassKg, gasEnergyJ);
 		wallTempC = Double.isNaN(wt) ? HotGasNetworkSolver.T_AMB_C : Math.max(-50.0D, Math.min(2200.0D, wt));
+		if(nbt.hasKey("nodeFlowKgS")) {
+			double nf = nbt.getDouble("nodeFlowKgS");
+			nodeFlowKgS = (Double.isNaN(nf) || Double.isInfinite(nf)) ? 0.0D : Math.max(0.0D, nf);
+		} else {
+			nodeFlowKgS = 0.0D;
+		}
+		if(nbt.hasKey("openAreaFraction")) {
+			float savedArea = nbt.getFloat("openAreaFraction");
+			openAreaFraction = Float.isNaN(savedArea) ? 1.0F : Math.max(0.0F, Math.min(1.0F, savedArea));
+		} else {
+			openAreaFraction = 1.0F;
+		}
+		if(nbt.hasKey("networkStrength")) {
+			float ns = nbt.getFloat("networkStrength");
+			networkStrength = Float.isNaN(ns) ? 0.0F : Math.max(0.0F, Math.min(1.0F, ns));
+		} else {
+			networkStrength = 0.0F;
+		}
+		networkSourceCount = nbt.hasKey("networkSourceCount") ? Math.max(0, nbt.getInteger("networkSourceCount")) : 0;
+		networkSinkCount = nbt.hasKey("networkSinkCount") ? Math.max(0, nbt.getInteger("networkSinkCount")) : 0;
+		networkDuctCount = nbt.hasKey("networkDuctCount") ? Math.max(1, nbt.getInteger("networkDuctCount")) : 1;
 		for(int i = 0; i < 6; i++) {
 			double f = nbt.hasKey("portFlow_" + i) ? nbt.getDouble("portFlow_" + i) : 0.0D;
 			portFlowKgS[i] = Double.isNaN(f) ? 0.0D : f;
+			if(nbt.hasKey("mouthOpen_" + i)) {
+				float mo = nbt.getFloat("mouthOpen_" + i);
+				lastValidMouthOpenFrac[i] = (Float.isNaN(mo) || mo < 0.0F) ? -1.0F : Math.max(0.0F, Math.min(1.0F, mo));
+			} else {
+				lastValidMouthOpenFrac[i] = -1.0F;
+			}
 		}
 		nodeTempC = HotGasNetworkSolver.tempC(gasMassKg, gasEnergyJ);
 		nodeGaugeKPa = HotGasNetworkSolver.gaugePressureKPa(gasMassKg, gasEnergyJ);
@@ -685,12 +767,29 @@ public class TileEntityHotGasDuct extends TileEntityMachineBase implements IExha
 	public Packet getDescriptionPacket() {
 		NBTTagCompound nbt = new NBTTagCompound();
 		this.writeToNBT(nbt);
+		// 初始描述包补齐与网络包完全一致的实时显示状态，避免稳态下后进服客户端拿到缺省值
+		nbt.setDouble("syncNodeTempC", nodeTempC);
+		nbt.setDouble("syncNodeGaugeKPa", nodeGaugeKPa);
+		nbt.setDouble("syncNodeDensity", nodeDensity);
 		return new S35PacketUpdateTileEntity(this.xCoord, this.yCoord, this.zCoord, 0, nbt);
 	}
 
 	@Override
 	public void onDataPacket(NetworkManager net, S35PacketUpdateTileEntity packet) {
-		this.readFromNBT(packet.func_148857_g());
+		NBTTagCompound nbt = packet.func_148857_g();
+		this.readFromNBT(nbt);
+		if(nbt.hasKey("syncNodeTempC")) {
+			double tc = nbt.getDouble("syncNodeTempC");
+			if(!Double.isNaN(tc) && !Double.isInfinite(tc)) nodeTempC = tc;
+		}
+		if(nbt.hasKey("syncNodeGaugeKPa")) {
+			double gp = nbt.getDouble("syncNodeGaugeKPa");
+			if(!Double.isNaN(gp) && !Double.isInfinite(gp)) nodeGaugeKPa = gp;
+		}
+		if(nbt.hasKey("syncNodeDensity")) {
+			double dn = nbt.getDouble("syncNodeDensity");
+			if(!Double.isNaN(dn) && !Double.isInfinite(dn)) nodeDensity = dn;
+		}
 	}
 
 	@Override

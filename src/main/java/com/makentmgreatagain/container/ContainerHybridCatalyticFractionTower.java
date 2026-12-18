@@ -1,6 +1,7 @@
 package com.makentmgreatagain.container;
 
 import com.hbm.inventory.SlotTakeOnly;
+import com.makentmgreatagain.recipes.HybridFractionRecipes;
 import com.makentmgreatagain.tileentity.TileEntityHybridCatalyticFractionTower;
 
 import net.minecraft.entity.player.EntityPlayer;
@@ -36,21 +37,21 @@ public class ContainerHybridCatalyticFractionTower extends Container {
 		this.tower = te;
 
 		// 左侧：两路进料的识别码 + 进料桶 / 空桶
-		this.addSlotToContainer(new Slot(te, 0, 5, 70));
-		this.addSlotToContainer(new Slot(te, 1, 23, 70));
-		this.addSlotToContainer(new Slot(te, 2, 5, 88));
+		this.addSlotToContainer(new SlotValidated(te, 0, 5, 70));
+		this.addSlotToContainer(new SlotValidated(te, 1, 23, 70));
+		this.addSlotToContainer(new SlotValidated(te, 2, 5, 88));
 		this.addSlotToContainer(new SlotTakeOnly(te, 3, 5, 106));
-		this.addSlotToContainer(new Slot(te, 4, 23, 88));
+		this.addSlotToContainer(new SlotValidated(te, 4, 23, 88));
 		this.addSlotToContainer(new SlotTakeOnly(te, 5, 23, 106));
 
 		// 中间：催化剂（唯一不需要补偿的槽）+ 物品输出
-		this.addSlotToContainer(new Slot(te, 6, 59, 30));
+		this.addSlotToContainer(new SlotValidated(te, 6, 59, 30));
 		this.addSlotToContainer(new SlotTakeOnly(te, 7, 77, 106));
 
 		// 右侧：四路出料的空桶 / 满桶
 		for(int i = 0; i < 4; i++) {
 			int x = 95 + i * 18;
-			this.addSlotToContainer(new Slot(te, 8 + i * 2, x, 88));
+			this.addSlotToContainer(new SlotValidated(te, 8 + i * 2, x, 88));
 			this.addSlotToContainer(new SlotTakeOnly(te, 9 + i * 2, x, 106));
 		}
 
@@ -79,17 +80,17 @@ public class ContainerHybridCatalyticFractionTower extends Container {
 			if(index < 16) {
 				if(!this.mergeItemStack(stack, 16, this.inventorySlots.size(), true)) return null;
 			} else {
-				// 识别码优先塞进识别码槽，其余按进料桶 → 出料桶 → 催化剂槽的顺序
+				// 识别码 → 识别码槽；催化剂 → 催化剂槽(6)；流体容器 → 按槽位校验进料桶/出料桶槽
 				if(stack.getItem() instanceof com.hbm.items.machine.IItemFluidIdentifier) {
 					if(!this.mergeItemStack(stack, 0, 2, false)) return null;
+				} else if(HybridFractionRecipes.catalystTier(stack) > 0) {
+					if(!this.mergeItemStack(stack, 6, 7, false)) return null;
 				} else if(!this.mergeItemStack(stack, 2, 3, false)) {
 					if(!this.mergeItemStack(stack, 4, 5, false)) {
 						if(!this.mergeItemStack(stack, 8, 9, false)) {
 							if(!this.mergeItemStack(stack, 10, 11, false)) {
 								if(!this.mergeItemStack(stack, 12, 13, false)) {
-									if(!this.mergeItemStack(stack, 14, 15, false)) {
-										if(!this.mergeItemStack(stack, 6, 7, false)) return null;
-									}
+									if(!this.mergeItemStack(stack, 14, 15, false)) return null;
 								}
 							}
 						}
@@ -145,6 +146,53 @@ public class ContainerHybridCatalyticFractionTower extends Container {
 		if(b == null) return false;
 
 		return a.getItem() == b.getItem() && a.getItemDamage() == b.getItemDamage();
+	}
+
+	/** 覆盖默认 mergeItemStack，严格遵守各机器槽位 isItemValid 校验，避免杂物或催化剂进错槽。 */
+	@Override
+	protected boolean mergeItemStack(ItemStack stack, int start, int end, boolean reverse) {
+		boolean moved = false;
+		int index = reverse ? end - 1 : start;
+
+		if(stack.isStackable()) {
+			while(stack.stackSize > 0 && (!reverse && index < end || reverse && index >= start)) {
+				Slot slot = (Slot) this.inventorySlots.get(index);
+				ItemStack existing = slot.getStack();
+				if(existing != null && slot.isItemValid(stack)
+						&& existing.getItem() == stack.getItem()
+						&& (!stack.getHasSubtypes() || stack.getItemDamage() == existing.getItemDamage())
+						&& ItemStack.areItemStackTagsEqual(stack, existing)) {
+					int limit = Math.min(stack.getMaxStackSize(), slot.getSlotStackLimit());
+					int total = existing.stackSize + stack.stackSize;
+					if(total <= limit) {
+						stack.stackSize = 0; existing.stackSize = total; slot.onSlotChanged(); moved = true;
+					} else if(existing.stackSize < limit) {
+						stack.stackSize -= limit - existing.stackSize; existing.stackSize = limit; slot.onSlotChanged(); moved = true;
+					}
+				}
+				if(reverse) index--; else index++;
+			}
+		}
+
+		if(stack.stackSize > 0) {
+			index = reverse ? end - 1 : start;
+			while(!reverse && index < end || reverse && index >= start) {
+				Slot slot = (Slot) this.inventorySlots.get(index);
+				if(slot.getStack() == null && slot.isItemValid(stack)) {
+					int limit = Math.min(stack.getMaxStackSize(), slot.getSlotStackLimit());
+					if(stack.stackSize > limit) slot.putStack(stack.splitStack(limit));
+					else { slot.putStack(stack.copy()); stack.stackSize = 0; }
+					slot.onSlotChanged(); moved = true; break;
+				}
+				if(reverse) index--; else index++;
+			}
+		}
+		return moved;
+	}
+
+	private class SlotValidated extends Slot {
+		public SlotValidated(net.minecraft.inventory.IInventory inv, int id, int x, int y) { super(inv, id, x, y); }
+		@Override public boolean isItemValid(ItemStack s) { return tower.isItemValidForSlot(this.getSlotIndex(), s); }
 	}
 
 	@Override

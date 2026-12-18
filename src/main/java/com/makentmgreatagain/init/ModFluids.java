@@ -1610,74 +1610,65 @@ public final class ModFluids {
         addPositronContainer();
     }
 
-    /** 耐酸铅陶罐容器防重集合 */
-    private static final Set<Integer> CARBOY_CON_DONE = new HashSet<Integer>();
+    /** 按当前 FluidContainerRegistry 实时判重：/ntmreload 清空注册表后会重新注册，同轮不重复追加。 */
+    private static boolean hasRegisteredContainer(FluidType type, ItemStack fullContainer) {
+        if (type == null || type == Fluids.NONE || fullContainer == null || fullContainer.getItem() == null) return false;
+        List<com.hbm.inventory.FluidContainer> list = com.hbm.inventory.FluidContainerRegistry.getContainers(type);
+        if (list == null) return false;
+        for (int i = 0; i < list.size(); i++) {
+            com.hbm.inventory.FluidContainer c = list.get(i);
+            if (c != null && c.fullContainer != null && c.fullContainer.isItemEqual(fullContainer)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void registerContainerIfAbsent(ItemStack full, ItemStack empty, FluidType type, int amount) {
+        if (type == null || type == Fluids.NONE || type.getID() <= 0 || full == null || full.getItem() == null || amount <= 0) {
+            return;
+        }
+        if (hasRegisteredContainer(type, full)) return;
+        com.hbm.inventory.FluidContainerRegistry.registerContainer(
+                new com.hbm.inventory.FluidContainer(full, empty, type, amount));
+    }
 
     /** 注册「耐酸铅陶罐」与酸腐核海水 / 洁净淡水的 1000 mB 容器映射，供所有 HBM 储罐与机器槽位直接识别。 */
     private static void addAcidCarboyContainers() {
         net.minecraft.item.Item carboy = com.makentmgreatagain.init.ModItems.acid_carboy;
         if (carboy == null) return;
         FluidType acid = ACID_NUCLEAR_SEAWATER.type;
-        if (acid != null && acid != Fluids.NONE && acid.getID() > 0 && CARBOY_CON_DONE.add(acid.getID())) {
-            com.hbm.inventory.FluidContainerRegistry.registerContainer(
-                    new com.hbm.inventory.FluidContainer(
-                            new ItemStack(carboy, 1, com.makentmgreatagain.europa.ItemAcidCarboy.META_ACID_SEA),
-                            new ItemStack(carboy, 1, com.makentmgreatagain.europa.ItemAcidCarboy.META_EMPTY),
-                            acid, 1000));
-        }
-        FluidType water = Fluids.WATER;
-        if (water != null && water != Fluids.NONE && water.getID() > 0 && CARBOY_CON_DONE.add(water.getID())) {
-            com.hbm.inventory.FluidContainerRegistry.registerContainer(
-                    new com.hbm.inventory.FluidContainer(
-                            new ItemStack(carboy, 1, com.makentmgreatagain.europa.ItemAcidCarboy.META_WATER),
-                            new ItemStack(carboy, 1, com.makentmgreatagain.europa.ItemAcidCarboy.META_EMPTY),
-                            water, 1000));
-        }
+        registerContainerIfAbsent(
+                new ItemStack(carboy, 1, com.makentmgreatagain.europa.ItemAcidCarboy.META_ACID_SEA),
+                new ItemStack(carboy, 1, com.makentmgreatagain.europa.ItemAcidCarboy.META_EMPTY),
+                acid, 1000);
+        registerContainerIfAbsent(
+                new ItemStack(carboy, 1, com.makentmgreatagain.europa.ItemAcidCarboy.META_WATER),
+                new ItemStack(carboy, 1, com.makentmgreatagain.europa.ItemAcidCarboy.META_EMPTY),
+                Fluids.WATER, 1000);
     }
-
-    /** 正电子粒子容器防重集合 */
-    private static final Set<Integer> POSITRON_CON_DONE = new HashSet<Integer>();
 
     /** 正电子胶囊 = 1000mB 正电子容器；放入磁约束储罐桶入槽即解封成流体 */
     private static void addPositronContainer() {
-        FluidType type = POSITRON.type;
-        if (type == null || type == Fluids.NONE) return;
-        int id = type.getID();
-        if (id <= 0 || !POSITRON_CON_DONE.add(id)) return;
-        com.hbm.inventory.FluidContainerRegistry.registerContainer(
-                new com.hbm.inventory.FluidContainer(
-                        new ItemStack(com.makentmgreatagain.init.ModItems.particle_positron),
-                        new ItemStack(com.hbm.items.ModItems.particle_empty), type, 1000));
+        if (com.makentmgreatagain.init.ModItems.particle_positron == null) return;
+        registerContainerIfAbsent(
+                new ItemStack(com.makentmgreatagain.init.ModItems.particle_positron),
+                new ItemStack(com.hbm.items.ModItems.particle_empty), POSITRON.type, 1000);
     }
-
-    /** 奇异夸克粒子容器防重集合（registerContainer 不防重，重载时避免重复） */
-    private static final Set<Integer> STRANGE_CON_DONE = new HashSet<Integer>();
 
     /** 奇异夸克胶囊 = 1000mB 奇异夸克容器；放入磁约束储罐桶入槽即解封成流体 */
     private static void addStrangeContainer() {
-        FluidType type = STRANGE_QUARK.type;
-        if (type == null || type == Fluids.NONE) return;
-        int id = type.getID();
-        if (id <= 0 || !STRANGE_CON_DONE.add(id)) return;
-        com.hbm.inventory.FluidContainerRegistry.registerContainer(
-                new com.hbm.inventory.FluidContainer(
-                        new ItemStack(com.hbm.items.ModItems.particle_strange),
-                        new ItemStack(com.hbm.items.ModItems.particle_empty), type, 1000));
+        if (com.hbm.items.ModItems.particle_strange == null) return;
+        registerContainerIfAbsent(
+                new ItemStack(com.hbm.items.ModItems.particle_strange),
+                new ItemStack(com.hbm.items.ModItems.particle_empty), STRANGE_QUARK.type, 1000);
     }
-
-    /** 已经补过危险品罐容器的流体 id，避免重载时重复注册。 */
-    private static final Set<Integer> LEAD_CON_DONE = new HashSet<Integer>();
 
     /**
      * 补「危险品罐」容器映射（只给带 {@code leadContainer()} 的附属流体）。
      *
-     * <p>HBM 在 {@code MainRegistry} 里一次性遍历 {@code Fluids.getAll()} 生成整张容器表，
-     * 而附属流体注册在其 preInit 之后 —— 那一轮遍历里还没有我们的 id，
-     * 不补的话 {@code getFullContainer} 永远返回 null，危险品罐装不进也倒不出。
-     * 这里照 {@code addConduitRecipes} 的同一套做法补上，LEAD_CON_DONE 防重。</p>
-     *
-     * <p>只注册危险品罐（铅罐）这一种：普通流体罐 / 流体桶 / 32k 流体包都不给，
-     * 与 {@code leadContainer()} 的语义一致 —— 强腐蚀流体只准铅罐搬运。</p>
+     * <p>改为按当前 {@code FluidContainerRegistry} 实时判重，确保 {@code /ntmreload} 清空容器表后也能完整补回，
+     * 同时不重复写入相同条目。</p>
      */
     private static void addLeadContainerRecipes() {
         for (FluidDef def : ALL) {
@@ -1686,12 +1677,10 @@ public final class ModFluids {
             if (!type.needsLeadContainer()) continue;
             int id = type.getID();
             if (id <= 0 || type.hasNoID()) continue;
-            if (!LEAD_CON_DONE.add(id)) continue;
 
-            com.hbm.inventory.FluidContainerRegistry.registerContainer(
-                    new com.hbm.inventory.FluidContainer(
-                            new ItemStack(ModItems.fluid_tank_lead_full, 1, id),
-                            new ItemStack(ModItems.fluid_tank_lead_empty), type, 1000));
+            registerContainerIfAbsent(
+                    new ItemStack(ModItems.fluid_tank_lead_full, 1, id),
+                    new ItemStack(ModItems.fluid_tank_lead_empty), type, 1000);
         }
     }
 

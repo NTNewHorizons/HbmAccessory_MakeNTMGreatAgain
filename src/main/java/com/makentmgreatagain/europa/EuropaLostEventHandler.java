@@ -101,7 +101,49 @@ public class EuropaLostEventHandler {
 	private static final Map<UUID, Long> TOXIC_HINT_COOLDOWN = new HashMap<UUID, Long>();
 	private static final Map<UUID, Long> CORROSIVE_HINT_COOLDOWN = new HashMap<UUID, Long>();
 	private static final Map<UUID, Integer> PENDING_RELOG_RETURN = new HashMap<UUID, Integer>();
+	/** 航天版欧罗巴存档：记录每个在线玩家最近一次合法位置快照，用于非法跨维后精准回退原位。 */
+	private static final Map<UUID, PlayerPosSnapshot> LAST_VALID_POS = new HashMap<UUID, PlayerPosSnapshot>();
+	/** 航天版欧罗巴存档：非法非航天跨维延迟回退队列（延迟 1~2 tick，避免与第三方传送器尾包冲突）。 */
+	private static final Map<UUID, PendingDimRevert> PENDING_ILLEGAL_DIM_REVERT = new HashMap<UUID, PendingDimRevert>();
 	private static final String TAG_HALONITER_VER = "mnga_haloniter_v";
+
+	private static final class PlayerPosSnapshot {
+		final int dim;
+		final double x, y, z;
+		final float yaw, pitch;
+
+		PlayerPosSnapshot(int dim, double x, double y, double z, float yaw, float pitch) {
+			this.dim = dim;
+			this.x = x;
+			this.y = y;
+			this.z = z;
+			this.yaw = yaw;
+			this.pitch = pitch;
+		}
+	}
+
+	private static final class PendingDimRevert {
+		int ticksLeft;
+		final PlayerPosSnapshot snapshot;
+
+		PendingDimRevert(int ticksLeft, PlayerPosSnapshot snapshot) {
+			this.ticksLeft = ticksLeft;
+			this.snapshot = snapshot;
+		}
+	}
+
+	/** 判定当前跨维调用栈是否源自 NTM: Space 原生航天/轨道跳转（火箭、星际传送器、轨道站等位于 com.hbm.dim.*）。 */
+	private static boolean isSpacecraftDimensionTransfer() {
+		StackTraceElement[] stack = Thread.currentThread().getStackTrace();
+		if(stack == null) return false;
+		for(int i = 0; i < stack.length; i++) {
+			String clsName = stack[i].getClassName();
+			if(clsName != null && clsName.contains("com.hbm.dim.")) {
+				return true;
+			}
+		}
+		return false;
+	}
 	private static final int HALONITER_RETROGEN_CHUNKS_PER_TICK = 4;
 	private static final Object HALONITER_QUEUE_LOCK = new Object();
 	private static final Map<Integer, ArrayDeque<Long>> PENDING_HALONITER_QUEUE = new HashMap<Integer, ArrayDeque<Long>>();
@@ -318,6 +360,9 @@ public class EuropaLostEventHandler {
 
 		if(!player.isEntityAlive() || !EuropaLostMode.isEuropaWorld(player.worldObj)) {
 			ATMOS_EXPOSURE.remove(uid);
+			HYPOXIA_HINT_COOLDOWN.remove(uid);
+			TOXIC_HINT_COOLDOWN.remove(uid);
+			CORROSIVE_HINT_COOLDOWN.remove(uid);
 			if(LAST_SYNC.remove(uid) != null && player instanceof EntityPlayerMP && ModNetwork.NETWORK != null) {
 				int dim = player.worldObj.provider != null ? player.worldObj.provider.dimensionId : player.dimension;
 				ModNetwork.NETWORK.sendTo(new EuropaAtmosphereSyncPacket(0.0F, false, dim), (EntityPlayerMP) player);
@@ -503,6 +548,20 @@ public class EuropaLostEventHandler {
 				&& ModBlocks.alexandrite_phase_brick instanceof com.makentmgreatagain.blocks.BlockAlexandritePhaseBrick
 				&& com.makentmgreatagain.blocks.BlockAlexandritePhaseBrick.isPlayerCarryingPortableLight(player)) {
 			tickNearbyPhaseBricks(player, (com.makentmgreatagain.blocks.BlockAlexandritePhaseBrick) ModBlocks.alexandrite_phase_brick);
+		}
+		// 航天版欧罗巴存档（全维度有效，含已搭乘火箭抵达的其他星球/轨道）：刷新最近一次合法位置快照
+		if(player instanceof EntityPlayerMP
+				&& EuropaSpaceCompat.isEelooModeActive()
+				&& EuropaLostMode.isEuropaSave(player.worldObj)
+				&& player.isEntityAlive()
+				&& !player.isDead
+				&& player.dimension != -1 && player.dimension != 1) {
+			UUID uid = player.getUniqueID();
+			if(!PENDING_ILLEGAL_DIM_REVERT.containsKey(uid) && !PENDING_RELOG_RETURN.containsKey(uid)) {
+				LAST_VALID_POS.put(uid, new PlayerPosSnapshot(
+						player.dimension, player.posX, player.posY, player.posZ,
+						player.rotationYaw, player.rotationPitch));
+			}
 		}
 		if(!EuropaLostMode.isEuropaWorld(player.worldObj)) return;
 		if(player.isPotionActive(Potion.nightVision)) {
@@ -1194,12 +1253,17 @@ public class EuropaLostEventHandler {
 
 		NBTTagCompound entityData = player.getEntityData();
 		NBTTagCompound persisted = entityData.getCompoundTag(EntityPlayer.PERSISTED_NBT_TAG);
+		PENDING_ILLEGAL_DIM_REVERT.remove(player.getUniqueID());
 		if(!persisted.getBoolean(TAG_INITIAL_SPAWNED)) {
 			persisted.setBoolean(TAG_INITIAL_SPAWNED, true);
 			entityData.setTag(EntityPlayer.PERSISTED_NBT_TAG, persisted);
 			if(EuropaSpaceCompat.isEelooModeActive() && player instanceof EntityPlayerMP) {
 				// 航天版模式：直接送入 Sarnus 卫星 Eeloo (dim=413026) 的孤台-01 二楼起居室
-				EuropaSpaceCompat.transferPlayerToEelooCrewQuarters((EntityPlayerMP) player);
+				if(EuropaSpaceCompat.transferPlayerToEelooCrewQuarters((EntityPlayerMP) player)) {
+					LAST_VALID_POS.put(player.getUniqueID(), new PlayerPosSnapshot(
+							player.dimension, player.posX, player.posY, player.posZ,
+							player.rotationYaw, player.rotationPitch));
+				}
 			} else if(EuropaLostMode.isEuropaWorld(player.worldObj)) {
 				placeInCrewQuarters(player);
 			}
@@ -1210,6 +1274,9 @@ public class EuropaLostEventHandler {
 				PENDING_RELOG_RETURN.put(player.getUniqueID(), Integer.valueOf(2));
 			} else {
 				PENDING_RELOG_RETURN.remove(player.getUniqueID());
+				LAST_VALID_POS.put(player.getUniqueID(), new PlayerPosSnapshot(
+						player.dimension, player.posX, player.posY, player.posZ,
+						player.rotationYaw, player.rotationPitch));
 			}
 		}
 		LAST_SYNC.remove(player.getUniqueID());
@@ -1219,44 +1286,103 @@ public class EuropaLostEventHandler {
 	@SubscribeEvent
 	public void onServerTick(TickEvent.ServerTickEvent event) {
 		if(event == null || event.phase != TickEvent.Phase.END) return;
-		if(PENDING_RELOG_RETURN.isEmpty()) return;
+		if(PENDING_RELOG_RETURN.isEmpty() && PENDING_ILLEGAL_DIM_REVERT.isEmpty()) return;
 
 		MinecraftServer server = MinecraftServer.getServer();
 		if(server == null || server.getConfigurationManager() == null) {
 			PENDING_RELOG_RETURN.clear();
+			PENDING_ILLEGAL_DIM_REVERT.clear();
 			return;
 		}
 
-		List<UUID> ready = null;
-		Iterator<Map.Entry<UUID, Integer>> it = PENDING_RELOG_RETURN.entrySet().iterator();
-		while(it.hasNext()) {
-			Map.Entry<UUID, Integer> entry = it.next();
-			int left = entry.getValue().intValue() - 1;
-			if(left <= 0) {
-				if(ready == null) ready = new ArrayList<UUID>();
-				ready.add(entry.getKey());
-				it.remove();
-			} else {
-				entry.setValue(Integer.valueOf(left));
+		// 1) 外星/轨道重连延迟拉回欧罗巴
+		if(!PENDING_RELOG_RETURN.isEmpty()) {
+			List<UUID> ready = null;
+			Iterator<Map.Entry<UUID, Integer>> it = PENDING_RELOG_RETURN.entrySet().iterator();
+			while(it.hasNext()) {
+				Map.Entry<UUID, Integer> entry = it.next();
+				int left = entry.getValue().intValue() - 1;
+				if(left <= 0) {
+					if(ready == null) ready = new ArrayList<UUID>();
+					ready.add(entry.getKey());
+					it.remove();
+				} else {
+					entry.setValue(Integer.valueOf(left));
+				}
+			}
+			if(ready != null) {
+				int eelooDim = EuropaSpaceCompat.getEelooDimensionId();
+				for(int i = 0; i < ready.size(); i++) {
+					UUID uid = ready.get(i);
+					if(!EuropaSpaceCompat.isEelooModeActive()) continue;
+					EntityPlayerMP mp = findOnlinePlayerByUuid(server, uid);
+					if(mp == null || mp.worldObj == null || mp.isDead) continue;
+					if(!EuropaLostMode.isEuropaSave(mp.worldObj)) continue;
+					if(mp.dimension == eelooDim) continue;
+					if(EuropaSpaceCompat.transferPlayerToEelooBedOrCrewQuarters(mp)) {
+						ATMOS_EXPOSURE.remove(uid);
+						LAST_SYNC.remove(uid);
+						EuropaStormManager.syncToPlayer(mp);
+						LAST_VALID_POS.put(uid, new PlayerPosSnapshot(
+								mp.dimension, mp.posX, mp.posY, mp.posZ,
+								mp.rotationYaw, mp.rotationPitch));
+						ChatComponentTranslation msg = new ChatComponentTranslation("mnga.europa.relog_returned");
+						msg.getChatStyle().setColor(EnumChatFormatting.AQUA);
+						mp.addChatMessage(msg);
+					}
+				}
 			}
 		}
-		if(ready == null) return;
 
-		int eelooDim = EuropaSpaceCompat.getEelooDimensionId();
-		for(int i = 0; i < ready.size(); i++) {
-			UUID uid = ready.get(i);
-			if(!EuropaSpaceCompat.isEelooModeActive()) continue;
-			EntityPlayerMP mp = findOnlinePlayerByUuid(server, uid);
-			if(mp == null || mp.worldObj == null || mp.isDead) continue;
-			if(!EuropaLostMode.isEuropaSave(mp.worldObj)) continue;
-			if(mp.dimension == eelooDim) continue;
-			if(EuropaSpaceCompat.transferPlayerToEelooBedOrCrewQuarters(mp)) {
-				ATMOS_EXPOSURE.remove(uid);
-				LAST_SYNC.remove(uid);
-				EuropaStormManager.syncToPlayer(mp);
-				ChatComponentTranslation msg = new ChatComponentTranslation("mnga.europa.relog_returned");
-				msg.getChatStyle().setColor(EnumChatFormatting.AQUA);
-				mp.addChatMessage(msg);
+		// 2) 非航天跨维传送延迟精确回退（延迟 1~2 tick，避免与第三方传送器尾包冲突，并防止白嫖当回城卷轴）
+		if(!PENDING_ILLEGAL_DIM_REVERT.isEmpty()) {
+			List<UUID> revertUids = null;
+			List<PendingDimRevert> revertItems = null;
+			Iterator<Map.Entry<UUID, PendingDimRevert>> it = PENDING_ILLEGAL_DIM_REVERT.entrySet().iterator();
+			while(it.hasNext()) {
+				Map.Entry<UUID, PendingDimRevert> entry = it.next();
+				PendingDimRevert rev = entry.getValue();
+				if(rev == null || --rev.ticksLeft <= 0) {
+					if(revertUids == null) {
+						revertUids = new ArrayList<UUID>();
+						revertItems = new ArrayList<PendingDimRevert>();
+					}
+					revertUids.add(entry.getKey());
+					revertItems.add(rev);
+					it.remove();
+				}
+			}
+			if(revertUids != null) {
+				for(int i = 0; i < revertUids.size(); i++) {
+					UUID uid = revertUids.get(i);
+					PendingDimRevert rev = revertItems.get(i);
+					if(!EuropaSpaceCompat.isEelooModeActive()) continue;
+					EntityPlayerMP mp = findOnlinePlayerByUuid(server, uid);
+					if(mp == null || mp.worldObj == null || mp.isDead || !mp.isEntityAlive()) continue;
+					if(!EuropaLostMode.isEuropaSave(mp.worldObj)) continue;
+					if(mp.capabilities.isCreativeMode) continue;
+
+					mp.timeUntilPortal = 100;
+					boolean transferred = false;
+					PlayerPosSnapshot snap = (rev != null) ? rev.snapshot : null;
+					if(snap != null && snap.dim != -1 && snap.dim != 1) {
+						transferred = EuropaSpaceCompat.transferPlayerToDimensionCoords(
+								mp, snap.dim, snap.x, snap.y, snap.z, snap.yaw, snap.pitch);
+					}
+					if(!transferred) {
+						transferred = EuropaSpaceCompat.transferPlayerToEelooBedOrCrewQuarters(mp);
+					}
+					if(transferred) {
+						ATMOS_EXPOSURE.remove(uid);
+						LAST_SYNC.remove(uid);
+						if(mp.worldObj != null && EuropaLostMode.isEuropaWorld(mp.worldObj)) {
+							EuropaStormManager.syncToPlayer(mp);
+						}
+						LAST_VALID_POS.put(uid, new PlayerPosSnapshot(
+								mp.dimension, mp.posX, mp.posY, mp.posZ,
+								mp.rotationYaw, mp.rotationPitch));
+					}
+				}
 			}
 		}
 	}
@@ -1308,6 +1434,13 @@ public class EuropaLostEventHandler {
 		TOXIC_HINT_COOLDOWN.remove(player.getUniqueID());
 		CORROSIVE_HINT_COOLDOWN.remove(player.getUniqueID());
 		PENDING_RELOG_RETURN.remove(player.getUniqueID());
+		PENDING_ILLEGAL_DIM_REVERT.remove(player.getUniqueID());
+		if(EuropaSpaceCompat.isEelooModeActive() && player instanceof EntityPlayerMP
+				&& player.dimension != -1 && player.dimension != 1) {
+			LAST_VALID_POS.put(player.getUniqueID(), new PlayerPosSnapshot(
+					player.dimension, player.posX, player.posY, player.posZ,
+					player.rotationYaw, player.rotationPitch));
+		}
 		EuropaStormManager.syncToPlayer(player);
 	}
 
@@ -1321,6 +1454,8 @@ public class EuropaLostEventHandler {
 			TOXIC_HINT_COOLDOWN.remove(uid);
 			CORROSIVE_HINT_COOLDOWN.remove(uid);
 			PENDING_RELOG_RETURN.remove(uid);
+			LAST_VALID_POS.remove(uid);
+			PENDING_ILLEGAL_DIM_REVERT.remove(uid);
 		}
 	}
 
@@ -1329,6 +1464,8 @@ public class EuropaLostEventHandler {
 		if(event != null && event.world != null && !event.world.isRemote
 				&& event.world.provider != null && event.world.provider.dimensionId == 0) {
 			PENDING_RELOG_RETURN.clear();
+			LAST_VALID_POS.clear();
+			PENDING_ILLEGAL_DIM_REVERT.clear();
 		}
 	}
 
@@ -1343,7 +1480,9 @@ public class EuropaLostEventHandler {
 	public void onPlayerDeath(LivingDeathEvent event) {
 		if(event == null || event.entityLiving == null) return;
 		if(event.entityLiving instanceof EntityPlayer) {
-			ATMOS_EXPOSURE.remove(event.entityLiving.getUniqueID());
+			UUID uid = event.entityLiving.getUniqueID();
+			ATMOS_EXPOSURE.remove(uid);
+			PENDING_ILLEGAL_DIM_REVERT.remove(uid);
 		} else if(event.entityLiving instanceof com.makentmgreatagain.europa.entity.EntityAcidPetrel) {
 			com.makentmgreatagain.europa.entity.EntityAcidPetrel gull = (com.makentmgreatagain.europa.entity.EntityAcidPetrel) event.entityLiving;
 			if(gull.isTamed() && !gull.isLethalDeathAllowed()) {
@@ -1463,7 +1602,35 @@ public class EuropaLostEventHandler {
 		return false;
 	}
 
-	/** 世界卸载时清理正压洁净室缓存与玩家大气暴露计时，防止跨存档残留。 */
+	/** 服务器停止时执行的全局状态清理（单个维度卸载时绝不清空其他维度的玩家暴露计时与延迟任务）。 */
+	public static void clearAllServerState() {
+		ATMOS_EXPOSURE.clear();
+		LAST_SYNC.clear();
+		HYPOXIA_HINT_COOLDOWN.clear();
+		TOXIC_HINT_COOLDOWN.clear();
+		CORROSIVE_HINT_COOLDOWN.clear();
+		PENDING_ENV.clear();
+		PENDING_RELOG_RETURN.clear();
+		LAST_VALID_POS.clear();
+		PENDING_ILLEGAL_DIM_REVERT.clear();
+		synchronized(HALONITER_QUEUE_LOCK) {
+			PENDING_HALONITER_QUEUE.clear();
+			PENDING_HALONITER_SET.clear();
+		}
+		GUARDED_WORLDS.clear();
+		ChunkProviderEuropaLost.clearAllVolcanoHeartCache();
+	}
+
+	/** 仅移除指定维度下的待执行室外环境任务，保留其他维度的任务队列。 */
+	static void clearPendingEnvForDimension(int dimId) {
+		for(int i = PENDING_ENV.size() - 1; i >= 0; i--) {
+			if(PENDING_ENV.get(i).dimId == dimId) {
+				PENDING_ENV.remove(i);
+			}
+		}
+	}
+
+	/** 维度卸载时仅清理该维度的洁净室、卤硝岩补刷队列与环境延迟任务；玩家暴露状态在玩家离开环境时清理，全局清理留至停服。 */
 	@SubscribeEvent
 	public void onWorldUnload(WorldEvent.Unload event) {
 		if(event != null && event.world != null && !event.world.isRemote) {
@@ -1473,12 +1640,9 @@ public class EuropaLostEventHandler {
 				PENDING_HALONITER_QUEUE.remove(Integer.valueOf(dimId));
 				PENDING_HALONITER_SET.remove(Integer.valueOf(dimId));
 			}
-			ATMOS_EXPOSURE.clear();
-			LAST_SYNC.clear();
-			HYPOXIA_HINT_COOLDOWN.clear();
-			TOXIC_HINT_COOLDOWN.clear();
-			CORROSIVE_HINT_COOLDOWN.clear();
-			PENDING_ENV.clear();
+			clearPendingEnvForDimension(dimId);
+			GUARDED_WORLDS.remove(event.world);
+			ChunkProviderEuropaLost.clearVolcanoHeartCache(event.world);
 		}
 	}
 
@@ -1704,36 +1868,75 @@ public class EuropaLostEventHandler {
 	}
 
 	/**
-	 * 维度跳转终极拦截：若欧罗巴失联存档内玩家通过任何非常规手段（如模组传送器、调查仪或指令）
-	 * 试图进入下界(-1)或末地(1)，立即送回主世界安全坐标（不影响未来航天版其他外星维度）。
+	 * 维度跳转管控：
+	 * <ul>
+	 *   <li><b>航天版欧罗巴失联存档</b>：启用玩家本体跨维白名单，仅放行本附属内部传送、创造模式及 NTM: Space
+	 *       原生航天跳转（调用栈含 {@code com.hbm.dim.}）；其余所有第三方/普通传送器（含下界/末地/主世界/外星）
+	 *       均加入延迟回退队列，在 {@link #onServerTick} 中精准送回原维度原坐标，不影响物品/流体/能量跨维物流；</li>
+	 *   <li><b>基础 HBM 单世界模式</b>：仅拦截非法进入下界(-1)或末地(1)并送回主世界安全坐标。</li>
+	 * </ul>
 	 */
 	@SubscribeEvent
 	public void onPlayerChangedDimension(PlayerChangedDimensionEvent event) {
 		if(event == null || !(event.player instanceof EntityPlayerMP)) return;
 		EntityPlayerMP mp = (EntityPlayerMP) event.player;
-		LAST_SYNC.remove(mp.getUniqueID());
+		UUID uid = mp.getUniqueID();
+		LAST_SYNC.remove(uid);
 		if(mp.worldObj != null && EuropaLostMode.isEuropaWorld(mp.worldObj)) {
 			EuropaStormManager.syncToPlayer(mp);
+		} else {
+			ATMOS_EXPOSURE.remove(uid);
+			HYPOXIA_HINT_COOLDOWN.remove(uid);
+			TOXIC_HINT_COOLDOWN.remove(uid);
+			CORROSIVE_HINT_COOLDOWN.remove(uid);
 		}
-		if(event.toDim != -1 && event.toDim != 1) return;
 
 		MinecraftServer server = MinecraftServer.getServer();
 		if(server == null) return;
 		WorldServer overworld = server.worldServerForDimension(0);
 		if(!EuropaLostMode.isEuropaSave(overworld)) return;
 
-		EntityPlayerMP player = (EntityPlayerMP) event.player;
-		player.timeUntilPortal = 100;
 		if(EuropaSpaceCompat.isEelooModeActive()) {
-			EuropaSpaceCompat.transferPlayerToEelooCrewQuarters(player);
+			boolean allowed = EuropaSpaceCompat.isInternalTransferActive()
+					|| mp.capabilities.isCreativeMode
+					|| isSpacecraftDimensionTransfer();
+			if(allowed) {
+				if(event.toDim != -1 && event.toDim != 1
+						&& !PENDING_RELOG_RETURN.containsKey(uid)
+						&& !PENDING_ILLEGAL_DIM_REVERT.containsKey(uid)) {
+					LAST_VALID_POS.put(uid, new PlayerPosSnapshot(
+							event.toDim, mp.posX, mp.posY, mp.posZ,
+							mp.rotationYaw, mp.rotationPitch));
+				}
+				return;
+			}
+
+			mp.timeUntilPortal = 100;
+			PendingDimRevert existing = PENDING_ILLEGAL_DIM_REVERT.get(uid);
+			if(existing != null) {
+				existing.ticksLeft = 2;
+			} else {
+				PlayerPosSnapshot snap = LAST_VALID_POS.get(uid);
+				if(snap != null && (snap.dim == -1 || snap.dim == 1 || snap.dim == event.toDim)) {
+					snap = null;
+				}
+				PENDING_ILLEGAL_DIM_REVERT.put(uid, new PendingDimRevert(2, snap));
+				ChatComponentTranslation msg = new ChatComponentTranslation("mnga.europa.space_transfer_blocked");
+				msg.getChatStyle().setColor(EnumChatFormatting.RED).setBold(Boolean.TRUE);
+				mp.addChatMessage(msg);
+			}
 			return;
 		}
-		ChunkCoordinates bed = player.getBedLocation(0);
+
+		if(event.toDim != -1 && event.toDim != 1) return;
+
+		mp.timeUntilPortal = 100;
+		ChunkCoordinates bed = mp.getBedLocation(0);
 		ChunkCoordinates dest = (bed != null) ? bed : overworld.getSpawnPoint();
 		double tx = dest.posX + 0.5D;
 		double ty = Math.max(dest.posY + 0.5D, EuropaLostMode.SEA_LEVEL + 2.0D);
 		double tz = dest.posZ + 0.5D;
-		TileEntityMachineTeleporter.teleportPlayerInterdimensionally(player, tx, ty, tz, 0);
+		TileEntityMachineTeleporter.teleportPlayerInterdimensionally(mp, tx, ty, tz, 0);
 	}
 
 	private static final class PortalBlockerWorldAccess implements IWorldAccess {

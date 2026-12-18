@@ -817,7 +817,6 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 		this.combatTarget = null;
 		this.aiState = STATE_FOLLOWING;
 		this.whistleRecallTimeoutTicks = 0;
-		this.postTeleportResyncTicks = 12;
 		setFlightFlag(1, false);
 		setFlightFlag(2, false);
 		if(owner != null) {
@@ -1871,9 +1870,8 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 		// 仅在主人在线且距离较远（超出活跃跟随区）时打包跨区块召回，避免正常停服存档时误拆实体
 		if(owner == null || this.getDistanceSqToEntity(owner) < 900.0D) return;
 		EuropaGullRecallData data = EuropaGullRecallData.get(this.worldObj);
-		if(data != null) {
+		if(data != null && data.parkFollowingGull(this)) {
 			this.parkingForUnload = true;
-			data.parkFollowingGull(this);
 			this.setDead();
 		}
 	}

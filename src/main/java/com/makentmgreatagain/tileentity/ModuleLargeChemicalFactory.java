@@ -523,13 +523,28 @@ public class ModuleLargeChemicalFactory extends ModuleMachineBase {
 		return true;
 	}
 
-	/** MF：整个输入槽范围里够不够 multiplier 份 */
+	/** MF：整个输入槽范围里够不够 multiplier 份（按槽位剩余量顺序试扣，避免重叠矿辞/特定物品重复计数） */
 	private boolean supportsMF(GenericRecipe recipe, int multiplier) {
 
-		if(recipe.inputItem != null) {
+		if(recipe.inputItem != null && recipe.inputItem.length > 0) {
+			int count = mfInputSlotCount();
+			int[] remaining = new int[count];
+			for(int i = 0; i < count; i++) {
+				ItemStack stack = slots[baseInput + i];
+				remaining[i] = stack != null ? stack.stackSize : 0;
+			}
 			for(AStack in : recipe.inputItem) {
 				if(in == null) continue;
-				if(countItemMF(in) < (long) in.stacksize * multiplier) return false;
+				long needed = (long) in.stacksize * multiplier;
+				for(int i = 0; i < count && needed > 0L; i++) {
+					if(remaining[i] <= 0) continue;
+					ItemStack stack = slots[baseInput + i];
+					if(stack == null || !in.matchesRecipe(stack, true)) continue;
+					int take = (int) Math.min(needed, (long) remaining[i]);
+					remaining[i] -= take;
+					needed -= take;
+				}
+				if(needed > 0L) return false;
 			}
 		}
 
