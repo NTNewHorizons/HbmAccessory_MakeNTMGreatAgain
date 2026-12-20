@@ -18,6 +18,7 @@ import api.hbm.fluidmk2.IFluidStandardSenderMK2;
 import io.netty.buffer.ByteBuf;
 import net.minecraft.block.Block;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.world.World;
 import net.minecraftforge.common.util.ForgeDirection;
 
 /**
@@ -60,11 +61,17 @@ public class TileEntityAcidRainCollector extends TileEntityLoadedBase
 	private boolean coreSkyExposed = false;
 	private int scanCooldown = 0;
 	private int collectTickCounter = 0;
-	private int syncTickCounter = 0;
+	private boolean forceSync = true;
 	protected PortDef[] cachedPorts;
 
 	public TileEntityAcidRainCollector() {
 		this.tank = new FluidTank(Fluids.WATER, TANK_CAPACITY);
+	}
+
+	/** 切换干/湿侧窗视液贴图 (meta 0 ↔ 1) 时保留 TileEntity、网板计数与端口网络。 */
+	@Override
+	public boolean shouldRefresh(Block oldBlock, Block newBlock, int oldMeta, int newMeta, World world, int x, int y, int z) {
+		return oldBlock != newBlock;
 	}
 
 	public PortDef[] getPorts() {
@@ -169,8 +176,9 @@ public class TileEntityAcidRainCollector extends TileEntityLoadedBase
 			}
 		}
 
-		if(++this.syncTickCounter >= 10) {
-			this.syncTickCounter = 0;
+		// 对齐世界时钟 % 10 同步，确保命中 TileEntityLoadedBase.networkPackNT 的 % 20 心跳，防止客户端永久卡在 0/0
+		if(this.forceSync || (worldObj.getTotalWorldTime() % 10L) == 0L) {
+			this.forceSync = false;
 			this.networkPackNT(50);
 		}
 	}
@@ -209,8 +217,11 @@ public class TileEntityAcidRainCollector extends TileEntityLoadedBase
 			}
 		}
 
-		this.connectedPanels = found;
-		this.exposedPanels = exposed;
+		if(this.connectedPanels != found || this.exposedPanels != exposed) {
+			this.connectedPanels = found;
+			this.exposedPanels = exposed;
+			this.forceSync = true;
+		}
 	}
 
 	private static long packXZ(int x, int z) {
@@ -246,6 +257,10 @@ public class TileEntityAcidRainCollector extends TileEntityLoadedBase
 		super.readFromNBT(nbt);
 		this.power = nbt.getLong("power");
 		this.tank.readFromNBT(nbt, "tank");
+		this.connectedPanels = nbt.getInteger("connectedPanels");
+		this.exposedPanels = nbt.getInteger("exposedPanels");
+		this.scanCooldown = 0;
+		this.forceSync = true;
 	}
 
 	@Override
@@ -253,6 +268,8 @@ public class TileEntityAcidRainCollector extends TileEntityLoadedBase
 		super.writeToNBT(nbt);
 		nbt.setLong("power", this.power);
 		this.tank.writeToNBT(nbt, "tank");
+		nbt.setInteger("connectedPanels", this.connectedPanels);
+		nbt.setInteger("exposedPanels", this.exposedPanels);
 	}
 
 	@Override

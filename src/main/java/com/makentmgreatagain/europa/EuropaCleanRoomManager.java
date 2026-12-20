@@ -859,7 +859,8 @@ public final class EuropaCleanRoomManager {
 		// 4) 洗涤机自身占位外壳与正压工业风幕（发生器/气流帘）均构成严格气密屏障
 		if(b instanceof BlockPositiveAirScrubber
 				|| b instanceof BlockAirCurtainEmitter
-				|| b instanceof BlockAirCurtainField) {
+				|| b instanceof BlockAirCurtainField
+				|| b instanceof com.makentmgreatagain.blocks.BlockZircaloyGrate) {
 			return true;
 		}
 
@@ -1038,7 +1039,8 @@ public final class EuropaCleanRoomManager {
 		}
 		if(b instanceof BlockPositiveAirScrubber
 				|| b instanceof BlockAirCurtainEmitter
-				|| b instanceof BlockAirCurtainField) {
+				|| b instanceof BlockAirCurtainField
+				|| b instanceof com.makentmgreatagain.blocks.BlockZircaloyGrate) {
 			return true;
 		}
 		if(b instanceof BlockDummyable || b instanceof BlockGrate || b instanceof BlockFence) {

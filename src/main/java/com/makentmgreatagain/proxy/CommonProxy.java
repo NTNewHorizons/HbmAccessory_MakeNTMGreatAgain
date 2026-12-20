@@ -106,6 +106,12 @@ public class CommonProxy {
         cpw.mods.fml.common.registry.EntityRegistry.registerModEntity(
                 com.makentmgreatagain.europa.entity.EntityCentipedeAcidSpit.class,
                 "mnga_centipede_acid_spit", 20, MakeNTMGreatAgain.instance, 80, 2, true);
+        cpw.mods.fml.common.registry.EntityRegistry.registerModEntity(
+                com.makentmgreatagain.entity.EntityFertilizerBomb.class,
+                "mnga_fertilizer_bomb", 21, MakeNTMGreatAgain.instance, 64, 5, true);
+        cpw.mods.fml.common.registry.EntityRegistry.registerModEntity(
+                com.makentmgreatagain.entity.EntityFertilizerMist.class,
+                "mnga_fertilizer_mist", 22, MakeNTMGreatAgain.instance, 64, 10, false);
     }
 
     /** 主初始化：注册本模组自己的合成配方（原版工作台配方，不依赖 HBM）。 */
@@ -316,6 +322,8 @@ public class CommonProxy {
 		com.makentmgreatagain.recipes.StoneBrickRecipeCompat.patchAllGenericRecipes();
 		com.makentmgreatagain.recipes.StoneBrickRecipeCompat.patchShredderRecipes();
         com.makentmgreatagain.init.HBMCompat.patchSpaceZincRecipesPostInit();
+        // 化学喷射器（12 种特色流体）与弗里茨喷火炮塔（5 种特种燃料）双端确定性效果注册
+        com.makentmgreatagain.weapon.ChemthrowerFluidEffects.init();
         // ===== [坩埚/铸造] ③ 挂载点：铸造表刷新（必须是 postInit 的最后一件事）=====
         // 铸造表是懒加载 + 一次性缓存，若在本模组注册材质之前被别处触发过，
         // 三个新材质就永远进不了铸造页。这里清缓存重建，并打印每个材质的可铸形态。

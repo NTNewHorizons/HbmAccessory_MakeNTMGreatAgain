@@ -10,8 +10,10 @@ import cpw.mods.fml.relauncher.SideOnly;
 import net.minecraft.block.Block;
 import net.minecraft.block.material.Material;
 import net.minecraft.client.renderer.texture.IIconRegister;
+import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.IIcon;
 import net.minecraft.world.IBlockAccess;
+import net.minecraft.world.World;
 import net.minecraftforge.common.util.ForgeDirection;
 
 /**
@@ -60,14 +62,30 @@ public class BlockRainCatchmentMesh extends Block implements IBlockCT {
 		return side == ForgeDirection.UP;
 	}
 
+	/** 不再修改全局单例的 minY/maxY，避免物品渲染污染已放置网板的碰撞箱与选中框（物品居中偏移由 RenderRainCollectorBlock 处理）。 */
 	@Override
 	public void setBlockBoundsForItemRender() {
-		setBlockBounds(0.0F, 0.40625F, 0.0F, 1.0F, 0.59375F, 1.0F);
+		setBlockBounds(0.0F, MIN_Y, 0.0F, 1.0F, MAX_Y, 1.0F);
 	}
 
 	@Override
 	public void setBlockBoundsBasedOnState(IBlockAccess world, int x, int y, int z) {
 		setBlockBounds(0.0F, MIN_Y, 0.0F, 1.0F, MAX_Y, 1.0F);
+	}
+
+	@Override
+	public AxisAlignedBB getCollisionBoundingBoxFromPool(World world, int x, int y, int z) {
+		return AxisAlignedBB.getBoundingBox(
+				x, y + MIN_Y, z,
+				x + 1.0D, y + MAX_Y, z + 1.0D);
+	}
+
+	@Override
+	@SideOnly(Side.CLIENT)
+	public AxisAlignedBB getSelectedBoundingBoxFromPool(World world, int x, int y, int z) {
+		return AxisAlignedBB.getBoundingBox(
+				x, y + MIN_Y, z,
+				x + 1.0D, y + MAX_Y, z + 1.0D);
 	}
 
 	@Override

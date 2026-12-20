@@ -7,6 +7,7 @@ import com.hbm.inventory.fluid.tank.FluidTank;
 import com.hbm.inventory.recipes.ChemicalPlantRecipes;
 import com.hbm.inventory.recipes.loader.GenericRecipe;
 import com.hbm.inventory.recipes.loader.GenericRecipes;
+import com.hbm.inventory.recipes.loader.GenericRecipes.ChanceOutput;
 import com.hbm.inventory.recipes.loader.GenericRecipes.IOutput;
 import com.hbm.module.machine.ModuleMachineBase;
 import com.hbm.util.InventoryUtil;
@@ -461,11 +462,24 @@ public class ModuleLargeChemicalFactory extends ModuleMachineBase {
 				IOutput output = recipe.outputItem[kind];
 				if(output == null) continue;
 
-				ItemStack stack = output.collapse();
-				if(stack == null) continue;
+				ItemStack stack;
+				int remaining;
+				if(output instanceof ChanceOutput && ((ChanceOutput) output).chance < 1F) {
+					stack = output.getSingle();
+					if(stack == null) continue;
+					remaining = 0;
+					for(int b = 0; b < batches; b++) {
+						ItemStack rolled = output.collapse();
+						if(rolled != null) remaining += rolled.stackSize;
+					}
+					if(remaining <= 0) continue;
+				} else {
+					stack = output.collapse();
+					if(stack == null) continue;
+					remaining = stack.stackSize * batches;
+				}
 
 				int start = baseOutput + kind * span * OUTPUT_SLOTS;
-				int remaining = stack.stackSize * batches;
 				// 按物品自身的堆叠上限切块，堆叠上限 1 的物品一个槽只放一个
 				int max = Math.min(stack.getMaxStackSize(), 64);
 
@@ -725,7 +739,17 @@ public class ModuleLargeChemicalFactory extends ModuleMachineBase {
 				ItemStack single = out.getSingle();
 				if(single == null) continue;
 
-				int remaining = single.stackSize * batches;
+				int remaining;
+				if(out instanceof ChanceOutput && ((ChanceOutput) out).chance < 1F) {
+					remaining = 0;
+					for(int b = 0; b < batches; b++) {
+						ItemStack rolled = out.collapse();
+						if(rolled != null) remaining += rolled.stackSize;
+					}
+					if(remaining <= 0) continue;
+				} else {
+					remaining = single.stackSize * batches;
+				}
 				int max = Math.min(single.getMaxStackSize(), 64);
 
 				// 先叠已有同类

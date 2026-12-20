@@ -28,6 +28,7 @@ import net.minecraft.util.StatCollector;
  *       <li>耐酸防腐覆层（本附属）：<b>15 分钟（900 秒）</b></li>
  *       <li>橡胶覆层 ({@code cladding_rubber})：<b>25 分钟（1500 秒）</b></li>
  *       <li>Desh 覆层 ({@code cladding_desh})：<b>120 分钟（7200 秒）</b></li>
+ *       <li>锆钛合金覆层 ({@code cladding_zircaloy_ti})：<b>300 分钟（18000 秒）</b></li>
  *       <li>Gh336 覆层 ({@code cladding_ghiorsium})：<b>600 分钟（36000 秒）</b></li>
  *       <li>航天版 CMB 覆层：<b>无限耐久</b></li>
  *     </ul>
@@ -42,6 +43,8 @@ public class ItemAcidProofMod extends ItemArmorMod {
 	public static final int DURATION_RUBBER_SECONDS = 25 * 60;
 	/** Desh 覆层累计浸泡时长：120 分钟（7200 秒）。 */
 	public static final int DURATION_DESH_SECONDS = 120 * 60;
+	/** 锆钛合金覆层累计浸泡时长：300 分钟（18000 秒，衔接 Desh 与 Gh336）。 */
+	public static final int DURATION_ZIRCALOY_TI_SECONDS = 300 * 60;
 	/** Gh336 覆层累计浸泡时长：600 分钟（36000 秒）。 */
 	public static final int DURATION_GH336_SECONDS = 600 * 60;
 	/** 无限耐酸耐久标记（航天版 CMB 覆层）。 */
@@ -105,6 +108,9 @@ public class ItemAcidProofMod extends ItemArmorMod {
 		}
 		if(item == com.hbm.items.ModItems.cladding_desh) {
 			return DURATION_DESH_SECONDS;
+		}
+		if(ModItems.cladding_zircaloy_ti != null && item == ModItems.cladding_zircaloy_ti) {
+			return DURATION_ZIRCALOY_TI_SECONDS;
 		}
 		if(item == com.hbm.items.ModItems.cladding_ghiorsium) {
 			return DURATION_GH336_SECONDS;

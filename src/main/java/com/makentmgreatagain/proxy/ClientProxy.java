@@ -210,6 +210,15 @@ public class ClientProxy extends CommonProxy {
                 com.makentmgreatagain.entity.EntityThrownBottle.class,
                 new com.makentmgreatagain.client.RenderThrownBottle());
         cpw.mods.fml.client.registry.RenderingRegistry.registerEntityRenderingHandler(
+                com.makentmgreatagain.entity.EntityFertilizerBomb.class,
+                new com.makentmgreatagain.client.RenderFertilizerBomb());
+        cpw.mods.fml.client.registry.RenderingRegistry.registerEntityRenderingHandler(
+                com.makentmgreatagain.entity.EntityFertilizerMist.class,
+                new net.minecraft.client.renderer.entity.Render() {
+                    @Override public void doRender(net.minecraft.entity.Entity e, double x, double y, double z, float yaw, float pt) { }
+                    @Override protected net.minecraft.util.ResourceLocation getEntityTexture(net.minecraft.entity.Entity e) { return null; }
+                });
+        cpw.mods.fml.client.registry.RenderingRegistry.registerEntityRenderingHandler(
                 com.makentmgreatagain.europa.EntityAcidHoverboat.class,
                 new com.makentmgreatagain.client.RenderAcidHoverboat());
         cpw.mods.fml.client.registry.RenderingRegistry.registerEntityRenderingHandler(
@@ -457,6 +466,14 @@ public class ClientProxy extends CommonProxy {
         com.makentmgreatagain.europa.BlockAcidRainCollector.renderID =
                 cpw.mods.fml.client.registry.RenderingRegistry.getNextAvailableRenderId();
         cpw.mods.fml.client.registry.RenderingRegistry.registerBlockHandler(new com.makentmgreatagain.client.RenderRainCollectorBlock());
+        // 锆钛合金流体桶：复用 HBM 桶模型，绑定锆钛专属贴图
+        ClientRegistry.bindTileEntitySpecialRenderer(
+                com.makentmgreatagain.tileentity.TileEntityZircaloyBarrel.class,
+                new com.makentmgreatagain.client.RenderZircaloyBarrel());
+        // 模块化蒸汽涡轮：成型后绘制内部 3D 旋转多级叶片与主轴
+        ClientRegistry.bindTileEntitySpecialRenderer(
+                com.makentmgreatagain.turbine.TileEntityModularTurbineCore.class,
+                new com.makentmgreatagain.turbine.RenderModularTurbine());
 
         // 投送中继节点（普通 32 格 + 高级 128 格）：6方向贴面全向光学中继器
         com.makentmgreatagain.client.RenderDeliveryRelay deliveryRelayRenderer = new com.makentmgreatagain.client.RenderDeliveryRelay();
@@ -724,6 +741,28 @@ public class ClientProxy extends CommonProxy {
         // 海面立管钻机：7×7×16 平台井架
         RenderRiserRig riserRigRenderer = new RenderRiserRig();
         ClientRegistry.bindTileEntitySpecialRenderer(TileEntityRiserRig.class, riserRigRenderer);
+
+        // 锆钛合金大剑 / 铋式重型镐斧：对齐 HBM 原版 cobalt_decorated_sword 与 bismuth_pickaxe/axe 的手持缩放
+        double[] ztRtp = new double[] { 0, 180, -90 };
+        double[] ztTtpHigh = new double[] { 0.125, 0.625, 0 };
+        double[] ztStp = new double[] { 1.7, 1.7, 0.85 };
+        double[] ztRfp = new double[] { 0, 180, -90 };
+        double[] ztTfp = new double[] { 1.13, 5.2, -0.26 };
+        double[] ztSfp = new double[] { 1.36, 1.36, 0.68 };
+        double[] ztZero = new double[] { 0, 0, 0 };
+        double[] ztOne = new double[] { 1, 1, 1 };
+        if(ModItems.zircaloy_ti_sword != null) {
+            MinecraftForgeClient.registerItemRenderer(ModItems.zircaloy_ti_sword,
+                    new com.hbm.render.item.ItemRenderTransformer(ztRtp, ztTtpHigh, ztStp, ztRfp, ztTfp, ztSfp, ztZero, ztZero, ztOne));
+        }
+        if(ModItems.zircaloy_ti_pickaxe != null) {
+            MinecraftForgeClient.registerItemRenderer(ModItems.zircaloy_ti_pickaxe,
+                    new com.hbm.render.item.ItemRenderTransformer(ztRtp, ztTtpHigh, ztStp, ztRfp, ztZero, ztOne, ztZero, ztZero, ztOne));
+        }
+        if(ModItems.zircaloy_ti_axe != null) {
+            MinecraftForgeClient.registerItemRenderer(ModItems.zircaloy_ti_axe,
+                    new com.hbm.render.item.ItemRenderTransformer(ztRtp, ztTtpHigh, ztStp, ztRfp, ztZero, ztOne, ztZero, ztZero, ztOne));
+        }
         MinecraftForgeClient.registerItemRenderer(
                 Item.getItemFromBlock(ModBlocks.riser_rig),
                 com.makentmgreatagain.client.InventoryIconCache.wrap(
@@ -812,6 +851,17 @@ public class ClientProxy extends CommonProxy {
                 com.makentmgreatagain.client.InventoryIconCache.wrap(
                         fermenterRenderer.getRenderer(),
                         new net.minecraft.item.ItemStack(ModBlocks.machine_industrial_fermenter)));
+
+        // 地下开采钻（复刻原版石油磕头机模型与连杆磕头动画）
+        com.makentmgreatagain.client.RenderUndergroundDrill undergroundDrillRenderer =
+                new com.makentmgreatagain.client.RenderUndergroundDrill();
+        ClientRegistry.bindTileEntitySpecialRenderer(
+                com.makentmgreatagain.tileentity.TileEntityUndergroundDrill.class, undergroundDrillRenderer);
+        MinecraftForgeClient.registerItemRenderer(
+                Item.getItemFromBlock(ModBlocks.underground_drill),
+                com.makentmgreatagain.client.InventoryIconCache.wrap(
+                        undergroundDrillRenderer.getRenderer(),
+                        new net.minecraft.item.ItemStack(ModBlocks.underground_drill)));
     }
 
     /**
@@ -1014,6 +1064,13 @@ public class ClientProxy extends CommonProxy {
             if(te instanceof com.makentmgreatagain.tileentity.TileEntityDistillTower) {
                 return new com.makentmgreatagain.gui.GUIDistillTower(player.inventory,
                         (com.makentmgreatagain.tileentity.TileEntityDistillTower) te);
+            }
+        }
+        if(id == MakeNTMGreatAgain.GUI_UNDERGROUND_DRILL) {
+            TileEntity te = world.getTileEntity(x, y, z);
+            if(te instanceof com.makentmgreatagain.tileentity.TileEntityUndergroundDrill) {
+                return new com.makentmgreatagain.gui.GUIUndergroundDrill(player.inventory,
+                        (com.makentmgreatagain.tileentity.TileEntityUndergroundDrill) te);
             }
         }
 

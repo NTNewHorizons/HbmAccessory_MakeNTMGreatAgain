@@ -116,8 +116,19 @@ public class ModItems {
 			wire_platinum, wire_dense_platinum, bolt_platinum, pipe_platinum, shell_platinum;
 	/** 铂马达（高阶合成部件，参考原版铋马达） */
 	public static Item motor_platinum;
+	/** 金坷垃（袋装化肥）、催熟炸弹、金坷垃催熟炸弹 */
+	public static Item jinkela, fertilizer_bomb, jinkela_bomb;
 	/** HBM 核材料风味特色食物：野火华夫饼 / 野火汉堡 / 凝聚态中子素压缩饼干 / 恶魔核心马卡龙 / 空自热铝盒 */
 	public static Item balefire_waffle, balefire_burger, neutronium_hardtack, demon_core_macaron, hotpot_tray_empty;
+	/** 锆钛耐蚀合金（Zircaloy-Ti）全套基础形态：锭 / 粉 / 粒 / 八类部件 */
+	public static Item ingot_zircaloy_ti, powder_zircaloy_ti, nugget_zircaloy_ti;
+	public static Item plate_zircaloy_ti, plate_cast_zircaloy_ti, plate_welded_zircaloy_ti,
+			wire_zircaloy_ti, wire_dense_zircaloy_ti, bolt_zircaloy_ti, pipe_zircaloy_ti, shell_zircaloy_ti;
+	/** 锆钛耐蚀电弧电极（1000 耐久，兼容大型电弧炉与大型催化化工厂）及熔化态 */
+	public static Item zircaloy_ti_electrode, zircaloy_ti_electrode_burnt;
+	/** 锆钛耐蚀合金工具五件与轻量化防火耐酸护甲四件 */
+	public static Item zircaloy_ti_pickaxe, zircaloy_ti_axe, zircaloy_ti_shovel, zircaloy_ti_hoe, zircaloy_ti_sword;
+	public static Item zircaloy_ti_helmet, zircaloy_ti_plate, zircaloy_ti_legs, zircaloy_ti_boots;
 	/** 铒部件 */
 	public static Item plate_erbium, plate_cast_erbium, plate_welded_erbium,
 			wire_erbium, wire_dense_erbium, bolt_erbium, pipe_erbium, shell_erbium;
@@ -337,6 +348,8 @@ public class ModItems {
 	public static Item europa_plss;
 	/** 耐酸防腐覆层插件（胸甲覆甲槽改装件：穿戴全套护甲并安装本插件方可下潜酸海，单枚支持累计浸泡 1 小时） */
 	public static Item acid_proof_coating;
+	/** 锆钛合金覆层（衔接 Desh 120 分钟与 Gh336 600 分钟：+0.35 抗辐，300 分钟耐酸浸泡） */
+	public static Item cladding_zircaloy_ti;
 	/** 耐酸脚蹼插件（靴子槽改装件：抵消酸海 50% 粘稠减速恢复原版水速，水中按 Shift 顺畅下潜） */
 	public static Item acid_flippers;
 	/** 工业矿灯插件（头盔附加槽改装件：纯客户端动态局部光，不与防毒面具冲突、零服务端开销） */
@@ -513,6 +526,25 @@ public class ModItems {
 		nugget_helicopter = part("helicopter", "nugget");
 		nugget_erbium = part("erbium", "nugget");
 		nugget_platinum = part("platinum", "nugget");
+
+		// ---- 锆钛合金（Zircaloy-Ti）：回转炉专属核工耐蚀合金全套形态 ----
+		// 无下游配方的部件仅从创造模式物品栏隐藏（保留注册、矿辞与铸造模具）
+		ingot_zircaloy_ti = new Item();
+		ingot_zircaloy_ti.setUnlocalizedName("ingot_zircaloy_ti");
+		ingot_zircaloy_ti.setTextureName("makentmgreatagain:ingot_zircaloy_ti");
+		ingot_zircaloy_ti.setCreativeTab(ModCreativeTabs.TAB_RESOURCES);
+		GameRegistry.registerItem(ingot_zircaloy_ti, "ingot_zircaloy_ti");
+
+		powder_zircaloy_ti = powder("zircaloy_ti");
+		nugget_zircaloy_ti = part("zircaloy_ti", "nugget", false);
+		plate_zircaloy_ti = part("zircaloy_ti", "plate");
+		plate_cast_zircaloy_ti = part("zircaloy_ti", "plate_cast");
+		plate_welded_zircaloy_ti = part("zircaloy_ti", "plate_welded", false);
+		wire_zircaloy_ti = part("zircaloy_ti", "wire", false);
+		wire_dense_zircaloy_ti = part("zircaloy_ti", "wire_dense", false);
+		bolt_zircaloy_ti = part("zircaloy_ti", "bolt");
+		pipe_zircaloy_ti = part("zircaloy_ti", "pipe");
+		shell_zircaloy_ti = part("zircaloy_ti", "shell", false);
 
 		// 氦气凝锭：固化机产物 / 液化机原料，贴图在 textures/items/ 根目录
 		ingot_helium = new ItemWithDesc();
@@ -1057,6 +1089,17 @@ public class ModItems {
 		cmb_electrode.setMaxStackSize(1);
         GameRegistry.registerItem(cmb_electrode, "cmb_.electrode");
 
+        // 锆钛耐蚀电弧电极（1000 次耐久，兼容大电弧炉与大型催化化工厂）及其熔化态
+        zircaloy_ti_electrode = new com.makentmgreatagain.items.ItemZircaloyElectrode();
+        GameRegistry.registerItem(zircaloy_ti_electrode, "zircaloy_ti_electrode");
+
+        zircaloy_ti_electrode_burnt = new Item()
+                .setFull3D()
+                .setUnlocalizedName("zircaloy_ti_electrode_burnt")
+                .setTextureName("makentmgreatagain:zircaloy_ti_electrode_burnt")
+                .setCreativeTab(ModCreativeTabs.TAB_GEAR);
+        GameRegistry.registerItem(zircaloy_ti_electrode_burnt, "zircaloy_ti_electrode_burnt");
+
 		// 两种催化转换器：属性对齐原版 hbm:catalytic_converter（普通 Item、堆叠 1、无耐久），
 		// 与原版等效插进混合催化分馏塔的催化剂槽，见 TileEntityHybridCatalyticFractionTower.hasCatalyst
 		platinum_converter = new Item();
@@ -1151,6 +1194,20 @@ public class ModItems {
 			.setCreativeTab(ModCreativeTabs.TAB_GEAR);
 		GameRegistry.registerItem(atomic_linker, "atomic_linker");
 
+
+        // 金坷垃与催熟炸弹
+        jinkela = new com.makentmgreatagain.items.ItemJinkela()
+                .setUnlocalizedName("jinkela")
+                .setTextureName("makentmgreatagain:jinkela");
+        GameRegistry.registerItem(jinkela, "jinkela");
+        fertilizer_bomb = new com.makentmgreatagain.items.ItemFertilizerBomb(false)
+                .setUnlocalizedName("fertilizer_bomb")
+                .setTextureName("makentmgreatagain:fertilizer_bomb");
+        GameRegistry.registerItem(fertilizer_bomb, "fertilizer_bomb");
+        jinkela_bomb = new com.makentmgreatagain.items.ItemFertilizerBomb(true)
+                .setUnlocalizedName("jinkela_bomb")
+                .setTextureName("makentmgreatagain:jinkela_bomb");
+        GameRegistry.registerItem(jinkela_bomb, "jinkela_bomb");
 
         // 高级合金装备（重生版）
         registerAlloyReborn();
@@ -1247,54 +1304,67 @@ public class ModItems {
         alloy_sword_reborn.setCreativeTab(ModCreativeTabs.TAB_GEAR);
         GameRegistry.registerItem(alloy_sword_reborn, "alloy_sword_reborn");
 
-		// 碳化钨斧
-		cobalt_tungsten_axe = new ItemToolAbility(14F, 0, MNGAMaterials.TOOL_ALLOY, EnumToolType.AXE)
+		MNGAMaterials.TOOL_CT.setRepairItem(new ItemStack(powder_cobalt_tungsten_ingot));
+		MNGAMaterials.ARMOR_CT.customCraftingMaterial = powder_cobalt_tungsten_ingot;
+
+		// 高强度碳化钨斧（Lv4 高阶工业重装）
+		cobalt_tungsten_axe = new ItemToolAbility(20F, 0, MNGAMaterials.TOOL_CT, EnumToolType.AXE)
+			.addAbility(IToolAreaAbility.HAMMER, 1)
+			.addAbility(IToolAreaAbility.HAMMER_FLAT, 1)
 			.addAbility(IToolAreaAbility.RECURSION, 4)
-			.addAbility(IWeaponAbility.BEHEADER, 2);
+			.addAbility(IToolHarvestAbility.SILK, 0)
+			.addAbility(IToolHarvestAbility.LUCK, 4)
+			.addAbility(IWeaponAbility.BEHEADER, 2)
+			.addAbility(IWeaponAbility.STUN, 1);
 		cobalt_tungsten_axe.setUnlocalizedName("cobalt_tungsten_axe");
-		cobalt_tungsten_axe.setMaxDamage(6000);
+		cobalt_tungsten_axe.setMaxDamage(12000);
 		cobalt_tungsten_axe.setTextureName("makentmgreatagain:cobalt_tungsten_axe");
 		cobalt_tungsten_axe.setCreativeTab(ModCreativeTabs.TAB_GEAR);
 		GameRegistry.registerItem(cobalt_tungsten_axe, "cobalt_tungsten_axe");
 
-		// 碳化钨锹
-		cobalt_tungsten_shovel = new ItemToolAbility(7F, 0, MNGAMaterials.TOOL_ALLOY, EnumToolType.SHOVEL)
-			.addAbility(IToolAreaAbility.RECURSION, 4)
+		// 高强度碳化钨锹
+		cobalt_tungsten_shovel = new ItemToolAbility(10F, 0, MNGAMaterials.TOOL_CT, EnumToolType.SHOVEL)
 			.addAbility(IToolAreaAbility.HAMMER, 2)
-			.addAbility(IToolHarvestAbility.SILK, 0);
+			.addAbility(IToolAreaAbility.HAMMER_FLAT, 2)
+			.addAbility(IToolAreaAbility.RECURSION, 4)
+			.addAbility(IToolHarvestAbility.SILK, 0)
+			.addAbility(IToolHarvestAbility.LUCK, 4)
+			.addAbility(IToolHarvestAbility.SHREDDER, 0);
 		cobalt_tungsten_shovel.setUnlocalizedName("cobalt_tungsten_shovel");
-		cobalt_tungsten_shovel.setMaxDamage(9500);
+		cobalt_tungsten_shovel.setMaxDamage(15000);
 		cobalt_tungsten_shovel.setTextureName("makentmgreatagain:cobalt_tungsten_shovel");
 		cobalt_tungsten_shovel.setCreativeTab(ModCreativeTabs.TAB_GEAR);
 		GameRegistry.registerItem(cobalt_tungsten_shovel, "cobalt_tungsten_shovel");
 
-		// 碳化钨锄
-		cobalt_tungsten_hoe = new ItemHoeReborn(MNGAMaterials.TOOL_ALLOY);
+		// 高强度碳化钨锄
+		cobalt_tungsten_hoe = new ItemHoeReborn(MNGAMaterials.TOOL_CT);
 		cobalt_tungsten_hoe.setUnlocalizedName("cobalt_tungsten_hoe");
-		cobalt_tungsten_hoe.setMaxDamage(7500);
+		cobalt_tungsten_hoe.setMaxDamage(12000);
 		cobalt_tungsten_hoe.setTextureName("makentmgreatagain:cobalt_tungsten_hoe");
 		cobalt_tungsten_hoe.setCreativeTab(ModCreativeTabs.TAB_GEAR);
 		GameRegistry.registerItem(cobalt_tungsten_hoe, "cobalt_tungsten_hoe");
 
-		// ---- 碳化钨剑 ----
-		cobalt_tungsten_sword = new ItemSwordAbility(18F, 0, MNGAMaterials.TOOL_ALLOY)
-			.addAbility(IWeaponAbility.STUN, 1) 
-		    .addAbility(IWeaponAbility.BEHEADER, 0)
+		// ---- 高强度碳化钨剑 ----
+		cobalt_tungsten_sword = new ItemSwordAbility(30F, 0, MNGAMaterials.TOOL_CT)
+			.addAbility(IWeaponAbility.STUN, 2)
+			.addAbility(IWeaponAbility.BEHEADER, 1)
 			.addAbility(IWeaponAbility.BOBBLE, 0);
 		cobalt_tungsten_sword.setUnlocalizedName("cobalt_tungsten_sword");
-		cobalt_tungsten_sword.setMaxDamage(10000);
+		cobalt_tungsten_sword.setMaxDamage(16000);
 		cobalt_tungsten_sword.setTextureName("makentmgreatagain:cobalt_tungsten_sword");
 		cobalt_tungsten_sword.setCreativeTab(ModCreativeTabs.TAB_GEAR);
 		GameRegistry.registerItem(cobalt_tungsten_sword, "cobalt_tungsten_sword");
 
-		// 碳化钨镐
-		cobalt_tungsten_pickaxe = new ItemToolAbility(9F, 0, MNGAMaterials.TOOL_ALLOY, EnumToolType.PICKAXE)
-			.addAbility(IToolAreaAbility.RECURSION, 2)
+		// 高强度碳化钨镐（5×5 含平锤 + 连锁 IV + 时运 V + 自动粉碎，保留铋/火山镐深岩生态位）
+		cobalt_tungsten_pickaxe = new ItemToolAbility(12F, 0, MNGAMaterials.TOOL_CT, EnumToolType.PICKAXE)
 			.addAbility(IToolAreaAbility.HAMMER, 1)
+			.addAbility(IToolAreaAbility.HAMMER_FLAT, 1)
+			.addAbility(IToolAreaAbility.RECURSION, 3)
 			.addAbility(IToolHarvestAbility.SILK, 0)
-			.addAbility(IToolHarvestAbility.LUCK, 1);
+			.addAbility(IToolHarvestAbility.LUCK, 4)
+			.addAbility(IToolHarvestAbility.SHREDDER, 0);
 		cobalt_tungsten_pickaxe.setUnlocalizedName("cobalt_tungsten_pickaxe");
-		cobalt_tungsten_pickaxe.setMaxDamage(8500);
+		cobalt_tungsten_pickaxe.setMaxDamage(14000);
 		cobalt_tungsten_pickaxe.setTextureName("makentmgreatagain:cobalt_tungsten_pickaxe");
 		cobalt_tungsten_pickaxe.setCreativeTab(ModCreativeTabs.TAB_GEAR);
 		GameRegistry.registerItem(cobalt_tungsten_pickaxe, "cobalt_tungsten_pickaxe");
@@ -1336,21 +1406,23 @@ public class ModItems {
 			.setCreativeTab(ModCreativeTabs.TAB_GEAR);
 		GameRegistry.registerItem(helicopter_axe, "helicopter_axe");
 
-		// 碳化钨护甲四件：第 3 参数是护甲模型贴图（_1 头盔/胸甲/靴，_2 护腿）
+		// 碳化钨护甲四件：准动力重甲档（取消减速惩罚，增加急迫 II 与基础防毒气过滤）
 		ItemArmorAlloyReborn ctHelmet = new ItemArmorAlloyReborn(MNGAMaterials.ARMOR_CT, 0, "makentmgreatagain:textures/armor/cobalt_tungsten_1.png");
 		ctHelmet
-				// 全套：耐高温
+				// 全套：耐高温 + 工业急迫 II
 				.addEffect(new PotionEffect(Potion.fireResistance.id, 20, 0))
+				.addEffect(new PotionEffect(Potion.digSpeed.id, 20, 1))
 				// 全套：重甲落地
 				.setHasHardLanding(true)
-				// 单件：危险防护，只有头盔判得到，写在别的件上等于没写
-				.setHazardClass(HazardClass.SAND, HazardClass.PARTICLE_COARSE, HazardClass.PARTICLE_FINE);
-		// 全套：移动速度（ArmorFSB 没有这个字段，值存本类，由 ArmorSpeedHandler 读）
-		ctHelmet.setSetSpeed(-0.10D);
+				// 单件：危险防护（防尘 + 基础有毒/窒息气体过滤）
+				.setHazardClass(HazardClass.SAND, HazardClass.PARTICLE_COARSE, HazardClass.PARTICLE_FINE,
+						HazardClass.GAS_LUNG, HazardClass.GAS_MONOXIDE, HazardClass.GAS_INERT);
+		// 全套：取消 -10% 减速惩罚
+		ctHelmet.setSetSpeed(0D);
 
 		cobalt_tungsten_helmet = ctHelmet
 				.setUnlocalizedName("cobalt_tungsten_helmet")
-				.setMaxDamage(12000)
+				.setMaxDamage(18000)
 				.setTextureName("makentmgreatagain:cobalt_tungsten_helmet")
 				.setCreativeTab(ModCreativeTabs.TAB_GEAR);
 		GameRegistry.registerItem(cobalt_tungsten_helmet, "cobalt_tungsten_helmet");
@@ -1358,7 +1430,7 @@ public class ModItems {
 		cobalt_tungsten_plate = new ItemArmorAlloyReborn(MNGAMaterials.ARMOR_CT, 1, "makentmgreatagain:textures/armor/cobalt_tungsten_1.png")
 				.cloneStats(ctHelmet)
 				.setUnlocalizedName("cobalt_tungsten_plate")
-				.setMaxDamage(15500)
+				.setMaxDamage(24000)
 				.setTextureName("makentmgreatagain:cobalt_tungsten_plate")
 				.setCreativeTab(ModCreativeTabs.TAB_GEAR);
 		GameRegistry.registerItem(cobalt_tungsten_plate, "cobalt_tungsten_plate");
@@ -1366,7 +1438,7 @@ public class ModItems {
 		cobalt_tungsten_legs = new ItemArmorAlloyReborn(MNGAMaterials.ARMOR_CT, 2, "makentmgreatagain:textures/armor/cobalt_tungsten_2.png")
 				.cloneStats(ctHelmet)
 				.setUnlocalizedName("cobalt_tungsten_legs")
-				.setMaxDamage(12000)
+				.setMaxDamage(20000)
 				.setTextureName("makentmgreatagain:cobalt_tungsten_legs")
 				.setCreativeTab(ModCreativeTabs.TAB_GEAR);
 		GameRegistry.registerItem(cobalt_tungsten_legs, "cobalt_tungsten_legs");
@@ -1374,10 +1446,111 @@ public class ModItems {
 		cobalt_tungsten_boots = new ItemArmorAlloyReborn(MNGAMaterials.ARMOR_CT, 3, "makentmgreatagain:textures/armor/cobalt_tungsten_1.png")
 				.cloneStats(ctHelmet)
 				.setUnlocalizedName("cobalt_tungsten_boots")
-				.setMaxDamage(11000)
+				.setMaxDamage(16000)
 				.setTextureName("makentmgreatagain:cobalt_tungsten_boots")
 				.setCreativeTab(ModCreativeTabs.TAB_GEAR);
 		GameRegistry.registerItem(cobalt_tungsten_boots, "cobalt_tungsten_boots");
+
+		// ---- 锆钛耐蚀合金（Zircaloy-Ti）工具五件 + 护甲四件（定位 Desh 与镶嵌钴之间） ----
+		MNGAMaterials.TOOL_ZIRCALOY_TI.setRepairItem(new ItemStack(ingot_zircaloy_ti));
+		MNGAMaterials.ARMOR_ZIRCALOY_TI.customCraftingMaterial = ingot_zircaloy_ti;
+
+		zircaloy_ti_pickaxe = new ItemToolAbility(5.5F, 0, MNGAMaterials.TOOL_ZIRCALOY_TI, EnumToolType.PICKAXE)
+				.addAbility(IToolAreaAbility.HAMMER, 0)
+				.addAbility(IToolAreaAbility.HAMMER_FLAT, 0)
+				.addAbility(IToolAreaAbility.RECURSION, 1)
+				.addAbility(IToolHarvestAbility.SILK, 0)
+				.addAbility(IToolHarvestAbility.LUCK, 1)
+				.addAbility(IToolHarvestAbility.SMELTER, 0);
+		zircaloy_ti_pickaxe.setUnlocalizedName("zircaloy_ti_pickaxe");
+		zircaloy_ti_pickaxe.setMaxDamage(6500);
+		zircaloy_ti_pickaxe.setTextureName("makentmgreatagain:zircaloy_ti_pickaxe");
+		zircaloy_ti_pickaxe.setCreativeTab(ModCreativeTabs.TAB_GEAR);
+		GameRegistry.registerItem(zircaloy_ti_pickaxe, "zircaloy_ti_pickaxe");
+
+		zircaloy_ti_axe = new ItemToolAbility(7.5F, 0, MNGAMaterials.TOOL_ZIRCALOY_TI, EnumToolType.AXE)
+				.addAbility(IToolAreaAbility.HAMMER, 0)
+				.addAbility(IToolAreaAbility.HAMMER_FLAT, 0)
+				.addAbility(IToolAreaAbility.RECURSION, 1)
+				.addAbility(IToolHarvestAbility.SILK, 0)
+				.addAbility(IToolHarvestAbility.LUCK, 1)
+				.addAbility(IToolHarvestAbility.SMELTER, 0)
+				.addAbility(IWeaponAbility.BEHEADER, 0);
+		zircaloy_ti_axe.setUnlocalizedName("zircaloy_ti_axe");
+		zircaloy_ti_axe.setMaxDamage(7500);
+		zircaloy_ti_axe.setTextureName("makentmgreatagain:zircaloy_ti_axe");
+		zircaloy_ti_axe.setCreativeTab(ModCreativeTabs.TAB_GEAR);
+		GameRegistry.registerItem(zircaloy_ti_axe, "zircaloy_ti_axe");
+
+		zircaloy_ti_shovel = new ItemToolAbility(4.5F, 0, MNGAMaterials.TOOL_ZIRCALOY_TI, EnumToolType.SHOVEL)
+				.addAbility(IToolAreaAbility.HAMMER, 0)
+				.addAbility(IToolAreaAbility.HAMMER_FLAT, 0)
+				.addAbility(IToolAreaAbility.RECURSION, 1)
+				.addAbility(IToolHarvestAbility.SILK, 0)
+				.addAbility(IToolHarvestAbility.LUCK, 1)
+				.addAbility(IToolHarvestAbility.SMELTER, 0);
+		zircaloy_ti_shovel.setUnlocalizedName("zircaloy_ti_shovel");
+		zircaloy_ti_shovel.setMaxDamage(4500);
+		zircaloy_ti_shovel.setTextureName("makentmgreatagain:zircaloy_ti_shovel");
+		zircaloy_ti_shovel.setCreativeTab(ModCreativeTabs.TAB_GEAR);
+		GameRegistry.registerItem(zircaloy_ti_shovel, "zircaloy_ti_shovel");
+
+		zircaloy_ti_hoe = new ItemHoeReborn(MNGAMaterials.TOOL_ZIRCALOY_TI);
+		zircaloy_ti_hoe.setUnlocalizedName("zircaloy_ti_hoe");
+		zircaloy_ti_hoe.setMaxDamage(4500);
+		zircaloy_ti_hoe.setTextureName("makentmgreatagain:zircaloy_ti_hoe");
+		zircaloy_ti_hoe.setCreativeTab(ModCreativeTabs.TAB_GEAR);
+		GameRegistry.registerItem(zircaloy_ti_hoe, "zircaloy_ti_hoe");
+
+		zircaloy_ti_sword = new ItemSwordAbility(13.5F, 0, MNGAMaterials.TOOL_ZIRCALOY_TI)
+				.addAbility(IWeaponAbility.FIRE, 0)
+				.addAbility(IWeaponAbility.STUN, 0);
+		zircaloy_ti_sword.setUnlocalizedName("zircaloy_ti_sword");
+		zircaloy_ti_sword.setMaxDamage(4500);
+		zircaloy_ti_sword.setTextureName("makentmgreatagain:zircaloy_ti_sword");
+		zircaloy_ti_sword.setCreativeTab(ModCreativeTabs.TAB_GEAR);
+		GameRegistry.registerItem(zircaloy_ti_sword, "zircaloy_ti_sword");
+
+		ItemArmorAlloyReborn ztHelmet = new ItemArmorAlloyReborn(MNGAMaterials.ARMOR_ZIRCALOY_TI, 0,
+				"makentmgreatagain:textures/armor/zircaloy_ti_1.png");
+		ztHelmet
+				.addEffect(new PotionEffect(Potion.fireResistance.id, 20, 0))
+				.setHazardClass(HazardClass.SAND, HazardClass.PARTICLE_COARSE, HazardClass.PARTICLE_FINE, HazardClass.GAS_BLISTERING);
+		ztHelmet.setSetSpeed(0.05D);
+
+		zircaloy_ti_helmet = ztHelmet
+				.setUnlocalizedName("zircaloy_ti_helmet")
+				.setMaxDamage(5500)
+				.setTextureName("makentmgreatagain:zircaloy_ti_helmet")
+				.setCreativeTab(ModCreativeTabs.TAB_GEAR);
+		GameRegistry.registerItem(zircaloy_ti_helmet, "zircaloy_ti_helmet");
+
+		zircaloy_ti_plate = new ItemArmorAlloyReborn(MNGAMaterials.ARMOR_ZIRCALOY_TI, 1,
+				"makentmgreatagain:textures/armor/zircaloy_ti_1.png")
+				.cloneStats(ztHelmet)
+				.setUnlocalizedName("zircaloy_ti_plate")
+				.setMaxDamage(7500)
+				.setTextureName("makentmgreatagain:zircaloy_ti_plate")
+				.setCreativeTab(ModCreativeTabs.TAB_GEAR);
+		GameRegistry.registerItem(zircaloy_ti_plate, "zircaloy_ti_plate");
+
+		zircaloy_ti_legs = new ItemArmorAlloyReborn(MNGAMaterials.ARMOR_ZIRCALOY_TI, 2,
+				"makentmgreatagain:textures/armor/zircaloy_ti_2.png")
+				.cloneStats(ztHelmet)
+				.setUnlocalizedName("zircaloy_ti_legs")
+				.setMaxDamage(6500)
+				.setTextureName("makentmgreatagain:zircaloy_ti_legs")
+				.setCreativeTab(ModCreativeTabs.TAB_GEAR);
+		GameRegistry.registerItem(zircaloy_ti_legs, "zircaloy_ti_legs");
+
+		zircaloy_ti_boots = new ItemArmorAlloyReborn(MNGAMaterials.ARMOR_ZIRCALOY_TI, 3,
+				"makentmgreatagain:textures/armor/zircaloy_ti_1.png")
+				.cloneStats(ztHelmet)
+				.setUnlocalizedName("zircaloy_ti_boots")
+				.setMaxDamage(5000)
+				.setTextureName("makentmgreatagain:zircaloy_ti_boots")
+				.setCreativeTab(ModCreativeTabs.TAB_GEAR);
+		GameRegistry.registerItem(zircaloy_ti_boots, "zircaloy_ti_boots");
 
 		// ---- 工具四件 ----
         alloy_pickaxe_reborn = new ItemToolAbility(5F, 0, MNGAMaterials.TOOL_ALLOY, EnumToolType.PICKAXE) {
@@ -1576,6 +1749,10 @@ public class ModItems {
         // 欧罗巴失联：耐酸防腐覆层插件（胸甲覆甲槽，累计抗酸浸泡 15 分钟）
         acid_proof_coating = new com.makentmgreatagain.europa.ItemAcidProofMod();
         GameRegistry.registerItem(acid_proof_coating, "acid_proof_coating");
+
+        // 锆钛合金覆层（+0.35 抗辐、-15% 抗爆、-10% 酸伤、+0.15 抗击退、300 分钟耐酸浸泡）
+        cladding_zircaloy_ti = new com.makentmgreatagain.europa.ItemZircaloyCladding();
+        GameRegistry.registerItem(cladding_zircaloy_ti, "cladding_zircaloy_ti");
 
         // 欧罗巴失联：耐酸脚蹼（靴子槽）与工业矿灯（头盔附加槽）
         acid_flippers = new com.makentmgreatagain.europa.ItemAcidFlippersMod();

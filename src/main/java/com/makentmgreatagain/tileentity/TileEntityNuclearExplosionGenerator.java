@@ -419,6 +419,10 @@ public class TileEntityNuclearExplosionGenerator extends TileEntityMachineBase
 				new NetworkRegistry.TargetPoint(
 						this.worldObj.provider.dimensionId, this.xCoord, this.yCoord, this.zCoord, 512));
 
+		// 隐藏成就「安全规范？擦屁股去了」：充能期拆机/抽覆层引发双倍当量意外核爆
+		ModAchievements.unlockNearby(this.worldObj, this.xCoord + 0.5D, this.yCoord + 0.5D, this.zCoord + 0.5D,
+				48.0D, ModAchievements.safety_manual);
+
 		this.markDirty();
 	}
 

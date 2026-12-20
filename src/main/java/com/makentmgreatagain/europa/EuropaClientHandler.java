@@ -227,6 +227,10 @@ public final class EuropaClientHandler {
 		return block != null && ModBlocks.acid_nuclear_seawater != null && block == ModBlocks.acid_nuclear_seawater;
 	}
 
+	private static boolean isNonAcidLiquidBlock(Block block) {
+		return block != null && !isAcidSeaBlock(block) && block.getMaterial().isLiquid();
+	}
+
 	@SubscribeEvent
 	public void onClientTick(TickEvent.ClientTickEvent event) {
 		if(event.phase != TickEvent.Phase.END) return;
@@ -364,20 +368,43 @@ public final class EuropaClientHandler {
 	private static Field fEffectLayers = null;
 	private static boolean effectLayersChecked = false;
 
-	private static boolean isNearAcidSeawater(WorldClient world, double x, double y, double z) {
+	/**
+	 * 严格判断水中粒子（气泡/水下悬浮微粒）是否位于酸腐核海水内部：
+	 * 一旦粒子所在格本身是原版淡水或其他液体，或实体方块，立即判 false，绝不穿透地板或池壁串色到淡水池。
+	 */
+	private static boolean isInsideAcidSeawater(WorldClient world, double x, double y, double z) {
 		if(world == null || ModBlocks.acid_nuclear_seawater == null) return false;
 		int bx = MathHelper.floor_double(x);
 		int by = MathHelper.floor_double(y);
 		int bz = MathHelper.floor_double(z);
-		if(by < 0 || by > 255) return false;
-		if(isAcidSeaBlock(world.getBlock(bx, by, bz))) return true;
-		if(by > 0 && isAcidSeaBlock(world.getBlock(bx, by - 1, bz))) return true;
-		if(by > 1 && isAcidSeaBlock(world.getBlock(bx, by - 2, bz))) return true;
-		int cy = Math.max(0, by - 1);
-		return isAcidSeaBlock(world.getBlock(bx + 1, cy, bz))
-				|| isAcidSeaBlock(world.getBlock(bx - 1, cy, bz))
-				|| isAcidSeaBlock(world.getBlock(bx, cy, bz + 1))
-				|| isAcidSeaBlock(world.getBlock(bx, cy, bz - 1));
+		if(by < 0 || by > 255 || !world.blockExists(bx, by, bz)) return false;
+		Block here = world.getBlock(bx, by, bz);
+		if(isAcidSeaBlock(here)) return true;
+		if(isNonAcidLiquidBlock(here) || here.getMaterial().isSolid()) return false;
+		// 气泡刚冲出液面的一帧可能高出液面不足 0.1 格，仅直下 1 格为酸腐核海水时放行
+		return by > 0 && isAcidSeaBlock(world.getBlock(bx, by - 1, bz));
+	}
+
+	/**
+	 * 严格判断水花粒子（EntitySplashFX）是否来自酸腐核海水：
+	 * 仅沿垂直方向向下探测至多 2 格；一旦命中原版淡水/其他液体或实体地板立即终止返回 false，
+	 * 彻底防止欧罗巴基地地板上方/岸边原版淡水池溅起的水花被底下的酸海误染成酸绿样式。
+	 */
+	private static boolean isAcidSeawaterSplash(WorldClient world, double x, double y, double z) {
+		if(world == null || ModBlocks.acid_nuclear_seawater == null) return false;
+		int bx = MathHelper.floor_double(x);
+		int by = MathHelper.floor_double(y);
+		int bz = MathHelper.floor_double(z);
+		if(by < 0 || by > 255 || !world.blockExists(bx, by, bz)) return false;
+
+		for(int dy = 0; dy <= 2; dy++) {
+			int cy = by - dy;
+			if(cy < 0) break;
+			Block b = world.getBlock(bx, cy, bz);
+			if(isAcidSeaBlock(b)) return true;
+			if(isNonAcidLiquidBlock(b) || b.getMaterial().isSolid()) return false;
+		}
+		return false;
 	}
 
 	private static boolean isBelowAcidSeawater(WorldClient world, double x, double y, double z) {
@@ -385,9 +412,11 @@ public final class EuropaClientHandler {
 		int bx = MathHelper.floor_double(x);
 		int by = MathHelper.floor_double(y);
 		int bz = MathHelper.floor_double(z);
-		if(by < 0 || by > 253) return false;
-		return isAcidSeaBlock(world.getBlock(bx, by + 1, bz))
-				|| isAcidSeaBlock(world.getBlock(bx, by + 2, bz));
+		if(by < 0 || by > 253 || !world.blockExists(bx, by, bz)) return false;
+		Block b1 = world.getBlock(bx, by + 1, bz);
+		if(isAcidSeaBlock(b1)) return true;
+		if(isNonAcidLiquidBlock(b1) || !b1.getMaterial().isSolid()) return false;
+		return isAcidSeaBlock(world.getBlock(bx, by + 2, bz));
 	}
 
 	/**
@@ -426,7 +455,7 @@ public final class EuropaClientHandler {
 				Object o = layer0.get(i);
 				if(o instanceof EntitySplashFX) {
 					EntityFX fx = (EntityFX) o;
-					if(isNearAcidSeawater(world, fx.posX, fx.posY, fx.posZ)) {
+					if(isAcidSeawaterSplash(world, fx.posX, fx.posY, fx.posZ)) {
 						boolean fresh = fx.getBlueColorF() > 0.45F;
 						fx.setParticleTextureIndex(fx.onGround ? 114 : 113);
 						float shade = 0.90F + ((fx.getEntityId() & 7) / 7.0F) * 0.14F;
@@ -446,12 +475,12 @@ public final class EuropaClientHandler {
 					}
 				} else if(o instanceof EntityBubbleFX) {
 					EntityFX fx = (EntityFX) o;
-					if(isNearAcidSeawater(world, fx.posX, fx.posY, fx.posZ)) {
+					if(isInsideAcidSeawater(world, fx.posX, fx.posY, fx.posZ)) {
 						fx.setRBGColorF(0.82F, 1.00F, 0.20F);
 					}
 				} else if(o instanceof EntitySuspendFX) {
 					EntityFX fx = (EntityFX) o;
-					if(isNearAcidSeawater(world, fx.posX, fx.posY, fx.posZ)) {
+					if(isInsideAcidSeawater(world, fx.posX, fx.posY, fx.posZ)) {
 						fx.setRBGColorF(0.55F, 0.88F, 0.28F);
 					}
 				} else if(o instanceof EntityDropParticleFX) {
@@ -620,6 +649,7 @@ public final class EuropaClientHandler {
 			event.setCanceled(true);
 			return;
 		}
+		if(isNonAcidLiquidBlock(event.block)) return;
 
 		// 航天版 NTM: Space 的 ModEventHandlerRenderer.thickenFog 会在有大气的行星上取消 FogDensity 事件，
 		// 导致后续 RenderFogEvent 被 Forge 跳过；此外若 OptiFine(关闭雾效) 等模组跳过 RenderFogEvent，
@@ -642,7 +672,8 @@ public final class EuropaClientHandler {
 	@SubscribeEvent(priority = EventPriority.LOWEST)
 	public void onRenderAtmosphericHaze(RenderFogEvent event) {
 		if(event.entity == null || event.entity.worldObj == null) return;
-		if(isAcidSeaBlock(event.block) || event.entity.isPotionActive(Potion.blindness)) return;
+		if(isAcidSeaBlock(event.block) || isNonAcidLiquidBlock(event.block)
+				|| event.entity.isPotionActive(Potion.blindness)) return;
 		if(!EuropaLostMode.isEuropaWorld(event.entity.worldObj)) return;
 
 		lastRenderFogTick = clientTickCounter;
@@ -723,6 +754,7 @@ public final class EuropaClientHandler {
 			event.blue  = MathHelper.clamp_float(0.24F * bright, 0.09F, 0.36F);
 			return;
 		}
+		if(isNonAcidLiquidBlock(event.block)) return;
 
 		// 欧罗巴大气淡雾霾色：保留自然光照与天空层次，随强风酸雾暴与酸雨平缓压暗并偏绿
 		if(event.entity.worldObj != null && EuropaLostMode.isEuropaWorld(event.entity.worldObj)) {

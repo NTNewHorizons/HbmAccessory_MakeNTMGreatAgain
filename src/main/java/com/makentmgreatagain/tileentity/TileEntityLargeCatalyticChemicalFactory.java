@@ -300,14 +300,19 @@ public class TileEntityLargeCatalyticChemicalFactory extends TileEntityMachineBa
 	public static boolean isElectrodeItem(ItemStack stack) {
 		if(stack == null) return false;
 		if(stack.getItem() instanceof ItemArcElectrode) return true;
-		return stack.getItem() == com.makentmgreatagain.init.ModItems.cmb_electrode;
+		if(stack.getItem() == com.makentmgreatagain.init.ModItems.cmb_electrode) return true;
+		return stack.getItem() == com.makentmgreatagain.init.ModItems.zircaloy_ti_electrode;
 	}
 
-	/** 这支电极还能用：CMB 电极永不磨损，普通电极看剩余耐久 */
+	/** 这支电极还能用：CMB 电极永不磨损，锆钛电极 1000 耐久，普通电极看剩余耐久 */
 	protected boolean isUsableElectrode(int slot) {
 		ItemStack stack = slots[slot];
 		if(!isElectrodeItem(stack)) return false;
 		if(stack.getItem() == com.makentmgreatagain.init.ModItems.cmb_electrode) return true;
+		if(stack.getItem() == com.makentmgreatagain.init.ModItems.zircaloy_ti_electrode) {
+			return com.makentmgreatagain.items.ItemZircaloyElectrode.getDurability(stack)
+					< com.makentmgreatagain.items.ItemZircaloyElectrode.MAX_DURABILITY;
+		}
 		return ItemArcElectrode.getDurability(stack) < ItemArcElectrode.getMaxDurability(stack);
 	}
 
@@ -476,11 +481,56 @@ public class TileEntityLargeCatalyticChemicalFactory extends TileEntityMachineBa
 			this.coolant.setFill(this.coolant.getFill() - actual);
 			this.coolantOut.setFill(this.coolantOut.getFill() + actual);
 			this.markChanged();
+
+			if((this.worldObj.getTotalWorldTime() % 20L) == 0L) {
+				checkChainAchievements(recipe);
+			}
 		}
 
 		if(this.module.markDirty) this.markDirty();
 
 		this.networkPackNT(50);
+	}
+
+	/** 产线线性成就联动：大化工实际运行时每 1 秒按当前配方名与输出罐为 32 格内玩家点亮对应产线节点。 */
+	private void checkChainAchievements(GenericRecipe recipe) {
+		if(this.worldObj == null || this.worldObj.isRemote) return;
+		if(recipe != null) {
+			String name = recipe.getInternalName();
+			if(name != null) {
+				if(name.startsWith("makentmgreatagain.pulp.") || "makentmgreatagain.wood.mash".equals(name)) {
+					com.makentmgreatagain.init.ModAchievements.unlockNearby(worldObj, xCoord + 0.5D, yCoord + 0.5D, zCoord + 0.5D,
+							32.0D, com.makentmgreatagain.init.ModAchievements.wood_pulp);
+				} else if(name.startsWith("makentmgreatagain.biooil.depoly.") || "makentmgreatagain.biooil.wood".equals(name)) {
+					com.makentmgreatagain.init.ModAchievements.unlockNearby(worldObj, xCoord + 0.5D, yCoord + 0.5D, zCoord + 0.5D,
+							32.0D, com.makentmgreatagain.init.ModAchievements.bio_crude);
+				} else if("makentmgreatagain.biooil.hydro".equals(name)) {
+					com.makentmgreatagain.init.ModAchievements.unlockNearby(worldObj, xCoord + 0.5D, yCoord + 0.5D, zCoord + 0.5D,
+							32.0D, com.makentmgreatagain.init.ModAchievements.raw_synth_oil);
+				} else if("makentmgreatagain.biooil.reform".equals(name)) {
+					com.makentmgreatagain.init.ModAchievements.unlockNearby(worldObj, xCoord + 0.5D, yCoord + 0.5D, zCoord + 0.5D,
+							32.0D, com.makentmgreatagain.init.ModAchievements.bio_oil_final);
+				} else if("makentmgreatagain.leadzinc.roast".equals(name)) {
+					com.makentmgreatagain.init.ModAchievements.unlockNearby(worldObj, xCoord + 0.5D, yCoord + 0.5D, zCoord + 0.5D,
+							32.0D, com.makentmgreatagain.init.ModAchievements.leadzinc_sinter);
+				} else if("makentmgreatagain.gold.leach".equals(name)) {
+					com.makentmgreatagain.init.ModAchievements.unlockNearby(worldObj, xCoord + 0.5D, yCoord + 0.5D, zCoord + 0.5D,
+							32.0D, com.makentmgreatagain.init.ModAchievements.gold_thiosulfate);
+				} else if("makentmgreatagain.gold.cementation".equals(name)) {
+					com.makentmgreatagain.init.ModAchievements.unlockNearby(worldObj, xCoord + 0.5D, yCoord + 0.5D, zCoord + 0.5D,
+							32.0D, com.makentmgreatagain.init.ModAchievements.gold_cementation);
+				}
+			}
+		}
+		// 兼容多配方合并模式（MF）与纯管道输出：直接检测有液体的输出罐
+		for(int i = 0; i < this.outputTanks.length; i++) {
+			FluidTank tk = this.outputTanks[i];
+			if(tk == null || tk.getFill() <= 0 || tk.getTankType() == null || tk.getTankType() == Fluids.NONE) continue;
+			net.minecraft.stats.Achievement ach = com.makentmgreatagain.achievement.AchHandler.achievementForFluidId(tk.getTankType().getID());
+			if(ach != null) {
+				com.makentmgreatagain.init.ModAchievements.unlockNearby(worldObj, xCoord + 0.5D, yCoord + 0.5D, zCoord + 0.5D, 32.0D, ach);
+			}
+		}
 	}
 
 	/** 输出槽/罐是否还装得下（给黄灯用） */
@@ -600,7 +650,16 @@ public class TileEntityLargeCatalyticChemicalFactory extends TileEntityMachineBa
 	protected void damageElectrodes() {
 		for(int i = SLOT_ELECTRODE; i < SLOT_ELECTRODE + 2; i++) {
 			ItemStack electrode = slots[i];
-			if(electrode == null || !(electrode.getItem() instanceof ItemArcElectrode)) continue;
+			if(electrode == null) continue;
+			if(electrode.getItem() == com.makentmgreatagain.init.ModItems.zircaloy_ti_electrode) {
+				if(com.makentmgreatagain.items.ItemZircaloyElectrode.getDurability(electrode)
+						>= com.makentmgreatagain.items.ItemZircaloyElectrode.MAX_DURABILITY) continue;
+				if(com.makentmgreatagain.items.ItemZircaloyElectrode.damageElectrode(electrode)) {
+					this.slots[i] = new ItemStack(com.makentmgreatagain.init.ModItems.zircaloy_ti_electrode_burnt, 1, 0);
+				}
+				continue;
+			}
+			if(!(electrode.getItem() instanceof ItemArcElectrode)) continue;
 			if(ItemArcElectrode.getDurability(electrode) >= ItemArcElectrode.getMaxDurability(electrode)) continue;
 
 			if(ItemArcElectrode.damage(electrode)) {

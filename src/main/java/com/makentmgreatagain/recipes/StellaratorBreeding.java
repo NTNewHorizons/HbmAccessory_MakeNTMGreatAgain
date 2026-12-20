@@ -209,6 +209,14 @@ public final class StellaratorBreeding {
             item(new OreDictStack("gemLapis"), null, new FluidStack(Fluids.XPJUICE, 500), 2_000);
             item(new OreDictStack("blockLapis"), null, new FluidStack(Fluids.XPJUICE, 4_500), 18_000);
         }
+
+        /* ---------- 固相：稳定X晶体 → 不稳态X晶体 ---------- */
+        if(com.makentmgreatagain.init.ModItems.crystal_xen != null
+                && com.makentmgreatagain.init.ModItems.crystal_xen_unstable != null) {
+            item(new com.hbm.inventory.RecipesCommon.ComparableStack(com.makentmgreatagain.init.ModItems.crystal_xen),
+                    new ItemStack(com.makentmgreatagain.init.ModItems.crystal_xen_unstable, 1),
+                    null, 1_000);
+        }
     }
 
     /** 增殖棒单/双/四联注册，通量按原版 ×1/×2/×3 缩放后钳进 50~4000 */

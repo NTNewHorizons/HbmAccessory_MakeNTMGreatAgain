@@ -6,11 +6,15 @@ import com.hbm.main.MainRegistry;
 import com.hbm.tileentity.TileEntityLoadedBase;
 import com.hbm.tileentity.TilePort.PortDef;
 import com.hbm.tileentity.TilePortShapes;
+import com.hbm.uninos.GenNode;
+import com.hbm.uninos.UniNodespace;
 import com.makentmgreatagain.init.ModAchievements;
 import com.makentmgreatagain.util.EnvironmentPumpMedia;
 import com.makentmgreatagain.util.EnvironmentPumpMedia.Medium;
 
 import api.hbm.energymk2.IEnergyReceiverMK2;
+import api.hbm.fluidmk2.FluidNetMK2;
+import api.hbm.fluidmk2.IFluidReceiverMK2;
 import api.hbm.fluidmk2.IFluidStandardTransceiverMK2;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
@@ -230,6 +234,42 @@ public class TileEntityEnvironmentPump extends TileEntityLoadedBase
 		if(secondaryActive()) add(outputTanks[1], getEffectiveOutput2Amount());
 
 		checkOverworked();
+		checkCapitalistDrain();
+	}
+
+	/**
+	 * 「资本家看了都流泪」（隐藏成就）：环境泵高价耗电抽上来的流体，同一管网上直接接了排液管往外倒。
+	 * 直接读内存 FluidNetMK2 节点，零世界扫描，且每 5 秒仅随 produce() 触发一次。
+	 */
+	private void checkCapitalistDrain() {
+		if(worldObj == null || worldObj.isRemote) return;
+		boolean linkedToDrain = false;
+		PortDef[] ports = getPorts();
+		for(int t = 0; t < outputTanks.length && !linkedToDrain; t++) {
+			com.hbm.inventory.fluid.FluidType type = outputTanks[t].getTankType();
+			if(type == null || type == Fluids.NONE || outputTanks[t].getFill() <= 0) continue;
+			for(int p = 0; p < ports.length && !linkedToDrain; p++) {
+				if(ports[p] == null || ports[p].portPositions == null) continue;
+				for(int k = 0; k < ports[p].portPositions.length && !linkedToDrain; k++) {
+					com.hbm.util.fauxpointtwelve.BlockPos pos = ports[p].portPositions[k];
+					if(pos == null) continue;
+					GenNode node = UniNodespace.getNode(worldObj, pos.getX(), pos.getY(), pos.getZ(), type.getNetworkProvider());
+					if(node == null || !(node.net instanceof FluidNetMK2)) continue;
+					FluidNetMK2 net = (FluidNetMK2) node.net;
+					for(IFluidReceiverMK2 recv : net.receiverEntries) {
+						if(recv instanceof TileEntityMachineDrain
+								|| recv instanceof com.hbm.tileentity.machine.TileEntityMachineDrain) {
+							linkedToDrain = true;
+							break;
+						}
+					}
+				}
+			}
+		}
+		if(linkedToDrain) {
+			ModAchievements.unlockNearby(worldObj, xCoord + 0.5D, yCoord + 0.5D, zCoord + 0.5D,
+					24.0D, ModAchievements.capitalist_tears);
+		}
 	}
 
 	/**

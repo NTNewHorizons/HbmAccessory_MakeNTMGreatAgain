@@ -127,8 +127,12 @@ import net.minecraft.item.ItemStack;
 public class ModBlocks {
 
 	public static Block block_advanced_alloy;
-	/** 三材质的金属储存块（9 锭 = 1 块），耐摔合金块带四臂旋翼纹 */
-	public static Block block_helicopter, block_erbium, block_platinum;
+	/** 四材质的金属储存块（9 锭 = 1 块），耐摔合金块带四臂旋翼纹；锆钛块具高防爆与耐酸屏蔽 */
+	public static Block block_helicopter, block_erbium, block_platinum, block_zircaloy_ti;
+	/** 锆钛耐蚀防爆气密建筑套件：防爆装甲板 / 耐酸金属格栅 / 防爆观察窗 / 耐酸气密活板门 */
+	public static Block zircaloy_armor_block, zircaloy_grate, zircaloy_window, zircaloy_trapdoor, barrel_zircaloy_ti;
+	/** 模块化奇数截面蒸汽涡轮（3×3 ~ 15×15，无 GUI） */
+	public static Block mturbine_casing, mturbine_blade, mturbine_port, mturbine_stator, mturbine_window;
 	/** 铒玻璃与铒玻璃板（连接式淡粉色玻璃，参考 Threx 屏蔽玻璃） */
 	public static Block glass_erbium, glass_erbium_pane;
 	/** 亚历山大变色玻璃、变色玻璃板与光敏相变砖（多向色 CT / 仅可爆炸拆除） */
@@ -201,6 +205,8 @@ public class ModBlocks {
 	/** 海面立管钻机（3×3×8 多方块，6 个通用接口） */
 	public static Block riser_rig;
 	public static Block riser_pipe;
+	/** 地下开采钻（完整复刻 HBM 原版石油磕头机结构与动画） */
+	public static Block underground_drill;
 	/** 铁质大规模存储单元（1000） */
 	public static Block iron_mass_storage;
 	/** 铅锌矿 */
@@ -245,6 +251,9 @@ public class ModBlocks {
 	public static Block silica_thorn_fern;
 	/** 捕酸孢芽幼苗方块（成熟后孵化为家养认主态蚀雾捕酸笼） */
 	public static Block pitcher_spore_block;
+	/** 金坷垃催生的巨型 HBM 植物方块族（茎干 + 叶簇/花冠，涵盖大麻/芥子柳/毛地黄/烟草/颠茄） */
+	public static Block giant_plant_stem;
+	public static Block giant_plant_canopy;
 	/** 深海结核混合物 */
 	public static Block deep_sea_nodule;
 	/** 空深海结核混合物（采空后留下） */
@@ -359,6 +368,46 @@ public class ModBlocks {
 		block_helicopter = registerStorageBlock("block_helicopter");
 		block_erbium = registerStorageBlock("block_erbium");
 		block_platinum = registerStorageBlock("block_platinum");
+
+		// 锆钛耐蚀合金块：基础防爆耐酸辐射屏蔽金属块（兼容 9 锭合成与大模具浇铸）
+		block_zircaloy_ti = new com.makentmgreatagain.blocks.BlockZircaloyBlock()
+			.setBlockName("block_zircaloy_ti")
+			.setBlockTextureName(MakeNTMGreatAgain.MODID + ":block_zircaloy_ti")
+			.setCreativeTab(ModCreativeTabs.TAB_BLOCKS);
+		block_zircaloy_ti.setHarvestLevel("pickaxe", 2);
+		GameRegistry.registerBlock(block_zircaloy_ti, ItemBlockBlastInfo.class, "block_zircaloy_ti");
+
+		// 锆钛耐酸防爆气密建筑套件
+		zircaloy_armor_block = new com.makentmgreatagain.blocks.BlockZircaloyArmorBlock();
+		GameRegistry.registerBlock(zircaloy_armor_block, ItemBlockBlastInfo.class, "zircaloy_armor_block");
+
+		zircaloy_grate = new com.makentmgreatagain.blocks.BlockZircaloyGrate();
+		GameRegistry.registerBlock(zircaloy_grate, ItemBlockBlastInfo.class, "zircaloy_grate");
+
+		zircaloy_window = new com.makentmgreatagain.blocks.BlockZircaloyWindow();
+		GameRegistry.registerBlock(zircaloy_window, ItemBlockBlastInfo.class, "zircaloy_window");
+
+		zircaloy_trapdoor = new com.makentmgreatagain.blocks.BlockZircaloyTrapdoor();
+		GameRegistry.registerBlock(zircaloy_trapdoor, ItemBlockBlastInfo.class, "zircaloy_trapdoor");
+
+		// 锆钛合金流体桶（24,000 mB，耐高温与强腐蚀，不可装反物质，免疫欧罗巴酸雨/风暴风蚀）
+		barrel_zircaloy_ti = new com.makentmgreatagain.blocks.BlockZircaloyBarrel();
+		GameRegistry.registerBlock(barrel_zircaloy_ti, com.hbm.items.block.ItemBlockBase.class, "barrel_zircaloy_ti");
+		GameRegistry.registerTileEntity(com.makentmgreatagain.tileentity.TileEntityZircaloyBarrel.class, "makentmgreatagain.barrel_zircaloy_ti");
+
+		// 模块化奇数截面蒸汽涡轮（3×3 ~ 15×15，仅支持 4 种蒸汽，无 GUI）
+		mturbine_casing = new com.makentmgreatagain.turbine.BlockTurbineCasing();
+		GameRegistry.registerBlock(mturbine_casing, com.makentmgreatagain.turbine.BlockTurbineCasing.ItemBlockCasing.class, "mturbine_casing");
+		mturbine_blade = new com.makentmgreatagain.turbine.BlockTurbineBlade();
+		GameRegistry.registerBlock(mturbine_blade, com.makentmgreatagain.turbine.BlockTurbineBlade.ItemBlockBlade.class, "mturbine_blade");
+		mturbine_port = new com.makentmgreatagain.turbine.BlockTurbinePort();
+		GameRegistry.registerBlock(mturbine_port, com.makentmgreatagain.turbine.BlockTurbinePort.ItemBlockPort.class, "mturbine_port");
+		mturbine_stator = new com.makentmgreatagain.turbine.BlockTurbineStator();
+		GameRegistry.registerBlock(mturbine_stator, com.makentmgreatagain.turbine.BlockTurbineStator.ItemBlockStator.class, "mturbine_stator");
+		mturbine_window = new com.makentmgreatagain.turbine.BlockTurbineWindow();
+		GameRegistry.registerBlock(mturbine_window, com.hbm.items.block.ItemBlockBase.class, "mturbine_window");
+		GameRegistry.registerTileEntity(com.makentmgreatagain.turbine.TileEntityModularTurbineCore.class, "makentmgreatagain.mturbine_core");
+		GameRegistry.registerTileEntity(com.makentmgreatagain.turbine.TileEntityModularTurbinePort.class, "makentmgreatagain.mturbine_port");
 
 		// 铒玻璃与铒玻璃板：复用 HBM CT 连接渲染（参考 Threx 屏蔽玻璃），半透明淡粉色质感
 		glass_erbium = new com.makentmgreatagain.blocks.BlockErbiumGlass()
@@ -612,6 +661,14 @@ public class ModBlocks {
 		GameRegistry.registerBlock(pitcher_spore_block, null, "pitcher_spore_block");
 		GameRegistry.registerTileEntity(com.makentmgreatagain.europa.TileEntityPitcherSpore.class,
 				"makentmgreatagain.pitcher_spore");
+
+		// 金坷垃巨型 HBM 植物方块（茎干 + 叶簇/花冠，支持精准采集与对应 HBM 植物采收）
+		giant_plant_stem = new com.makentmgreatagain.blocks.BlockGiantHbmFlora.BlockGiantPlantStem();
+		GameRegistry.registerBlock(giant_plant_stem,
+				com.makentmgreatagain.blocks.BlockGiantHbmFlora.ItemGiantPlantStem.class, "giant_plant_stem");
+		giant_plant_canopy = new com.makentmgreatagain.blocks.BlockGiantHbmFlora.BlockGiantPlantCanopy();
+		GameRegistry.registerBlock(giant_plant_canopy,
+				com.makentmgreatagain.blocks.BlockGiantHbmFlora.ItemGiantPlantCanopy.class, "giant_plant_canopy");
 
 		// 欧罗巴失联：HBM 矿石/矿簇 Eeloo岩石底色变体（原版 HBM 使用；航天版复用本体 BlockOre/BlockCluster:11）
 		eeloo_hbm_ore = new com.makentmgreatagain.europa.BlockEelooHbmOres.BlockEelooHbmOre();
@@ -1089,6 +1146,17 @@ public class ModBlocks {
 		riser_pipe = new BlockRiserPipe();
 		GameRegistry.registerBlock(riser_pipe, "riser_pipe");
 		GameRegistry.registerTileEntity(TileEntityRiserPipe.class, "makentmgreatagain.riser_pipe");
+
+		// 地下开采钻（复刻原版磕头机模型、动画与 GUI）
+		underground_drill = ((Block) new com.makentmgreatagain.blocks.BlockUndergroundDrill())
+			.setBlockName("underground_drill")
+			.setBlockTextureName(RefStrings.MODID + ":block_steel")
+			.setHardness(5.0F)
+			.setResistance(20.0F)
+			.setCreativeTab(ModCreativeTabs.TAB_MACHINES);
+		underground_drill.setHarvestLevel("pickaxe", 2);
+		GameRegistry.registerBlock(underground_drill, ItemBlockBase.class, "underground_drill");
+		GameRegistry.registerTileEntity(com.makentmgreatagain.tileentity.TileEntityUndergroundDrill.class, "makentmgreatagain.underground_drill");
 
 		// 铁质大规模存储单元：UI/功能照抄本体，容量 1000
 		iron_mass_storage = new BlockIronMassStorage()

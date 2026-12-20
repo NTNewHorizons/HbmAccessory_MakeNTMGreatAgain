@@ -200,6 +200,10 @@ public final class NukeGeneratorData {
 		breed(com.makentmgreatagain.herosword.HeroSwordItems.hero_sword_11_platinum,
 				com.makentmgreatagain.herosword.HeroSwordItems.hero_sword_12_bred, 24_000, 100_000);
 
+		// 稳定X晶体增殖为不稳态X晶体（breed 内部 ×0.5 → 实际最低通量 1,000，需求中子通量 4,000）
+		breed(com.makentmgreatagain.init.ModItems.crystal_xen,
+				com.makentmgreatagain.init.ModItems.crystal_xen_unstable, 2_000, 8_000);
+
 		// 青金石矿辞中子通量增殖（次临界核爆发生器无流体产物罐，按 1 附魔之瓶 = 100 mB XPJUICE 折算固体产出）
 		breedOreExact("dustLapis", ModItems.powder_lapis != null ? new ItemStack(ModItems.powder_lapis) : null,
 				new ItemStack(Items.experience_bottle, 5), 0, 2_000);

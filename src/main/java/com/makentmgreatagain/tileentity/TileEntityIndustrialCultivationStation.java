@@ -344,6 +344,8 @@ public class TileEntityIndustrialCultivationStation extends TileEntityMachineBas
 	public static float getFertilizerSpeed(ItemStack stack) {
 		if(stack == null || stack.getItem() == null) return 0.0F;
 		Item item = stack.getItem();
+		// 金坷垃：工业化肥的两倍长速，一袋只够基础消耗下一次收获
+		if(item == com.makentmgreatagain.init.ModItems.jinkela) return 6.0F;
 		if(item == ModItems.powder_fertilizer) return 3.0F;
 		if(item == ModItems.crystal_phosphorus || item == ModItems.ingot_phosphorus) return 2.2F;
 		if(item == ModItems.biomass_compressed) return 2.0F;
@@ -370,12 +372,14 @@ public class TileEntityIndustrialCultivationStation extends TileEntityMachineBas
 
 	public static int getFertilizerBonusYield(ItemStack stack) {
 		if(stack == null || stack.getItem() == null) return 0;
+		if(stack.getItem() == com.makentmgreatagain.init.ModItems.jinkela) return 3;
 		if(stack.getItem() == ModItems.powder_fertilizer) return 2;
 		return getFertilizerSpeed(stack) > 0.0F ? 1 : 0;
 	}
 
 	public static int getFertilizerCharge(ItemStack stack) {
 		if(stack == null || stack.getItem() == null) return 0;
+		if(stack.getItem() == com.makentmgreatagain.init.ModItems.jinkela) return 10;
 		if(stack.getItem() == ModItems.powder_fertilizer) return 120;
 		if(stack.getItem() == ModItems.biomass_compressed || stack.getItem() == ModItems.crystal_phosphorus) return 100;
 		if(stack.getItem() == ModItems.powder_ash) return 60;
@@ -667,6 +671,18 @@ public class TileEntityIndustrialCultivationStation extends TileEntityMachineBas
 					growthProgress[i] = 0;
 					this.markDirty();
 
+					// 累计小麦收获 → 「亩产一千八」
+					if(crop.getItem() == Items.wheat_seeds) {
+						int wheat = 0;
+						for(ItemStack drop : drops) {
+							if(drop != null && drop.getItem() == Items.wheat) wheat += drop.stackSize;
+						}
+						if(wheat > 0) {
+							ModAchievements.addWheatHarvestedNearby(this.worldObj,
+									this.xCoord, this.yCoord, this.zCoord, 16D, wheat);
+						}
+					}
+
 					// 收下一朵向日葵 → 「日光灯」：种植站靠 GrowLights，根本晒不到太阳
 					if(isVanillaSunflower(crop)) {
 						ModAchievements.unlockNearby(this.worldObj, this.xCoord, this.yCoord, this.zCoord, 16D,
@@ -878,6 +894,31 @@ public class TileEntityIndustrialCultivationStation extends TileEntityMachineBas
 		fertilizerBuffer = total;
 		if(fertilizerBuffer <= 0) {
 			fertilizerBonusRemainder = 0.0F;
+		}
+	}
+
+	/**
+	 * 催熟炸弹对工业种植站的效果：普通版每株作物推进 30%~40%，
+	 * 金坷垃版直接把 6 个种植位的进度灌满（下一 tick 走正常收获与输出槽逻辑）。
+	 */
+	public void applyRipeningBomb(boolean golden) {
+		if(this.worldObj == null || this.worldObj.isRemote) return;
+
+		boolean changed = false;
+		for(int i = 0; i < CROP_COUNT; i++) {
+			ItemStack crop = slots[SLOT_CROP_START + i];
+			if(crop == null || !isValidCrop(crop)) continue;
+			if(growthProgress[i] >= MAX_PROGRESS) continue;
+
+			int add = golden ? MAX_PROGRESS
+					: (int) Math.round(MAX_PROGRESS * (0.30D + this.worldObj.rand.nextDouble() * 0.10D));
+			growthProgress[i] = Math.min(MAX_PROGRESS, growthProgress[i] + add);
+			changed = true;
+		}
+
+		if(changed) {
+			this.markDirty();
+			this.networkPackNT(15);
 		}
 	}
 

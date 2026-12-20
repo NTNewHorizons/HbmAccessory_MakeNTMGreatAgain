@@ -28,6 +28,7 @@ import com.makentmgreatagain.items.ItemIndustrialBottle;
 import api.hbm.fluidmk2.IFillableItem;
 import net.minecraft.block.Block;
 import net.minecraft.entity.item.EntityItem;
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
 import net.minecraft.item.Item;
@@ -127,11 +128,38 @@ public class TileEntityBrewVat extends TileEntity {
 	/** 是否已盖上桶盖（空手右键开关盖；盖盖后屏蔽扔料/倒液，并推进自然发酵与桶陈，不再受亮度限制） */
 	public boolean sealed = false;
 
+	/** 酒桶主人 UUID（放下方块时绑定；旧存档酒桶为空） */
+	public String ownerUUID = "";
+	/** 酒桶主人显示名 */
+	public String ownerName = "";
+	/** 是否已锁定：锁定后只有主人可以交互 */
+	public boolean locked = false;
+
 	/** 冰桶当前受热/受光融化进度 (0..100) */
 	public int meltHeatCounter = 0;
 
 	private int internalTick = 0;
 	private boolean melting = false;
+
+	public boolean hasOwner() {
+		return ownerUUID != null && !ownerUUID.isEmpty();
+	}
+
+	public boolean isOwner(EntityPlayer player) {
+		return player != null && hasOwner() && ownerUUID.equals(player.getUniqueID().toString());
+	}
+
+	public void bindOwner(EntityPlayer player) {
+		if(player == null) return;
+		this.ownerUUID = player.getUniqueID().toString();
+		this.ownerName = player.getCommandSenderName();
+	}
+
+	public void notifyOwned(EntityPlayer player) {
+		if(player != null) {
+			player.addChatMessage(new net.minecraft.util.ChatComponentTranslation("mnga.vat.lock.owned"));
+		}
+	}
 
 	public VatMaterial getVatMaterial() {
 		if(worldObj != null) {
@@ -171,7 +199,7 @@ public class TileEntityBrewVat extends TileEntity {
 		}
 
 		// 2. 敞口大桶直接吞入扔进去的物品（仅开盖时允许投入，每 8 tick 扫描一次，严格防刷）
-		if(!sealed && fillMb > 0 && internalTick % 8 == 0) {
+		if(!sealed && !locked && fillMb > 0 && internalTick % 8 == 0) {
 			absorbThrownItems();
 		}
 
@@ -1580,6 +1608,9 @@ public class TileEntityBrewVat extends TileEntity {
 			}
 		}
 		this.sealed = nbt.getBoolean("sealed");
+		this.ownerUUID = nbt.getString("ownerUUID");
+		this.ownerName = nbt.getString("ownerName");
+		this.locked = nbt.getBoolean("locked");
 		this.meltHeatCounter = nbt.getInteger("meltHeat");
 		if(this.fillMb <= 0) {
 			this.state = STATE_EMPTY;
@@ -1636,6 +1667,9 @@ public class TileEntityBrewVat extends TileEntity {
 		}
 		nbt.setTag("pendEffs", elist);
 		nbt.setBoolean("sealed", sealed);
+		nbt.setString("ownerUUID", ownerUUID != null ? ownerUUID : "");
+		nbt.setString("ownerName", ownerName != null ? ownerName : "");
+		nbt.setBoolean("locked", locked);
 		nbt.setInteger("meltHeat", meltHeatCounter);
 	}
 }

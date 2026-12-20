@@ -48,6 +48,8 @@ public class ItemMeth extends ItemFood {
 		player.addPotionEffect(new PotionEffect(Potion.digSpeed.id, 3 * 60 * 20, 1));  // 急迫 II
 		player.addPotionEffect(new PotionEffect(Potion.moveSpeed.id, 3 * 60 * 20, 0)); // 速度 I
 		player.addPotionEffect(new PotionEffect(Potion.weakness.id, 5 * 60 * 20, 1));  // 虚弱 II 5 分钟
+
+		com.makentmgreatagain.init.ModAchievements.unlock(player, com.makentmgreatagain.init.ModAchievements.blue_ice);
 	}
 
 	@Override

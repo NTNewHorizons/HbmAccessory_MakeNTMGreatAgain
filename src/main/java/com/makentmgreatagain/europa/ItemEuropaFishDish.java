@@ -57,6 +57,10 @@ public class ItemEuropaFishDish extends ItemFood {
 		if(this.buff2Id > 0 && this.buff2Dur > 0) {
 			player.addPotionEffect(new PotionEffect(this.buff2Id, this.buff2Dur, this.buff2Amp));
 		}
+		// 仅成品料理（带 buff1Id > 0）触发「米其林负三星」，排除未熟制的生鱼排半成品
+		if(this.buff1Id > 0) {
+			com.makentmgreatagain.init.ModAchievements.unlock(player, com.makentmgreatagain.init.ModAchievements.michelin_minus3);
+		}
 	}
 
 	@Override

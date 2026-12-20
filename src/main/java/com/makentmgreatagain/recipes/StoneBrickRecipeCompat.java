@@ -37,27 +37,34 @@ import net.minecraftforge.oredict.ShapelessOreRecipe;
  *   <li>HBM 铁砧建筑/锻造配方（含高炉 {@code machine_blast_furnace}、钢炉、复式炼焦炉、回转窑、电动泵、湮灭炉等）；</li>
  *   <li>HBM 全部 {@link GenericRecipes}（装配机、精密装配机、航天装配机、化工厂、砧转装配模板等）；</li>
  *   <li>HBM 粉碎机配方（补齐 Eeloo 石砖/岩石/圆石 → 沙砾）；</li>
- *   <li>工作台合成表（HBM 铁炉、机械臂各套件、铸造排渣口，以及其它模组使用原版石砖的合成表，同时避开原版石砖台阶/楼梯以免与 Eeloo 装饰方块冲突）。</li>
+ *   <li>工作台合成表（HBM 铁炉、机械臂各套件、铸造排渣口，以及其它模组使用原版石砖的合成表，同时避开原版石砖台阶/楼梯以免与 Eeloo 装饰方块冲突）；</li>
+ *   <li>铸造盘、浅铸造池、铸造浇道、铸造池四条配方中的原版平滑石头台阶，允许使用 Eeloo岩石台阶替代。</li>
  * </ul>
  */
 public final class StoneBrickRecipeCompat {
 
 	public static final String KEY_STONE_BRICKS = "stoneBricks";
+	/** 原版平滑石头台阶与 Eeloo岩石台阶共用的内部矿辞。 */
+	public static final String KEY_STONE_SLAB = "mngaStoneSlab";
 
 	private StoneBrickRecipeCompat() {
 	}
 
-	/** 幂等确保原版石砖 (meta 0) 与 Eeloo 石砖都已注册到 {@code "stoneBricks"} 矿辞。 */
+	/** 幂等确保原版/Eeloo 石砖和岩石台阶都已注册到对应矿辞。 */
 	public static void ensureOreDict() {
-		registerIfAbsent(new ItemStack(Blocks.stonebrick, 1, 0));
+		registerIfAbsent(KEY_STONE_BRICKS, new ItemStack(Blocks.stonebrick, 1, 0));
 		if(ModBlocks.eeloo_stone_bricks != null) {
-			registerIfAbsent(new ItemStack(ModBlocks.eeloo_stone_bricks, 1, 0));
+			registerIfAbsent(KEY_STONE_BRICKS, new ItemStack(ModBlocks.eeloo_stone_bricks, 1, 0));
+		}
+		registerIfAbsent(KEY_STONE_SLAB, new ItemStack(Blocks.stone_slab, 1, 0));
+		if(ModBlocks.eeloo_rock_slab != null) {
+			registerIfAbsent(KEY_STONE_SLAB, new ItemStack(ModBlocks.eeloo_rock_slab, 1, 0));
 		}
 	}
 
-	private static void registerIfAbsent(ItemStack target) {
+	private static void registerIfAbsent(String key, ItemStack target) {
 		if(target == null || target.getItem() == null) return;
-		List<ItemStack> existing = OreDictionary.getOres(KEY_STONE_BRICKS);
+		List<ItemStack> existing = OreDictionary.getOres(key);
 		if(existing != null) {
 			for(ItemStack s : existing) {
 				if(s == null || s.getItem() != target.getItem()) continue;
@@ -67,12 +74,19 @@ public final class StoneBrickRecipeCompat {
 				}
 			}
 		}
-		OreDictionary.registerOre(KEY_STONE_BRICKS, target.copy());
+		OreDictionary.registerOre(key, target.copy());
 	}
 
 	private static boolean isVanillaStoneBrickStack(ItemStack stack) {
 		if(stack == null || stack.getItem() == null) return false;
 		if(stack.getItem() != Item.getItemFromBlock(Blocks.stonebrick)) return false;
+		int dmg = stack.getItemDamage();
+		return dmg == 0 || dmg == OreDictionary.WILDCARD_VALUE;
+	}
+
+	private static boolean isVanillaStoneSlabStack(ItemStack stack) {
+		if(stack == null || stack.getItem() == null) return false;
+		if(stack.getItem() != Item.getItemFromBlock(Blocks.stone_slab)) return false;
 		int dmg = stack.getItemDamage();
 		return dmg == 0 || dmg == OreDictionary.WILDCARD_VALUE;
 	}
@@ -203,7 +217,9 @@ public final class StoneBrickRecipeCompat {
 	}
 
 	/**
-	 * 扫描工作台合成表，把使用原版石砖的配方升级为接受 {@code "stoneBricks"} 矿辞。
+	 * 扫描工作台合成表，把使用原版石砖的配方升级为接受 {@code "stoneBricks"} 矿辞，
+	 * 同时把使用原版平滑石头台阶 (meta 0) 的配方升级为接受 Eeloo岩石台阶
+	 * （铸造盘、浅铸造池、铸造浇道、铸造池）。
 	 * 自动跳过原版石砖台阶/楼梯/石砖本体以及 Eeloo 石砖自身装饰配方，防止合成冲突。
 	 */
 	@SuppressWarnings("unchecked")
@@ -213,6 +229,7 @@ public final class StoneBrickRecipeCompat {
 		if(recipes == null || recipes.isEmpty()) return;
 
 		ArrayList<ItemStack> stoneBricksOres = OreDictionary.getOres(KEY_STONE_BRICKS);
+		ArrayList<ItemStack> stoneSlabOres = OreDictionary.getOres(KEY_STONE_SLAB);
 		int patched = 0;
 
 		for(int i = 0; i < recipes.size(); i++) {
@@ -227,9 +244,15 @@ public final class StoneBrickRecipeCompat {
 				if(input == null) continue;
 				boolean hit = false;
 				for(int k = 0; k < input.length; k++) {
-					if(input[k] instanceof ItemStack && isVanillaStoneBrickStack((ItemStack) input[k])) {
-						input[k] = stoneBricksOres;
-						hit = true;
+					if(input[k] instanceof ItemStack) {
+						ItemStack ingredient = (ItemStack) input[k];
+						if(isVanillaStoneBrickStack(ingredient)) {
+							input[k] = stoneBricksOres;
+							hit = true;
+						} else if(isVanillaStoneSlabStack(ingredient)) {
+							input[k] = stoneSlabOres;
+							hit = true;
+						}
 					}
 				}
 				if(hit) patched++;
@@ -239,9 +262,15 @@ public final class StoneBrickRecipeCompat {
 				boolean hit = false;
 				for(int k = 0; k < input.size(); k++) {
 					Object entry = input.get(k);
-					if(entry instanceof ItemStack && isVanillaStoneBrickStack((ItemStack) entry)) {
-						input.set(k, stoneBricksOres);
-						hit = true;
+					if(entry instanceof ItemStack) {
+						ItemStack ingredient = (ItemStack) entry;
+						if(isVanillaStoneBrickStack(ingredient)) {
+							input.set(k, stoneBricksOres);
+							hit = true;
+						} else if(isVanillaStoneSlabStack(ingredient)) {
+							input.set(k, stoneSlabOres);
+							hit = true;
+						}
 					}
 				}
 				if(hit) patched++;
@@ -263,7 +292,7 @@ public final class StoneBrickRecipeCompat {
 		}
 
 		if(patched > 0) {
-			MakeNTMGreatAgain.LOG.info("[StoneBrickCompat] Patched " + patched + " workbench recipe(s) to accept stoneBricks.");
+			MakeNTMGreatAgain.LOG.info("[StoneBrickCompat] Patched " + patched + " workbench recipe(s) to accept stoneBricks/stone slab.");
 		}
 	}
 
@@ -286,14 +315,14 @@ public final class StoneBrickRecipeCompat {
 		if(sr == null || out == null || sr.recipeItems == null || sr.recipeWidth <= 0 || sr.recipeHeight <= 0) {
 			return null;
 		}
-		boolean hasStoneBrick = false;
+		boolean hasCompatInput = false;
 		for(ItemStack st : sr.recipeItems) {
-			if(isVanillaStoneBrickStack(st)) {
-				hasStoneBrick = true;
+			if(isVanillaStoneBrickStack(st) || isVanillaStoneSlabStack(st)) {
+				hasCompatInput = true;
 				break;
 			}
 		}
-		if(!hasStoneBrick) return null;
+		if(!hasCompatInput) return null;
 
 		int w = sr.recipeWidth;
 		int h = sr.recipeHeight;
@@ -301,7 +330,9 @@ public final class StoneBrickRecipeCompat {
 		List<Object> bindings = new ArrayList<Object>();
 		char nextKey = 'A';
 		char stoneBrickKey = 'Z';
+		char stoneSlabKey = 'Y';
 		boolean stoneBrickBound = false;
+		boolean stoneSlabBound = false;
 
 		for(int r = 0; r < h; r++) {
 			StringBuilder row = new StringBuilder(w);
@@ -317,9 +348,16 @@ public final class StoneBrickRecipeCompat {
 						bindings.add(KEY_STONE_BRICKS);
 						stoneBrickBound = true;
 					}
+				} else if(isVanillaStoneSlabStack(st)) {
+					row.append(stoneSlabKey);
+					if(!stoneSlabBound) {
+						bindings.add(Character.valueOf(stoneSlabKey));
+						bindings.add(KEY_STONE_SLAB);
+						stoneSlabBound = true;
+					}
 				} else {
 					char k = nextKey++;
-					if(k == stoneBrickKey) k = nextKey++;
+					while(k == stoneBrickKey || k == stoneSlabKey) k = nextKey++;
 					row.append(k);
 					ItemStack copy = st.copy();
 					copy.stackSize = 1;
@@ -344,14 +382,17 @@ public final class StoneBrickRecipeCompat {
 		if(sl == null || out == null || sl.recipeItems == null || sl.recipeItems.isEmpty()) {
 			return null;
 		}
-		boolean hasStoneBrick = false;
+		boolean hasCompatInput = false;
 		for(Object obj : sl.recipeItems) {
-			if(obj instanceof ItemStack && isVanillaStoneBrickStack((ItemStack) obj)) {
-				hasStoneBrick = true;
-				break;
+			if(obj instanceof ItemStack) {
+				ItemStack st = (ItemStack) obj;
+				if(isVanillaStoneBrickStack(st) || isVanillaStoneSlabStack(st)) {
+					hasCompatInput = true;
+					break;
+				}
 			}
 		}
-		if(!hasStoneBrick) return null;
+		if(!hasCompatInput) return null;
 
 		Object[] args = new Object[sl.recipeItems.size()];
 		for(int k = 0; k < sl.recipeItems.size(); k++) {
@@ -360,6 +401,8 @@ public final class StoneBrickRecipeCompat {
 				ItemStack st = (ItemStack) obj;
 				if(isVanillaStoneBrickStack(st)) {
 					args[k] = KEY_STONE_BRICKS;
+				} else if(isVanillaStoneSlabStack(st)) {
+					args[k] = KEY_STONE_SLAB;
 				} else {
 					ItemStack copy = st.copy();
 					copy.stackSize = 1;

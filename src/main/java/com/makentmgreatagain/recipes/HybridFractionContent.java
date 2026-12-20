@@ -9,7 +9,7 @@ import com.hbm.items.ModItems;
 import net.minecraft.item.ItemStack;
 
 /**
- * 混合催化分馏塔的全部自定义配方（铂催化 30 条 + CMB 催化 2 条）。
+ * 混合催化分馏塔的全部自定义配方（铂催化 34 条 + CMB 催化 2 条）。
  *
  * <p>由 {@link HybridFractionRecipes#addRecipes()} 在 preInit 阶段调用一次。
  * 表结构（匹配、扣料、出料罐分配）在 {@link HybridFractionRecipes} 与
@@ -55,10 +55,11 @@ public final class HybridFractionContent {
 	public static void register() {
 		registerCatalytic();
 		registerExotic();
+		registerAcidRain();
 		registerSchrabidic();
 	}
 
-	/* ============================ 铂 · 炼厂系（21 条） ============================ */
+	/* ============================ 铂 · 炼厂系（23 条） ============================ */
 
 	/**
 	 * 真实炼厂里铂催化对应的工艺：加氢裂化、选择性加氢、催化重整、加氢精制、
@@ -224,6 +225,34 @@ public final class HybridFractionContent {
 				f(Fluids.DIESEL, 600), f(Fluids.LPG, 250), f(Fluids.WATER, 150));
 	}
 
+	/* ============================ 铂 · 酸雨卤酸线（2 条） ============================ */
+
+	/**
+	 * 欧罗巴酸雨分馏得到的氟氯混酸下游。分馏塔和电解机只把混酸拆成 HF / HCl，
+	 * 这两条铂催化路线继续处理其中的 HCl，不与现有酸雨链重合。
+	 */
+	private static void registerAcidRain() {
+
+		FluidType halide = com.makentmgreatagain.init.ModFluids.ACID_RAIN_HALIDE.type;
+		FluidType hso3f = com.makentmgreatagain.init.ModFluids.FLUOROSULFURIC_ACID.type;
+		FluidType noCl = com.makentmgreatagain.init.ModFluids.NITROSYL_CHLORIDE.type;
+		FluidType hf = com.makentmgreatagain.init.ModFluids.HYDROFLUORIC_ACID.type;
+		FluidType hcl = com.makentmgreatagain.init.HBMCompat.hcl();
+
+		// 氟氯混酸 + 硫酸 → 氟磺酸 + 盐酸 + 水（HF + H2SO4 → HSO3F + H2O）。
+		// 用分离后的混酸而不是整桶酸雨，避免汞进入铂催化体系。
+		if(valid(halide) && valid(hso3f) && valid(hcl)) {
+			rec(PLATINUM, f(halide, 1000), f(Fluids.SULFURIC_ACID, 800), null,
+					f(hso3f, 600), f(hcl, 500), f(Fluids.WATER, 300));
+		}
+
+		// 氟氯混酸 + 硝酸 → 亚硝酰氯 + 氯气 + 氢氟酸 + 水（王水反应，HCl → NOCl）。
+		if(valid(halide) && valid(noCl) && valid(hf)) {
+			rec(PLATINUM, f(halide, 1000), f(Fluids.NITRIC_ACID, 200), null,
+					f(noCl, 200), f(Fluids.CHLORINE, 150), f(hf, 600), f(Fluids.WATER, 300));
+		}
+	}
+
 	/* ============================ CMB · 奇特种（2 条） ============================ */
 
 	/**
@@ -282,6 +311,11 @@ public final class HybridFractionContent {
 	/** 常压流体栈；第三参数（压力）一律省略，原因见类注释 */
 	private static FluidStack f(FluidType type, int amount) {
 		return new FluidStack(type, amount);
+	}
+
+	/** 共用的流体有效性判断，避免模组流体未注册时写入无效配方 */
+	private static boolean valid(FluidType type) {
+		return type != null && type != Fluids.NONE;
 	}
 
 	private static ItemStack platinum() {

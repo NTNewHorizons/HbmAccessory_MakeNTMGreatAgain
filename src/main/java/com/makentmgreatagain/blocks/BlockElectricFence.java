@@ -6,6 +6,7 @@ import java.util.Random;
 import com.hbm.blocks.ITooltipProvider;
 import com.hbm.lib.ModDamageSource;
 import com.makentmgreatagain.MakeNTMGreatAgain;
+import com.makentmgreatagain.init.ModAchievements;
 import com.makentmgreatagain.init.ModBlocks;
 import com.makentmgreatagain.tileentity.TileEntityElectricFencePost;
 
@@ -166,6 +167,7 @@ public class BlockElectricFence extends BlockFence implements ITooltipProvider {
 			if(player.isDead || player.deathTime > 0 || player.getHealth() <= 0.0F) return;
 			player.setHealth(0.0F);
 			player.onDeath(ModDamageSource.electricity);
+			ModAchievements.unlock(player, ModAchievements.electric_law);
 			return;
 		}
 
@@ -279,6 +281,9 @@ public class BlockElectricFence extends BlockFence implements ITooltipProvider {
 		if(newHp <= 0.0F) {
 			living.setHealth(0.0F);
 			living.onDeath(ModDamageSource.electricity);
+			if(living instanceof EntityPlayer) {
+				ModAchievements.unlock((EntityPlayer) living, ModAchievements.electric_law);
+			}
 		} else {
 			living.setHealth(newHp);
 			living.hurtTime = living.maxHurtTime = 10;

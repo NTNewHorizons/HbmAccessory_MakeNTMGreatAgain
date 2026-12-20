@@ -110,13 +110,17 @@ public class MNGAMetals {
 	private static final int ID_PLATINUM = 21003;
 	/** 氦气凝锭。非金属（固化气体），但仍按 SMELTABLE 注册，这样坩埚能熔、锭模能浇回。 */
 	private static final int ID_HELIUM = 21004;
+	/** 锆钛耐蚀合金（Zircaloy-Ti）：仅由回转炉合炼，不写入坩埚合金表。 */
+	private static final int ID_ZIRCALOY_TI = 21005;
 
-	/** 三个坩埚材质句柄。{@link #registerMaterials()} 之后才非 null，别在 preInit 阶段碰它们。 */
+	/** 熔融材质句柄。{@link #registerMaterials()} 之后才非 null，别在 preInit 阶段碰它们。 */
 	public static NTMMaterial MAT_HELICOPTER;
 	public static NTMMaterial MAT_ERBIUM;
 	public static NTMMaterial MAT_PLATINUM;
 	/** 「氦」熔体。只用于氦气凝锭熔炼与坩埚合金配方，没有粉 / 板 / 管等形态。 */
 	public static NTMMaterial MAT_HELIUM;
+	/** 「锆钛耐蚀合金」熔体：回转炉独家冶炼产出，可铸全套 13 种模具形态。 */
+	public static NTMMaterial MAT_ZIRCALOY_TI;
 
 	// =========================================================================================
 	// ===== [坩埚/铸造] ① 矿物词典 —— 坩埚「认物品」、铸造机「出物品」的唯一依据 =====
@@ -155,6 +159,11 @@ public class MNGAMetals {
 				ModItems.plate_platinum, ModItems.plate_cast_platinum, ModItems.plate_welded_platinum,
 				ModItems.wire_platinum, ModItems.wire_dense_platinum, ModItems.bolt_platinum,
 				ModItems.pipe_platinum, ModItems.shell_platinum, ModBlocks.block_platinum);
+
+		registerOne("ZircaloyTi", ModItems.ingot_zircaloy_ti, ModItems.nugget_zircaloy_ti, ModItems.powder_zircaloy_ti,
+				ModItems.plate_zircaloy_ti, ModItems.plate_cast_zircaloy_ti, ModItems.plate_welded_zircaloy_ti,
+				ModItems.wire_zircaloy_ti, ModItems.wire_dense_zircaloy_ti, ModItems.bolt_zircaloy_ti,
+				ModItems.pipe_zircaloy_ti, ModItems.shell_zircaloy_ti, ModBlocks.block_zircaloy_ti);
 
 		// 氦气凝锭：只有锭形态。登记进矿辞有两个作用——
 		// ① 坩埚能认出它（ingot 前缀 + 材质名 Helium → MAT_HELIUM）；
@@ -249,8 +258,11 @@ public class MNGAMetals {
 		MAT_HELIUM = com.makentmgreatagain.compat.HBMVersionCompat.markNonMetal(Mats.makeSmeltable(ID_HELIUM, Mats.df("Helium"),
 				0xE9FDFF, 0x2C6B7C, 0x7BC5D4)); // 熔融色取贴图的冰蓝中间调
 
+		MAT_ZIRCALOY_TI = com.makentmgreatagain.compat.HBMVersionCompat.markMetal(Mats.makeSmeltable(ID_ZIRCALOY_TI, Mats.df("ZircaloyTi"),
+				0xB8E6DE, 0x224246, 0x5B9E98)); // 青钛银亮面 / 深青暗面 / 氧化青钛熔体
+
 		MakeNTMGreatAgain.LOG.info("MNGAMetals: molten materials registered "
-				+ "(Helicopter/Erbium/Platinum/Helium)");
+				+ "(Helicopter/Erbium/Platinum/Helium/ZircaloyTi)");
 	}
 
 	/**
@@ -261,14 +273,17 @@ public class MNGAMetals {
 		smithToPlate(ModItems.ingot_helicopter, ModItems.plate_helicopter);
 		smithToPlate(ModItems.ingot_erbium, ModItems.plate_erbium);
 		smithToPlate(ModItems.ingot_platinum, ModItems.plate_platinum);
+		smithToPlate(ModItems.ingot_zircaloy_ti, ModItems.plate_zircaloy_ti);
 
 		smithToWire(ModItems.ingot_helicopter, ModItems.wire_helicopter);
 		smithToWire(ModItems.ingot_erbium, ModItems.wire_erbium);
 		smithToWire(ModItems.ingot_platinum, ModItems.wire_platinum);
+		smithToWire(ModItems.ingot_zircaloy_ti, ModItems.wire_zircaloy_ti);
 
 		smithPlateToPart(ModItems.plate_helicopter, ModItems.shell_helicopter, 4, ModItems.pipe_helicopter, 3);
 		smithPlateToPart(ModItems.plate_erbium, ModItems.shell_erbium, 4, ModItems.pipe_erbium, 3);
 		smithPlateToPart(ModItems.plate_platinum, ModItems.shell_platinum, 4, ModItems.pipe_platinum, 3);
+		smithPlateToPart(ModItems.plate_zircaloy_ti, ModItems.shell_zircaloy_ti, 4, ModItems.pipe_zircaloy_ti, 3);
 
 		MakeNTMGreatAgain.LOG.info("MNGAMetals: anvil recipes added");
 	}
@@ -300,6 +315,7 @@ public class MNGAMetals {
 		pressPair(ModItems.ingot_helicopter, ModItems.plate_helicopter, ModItems.wire_helicopter);
 		pressPair(ModItems.ingot_erbium, ModItems.plate_erbium, ModItems.wire_erbium);
 		pressPair(ModItems.ingot_platinum, ModItems.plate_platinum, ModItems.wire_platinum);
+		pressPair(ModItems.ingot_zircaloy_ti, ModItems.plate_zircaloy_ti, ModItems.wire_zircaloy_ti);
 
 		MakeNTMGreatAgain.LOG.info("MNGAMetals: press recipes added");
 	}
@@ -322,11 +338,13 @@ public class MNGAMetals {
 		weldPair("plateTripleHelicopter", ModItems.plate_welded_helicopter, 900, 10_000_000L);
 		weldPair("plateTripleErbium", ModItems.plate_welded_erbium, 400, 20_000L);
 		weldPair("plateTripleMngaPlatinum", ModItems.plate_welded_platinum, 600, 50_000L);
+		weldPair("plateTripleZircaloyTi", ModItems.plate_welded_zircaloy_ti, 450, 25_000L);
 
 		// 致密线：8 细线 → 1，与 HBM 的铜 / 混合 / 金三种完全同款
 		densePair("wireFineHelicopter", ModItems.wire_dense_helicopter);
 		densePair("wireFineErbium", ModItems.wire_dense_erbium);
 		densePair("wireFineMngaPlatinum", ModItems.wire_dense_platinum);
+		densePair("wireFineZircaloyTi", ModItems.wire_dense_zircaloy_ti);
 
 		MakeNTMGreatAgain.LOG.info("MNGAMetals: arc welder recipes added");
 	}
@@ -353,6 +371,7 @@ public class MNGAMetals {
 		boltPair(ModItems.ingot_helicopter, ModItems.bolt_helicopter);
 		boltPair(ModItems.ingot_erbium, ModItems.bolt_erbium);
 		boltPair(ModItems.ingot_platinum, ModItems.bolt_platinum);
+		boltPair(ModItems.ingot_zircaloy_ti, ModItems.bolt_zircaloy_ti);
 
 		MakeNTMGreatAgain.LOG.info("MNGAMetals: bolt recipes added");
 	}
@@ -417,7 +436,7 @@ public class MNGAMetals {
 				+ CrucibleRecipes.getMoldRecipes().size() + " entries");
 
 		// 3) 自检：逐个材质跑一遍全部模具，把能浇的模具名打到日志里
-		for (NTMMaterial mat : new NTMMaterial[] { MAT_HELICOPTER, MAT_ERBIUM, MAT_PLATINUM, MAT_HELIUM }) {
+		for (NTMMaterial mat : new NTMMaterial[] { MAT_HELICOPTER, MAT_ERBIUM, MAT_PLATINUM, MAT_HELIUM, MAT_ZIRCALOY_TI }) {
 			StringBuilder sb = new StringBuilder();
 			int ok = 0;
 			for (Mold mold : ItemMold.molds) {
@@ -442,6 +461,7 @@ public class MNGAMetals {
 		shredPair(ModItems.ingot_helicopter, ModItems.powder_helicopter, ModBlocks.block_helicopter);
 		shredPair(ModItems.ingot_erbium, ModItems.powder_erbium, ModBlocks.block_erbium);
 		shredPair(ModItems.ingot_platinum, ModItems.powder_platinum, ModBlocks.block_platinum);
+		shredPair(ModItems.ingot_zircaloy_ti, ModItems.powder_zircaloy_ti, ModBlocks.block_zircaloy_ti);
 		// Threx 不在材质表里（没有熔体），但粉末与储存块的粉碎关系照旧
 		shredPair(ModItems.ingot_threx, ModItems.powder_threx, ModBlocks.block_threx);
 
@@ -460,6 +480,7 @@ public class MNGAMetals {
 		blockPair(ModItems.ingot_helicopter, ModBlocks.block_helicopter);
 		blockPair(ModItems.ingot_erbium, ModBlocks.block_erbium);
 		blockPair(ModItems.ingot_platinum, ModBlocks.block_platinum);
+		blockPair(ModItems.ingot_zircaloy_ti, ModBlocks.block_zircaloy_ti);
 		blockPair(ModItems.ingot_threx, ModBlocks.block_threx);
 
 		MakeNTMGreatAgain.LOG.info("MNGAMetals: storage block recipes added");

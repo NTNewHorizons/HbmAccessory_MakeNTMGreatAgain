@@ -9,6 +9,7 @@ import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.stats.Achievement;
+import net.minecraft.world.World;
 import net.minecraftforge.common.AchievementPage;
 
 /**
@@ -77,6 +78,35 @@ public final class ModAchievements {
     public static Achievement fluorescent;        // 日光灯
     public static Achievement glutton;            // 小馋猫
     public static Achievement greenhouse;         // 温室
+    public static Achievement high_yield;         // 亩产一千八
+
+    // ---- 工业事故、生活与脑洞彩蛋 ----
+    public static Achievement safety_manual;      // 安全规范？擦屁股去了（隐藏）
+    public static Achievement too_heavy;          // 太重了，真的太重了
+    public static Achievement electric_law;       // 以身试“法”
+    public static Achievement blind_taster;       // 盲品大师（隐藏）
+    public static Achievement cellar_hunter;      // 把酒藏到世界尽头
+    public static Achievement blue_ice;           // 这不是白粉，这是蓝冰
+    public static Achievement michelin_minus3;    // 米其林负三星
+    public static Achievement jinkela_giant;      // 肥料掺了金坷垃
+    public static Achievement farm_bomber;        // 农田轰炸机
+    public static Achievement physics_gone;       // 物理学不存在了
+    public static Achievement capitalist_tears;   // 资本家看了都流泪（隐藏）
+    public static Achievement real_mamba;         // 真正的曼巴（隐藏）
+
+    // ---- 产线线性流程：深海结核 / 生物炼油 / 铅锌 ISP 与无氰浸金 ----
+    public static Achievement anode_mud;             // 这泥巴比金子贵
+    public static Achievement crude_platinum;        // 请君入王水
+    public static Achievement erbium_powder;         // 为了最后那两个字母
+    public static Achievement wood_pulp;             // 树：你礼貌吗？
+    public static Achievement bio_crude;             // 树汁，但黑色
+    public static Achievement raw_synth_oil;         // 变形记
+    public static Achievement bio_oil_final;         // 门外有鹰在敲门
+    public static Achievement leadzinc_sinter;       // 罗马人的最爱
+    public static Achievement blue_powder;           // 不是那个蓝粉
+    public static Achievement refractory_gold_smelt; // 图片仅供参考
+    public static Achievement gold_thiosulfate;      // 苦杏仁味？
+    public static Achievement gold_cementation;      // 不在场证明
 
     /** 页面名：成就界面顶上那个可切换的标签就显示这几个字。 */
     public static final String PAGE_NAME = "MNGA";
@@ -104,11 +134,29 @@ public final class ModAchievements {
     /** 「小馋猫」要吃遍的核心种数：{@code ModNukeCores.bindMeals()} 里正好 10 种可食用 */
     public static final int GLUTTON_TARGET = 10;
 
+    /** 「亩产一千八」的累计小麦收获门槛 */
+    public static final int WHEAT_TARGET = 1800;
+
+    /** 「农田轰炸机」单颗化肥炸弹累计爆收掉落物门槛 */
+    public static final int FARM_BOMBER_TARGET = 100;
+
+    /** 「把酒藏到世界尽头」累计饮用的不同隐藏地窖特质数门槛 */
+    public static final int CELLAR_SECRET_TARGET = 4;
+
     /** 玩家持久 NBT 里记录白钨矿累计挖掘数的键（见 {@link #addScheeliteMined}） */
     private static final String NBT_SCHEELITE_MINED = "mngaScheeliteMined";
 
+    /** 玩家持久 NBT 里记录累计收获小麦数的键 */
+    private static final String NBT_WHEAT_HARVESTED = "mngaWheatHarvested";
+
     /** 玩家持久 NBT 里记录吃过哪些核心的键（见 {@link #onCoreEaten}） */
     private static final String NBT_EATEN_CORES = "mngaEatenCores";
+
+    /** 玩家持久 NBT 里记录喝过的隐藏地窖特质位掩码 */
+    private static final String NBT_CELLAR_SECRETS = "mngaDrunkCellarMask";
+
+    /** 玩家持久 NBT 里记录喝下「曼巴特调 · 24号」后的有效截止世界时间 */
+    private static final String NBT_MAMBA_UNTIL = "mngaMambaDrinkUntil";
 
     private static boolean initialized = false;
 
@@ -202,6 +250,84 @@ public final class ModAchievements {
         escape_abyss = ach("mnga_escape_abyss", -4, 7, itemStack(ModItems.cigarette_drx), null).setSpecial();
         ruin_estate = ach("mnga_ruin_estate", -2, 7,
                 itemStack(net.minecraft.init.Items.bed), null).setSpecial();
+        high_yield = ach("mnga_high_yield", -6, 9,
+                new ItemStack(Items.wheat), null).setSpecial();
+
+        // ==========================================================================
+        // 6. 工业事故、奇观、酿酒、欧罗巴料理与农业革命扩展区（统一 2 格舒展步长，零坐标重叠）
+        // ==========================================================================
+        // 奇特合金与环境泵/流体机制延伸（紧挨左上与左中已有集群）
+        physics_gone = ach("mnga_physics_gone", -2, -3,
+                blockStack(ModBlocks.machine_fluid_cooler), null);
+        real_mamba = new HiddenAchievement("mnga_real_mamba", -9, -3,
+                itemStack(ModItems.ingot_helicopter), null)
+                .initIndependentStat().setSpecial().registerStat();
+        capitalist_tears = new HiddenAchievement("mnga_capitalist_tears", -2, 3,
+                blockStack(ModBlocks.machine_drain), null)
+                .initIndependentStat().setSpecial().registerStat();
+
+        // 正上方工业事故与硬核化学带（y = -5）
+        safety_manual = new HiddenAchievement("mnga_safety_manual", -4, -5,
+                blockStack(ModBlocks.machine_nuclear_explosion_generator), null)
+                .initIndependentStat().setSpecial().registerStat();
+        electric_law = ach("mnga_electric_law", -2, -5,
+                blockStack(ModBlocks.electric_fence), null);
+        too_heavy = ach("mnga_too_heavy", 0, -5,
+                blockStack(ModBlocks.block_threx), null);
+        blue_ice = ach("mnga_blue_ice", 2, -5,
+                itemStack(ModItems.meth_pill), null);
+
+        // 右上方酿酒彩蛋双子星（y = -5）
+        blind_taster = new HiddenAchievement("mnga_blind_taster", 5, -5,
+                itemStack(ModItems.industrial_bottle), null)
+                .initIndependentStat().registerStat();
+        cellar_hunter = ach("mnga_cellar_hunter", 7, -5,
+                blockStack(ModBlocks.brew_vat_wood), null).setSpecial();
+
+        // 正下方欧罗巴料理（欧罗巴专区第二行）
+        michelin_minus3 = ach("mnga_michelin_minus3", 0, 7,
+                itemStack(ModItems.seared_abyssal_eel), null);
+
+        // 左下方金坷垃农业三连（围绕 high_yield (-6, 9) 左右展开）
+        jinkela_giant = ach("mnga_jinkela_giant", -8, 9,
+                itemStack(ModItems.jinkela), null);
+        farm_bomber = ach("mnga_farm_bomber", -4, 9,
+                itemStack(ModItems.fertilizer_bomb), null);
+
+        // ==========================================================================
+        // 7. 产线线性流程区：深海结核冶金 / 生物炼油 / 铅锌 ISP & 无氰浸金
+        // ==========================================================================
+        // 7a. 深海结核冶金线（紧接现有 sea_dredge (6, 5) 向右展开）
+        anode_mud = ach("mnga_anode_mud", 9, 5,
+                itemStack(ModItems.anode_mud), sea_dredge);
+        crude_platinum = ach("mnga_crude_platinum", 12, 4,
+                fluidStack(ModFluids.CRUDE_PLATINUM.id), anode_mud);
+        erbium_powder = ach("mnga_erbium_powder", 12, 6,
+                itemStack(ModItems.powder_erbium), sea_dredge).setSpecial();
+
+        // 7b. 生物炼油线（正下方 y = 8 横排；生物原油可走木油直制故不强绑木浆前置，后续三段严格单向连线）
+        wood_pulp = ach("mnga_wood_pulp", 2, 8,
+                fluidStack(ModFluids.OAK_PULP.id), null);
+        bio_crude = ach("mnga_bio_crude", 5, 8,
+                fluidStack(ModFluids.BIO_CRUDE.id), null);
+        raw_synth_oil = ach("mnga_raw_synth_oil", 8, 8,
+                fluidStack(ModFluids.RAW_SYNTH_OIL.id), bio_crude);
+        bio_oil_final = ach("mnga_bio_oil_final", 11, 8,
+                fluidStack(com.hbm.inventory.fluid.Fluids.OIL.getID()), raw_synth_oil).setSpecial();
+
+        // 7c. 铅锌 ISP 线（右中 x = 12，紧邻现有 zinc (10, 3)）
+        leadzinc_sinter = ach("mnga_leadzinc_sinter", 12, 0,
+                itemStack(ModItems.leadzinc_sinter), null);
+        blue_powder = ach("mnga_blue_powder", 12, 2,
+                itemStack(ModItems.bp_blue_powder), leadzinc_sinter);
+
+        // 7d. 无氰浸金线（最右 x = 15，与铅锌 ISP 线并排）
+        refractory_gold_smelt = ach("mnga_refractory_gold_smelt", 15, -2,
+                blockStack(ModBlocks.ore_refractory_gold), null);
+        gold_thiosulfate = ach("mnga_gold_thiosulfate", 15, 0,
+                fluidStack(ModFluids.GOLD_THIOSULFATE.id), null);
+        gold_cementation = ach("mnga_gold_cementation", 15, 2,
+                itemStack(com.hbm.items.ModItems.nugget_bismuth), gold_thiosulfate).setSpecial();
 
         // ── 页面：漏掉的成就会掉进默认的 "Minecraft" 页，新增时务必加到这里 ──
         AchievementPage.registerAchievementPage(new AchievementPage(PAGE_NAME,
@@ -212,9 +338,16 @@ public final class ModAchievements {
                 pump_overworked, pump_strike,
                 acid_rain_harvest, acid_sea_dredge, gull_fries,
                 zero_roentgen, fluorescent, greenhouse, glutton,
-                hover, fork_shock, escape_abyss, ruin_estate));
+                hover, fork_shock, escape_abyss, ruin_estate, high_yield,
+                safety_manual, too_heavy, electric_law, blind_taster, cellar_hunter,
+                blue_ice, michelin_minus3, jinkela_giant, farm_bomber,
+                physics_gone, capitalist_tears, real_mamba,
+                anode_mud, crude_platinum, erbium_powder,
+                wood_pulp, bio_crude, raw_synth_oil, bio_oil_final,
+                leadzinc_sinter, blue_powder,
+                refractory_gold_smelt, gold_thiosulfate, gold_cementation));
 
-        MakeNTMGreatAgain.LOG.info("[MNGA] 已注册成就页 " + PAGE_NAME + "，共 32 条");
+        MakeNTMGreatAgain.LOG.info("[MNGA] 已注册成就页 " + PAGE_NAME + "，共 57 条");
     }
 
     /**
@@ -276,6 +409,36 @@ public final class ModAchievements {
     }
 
     /**
+     * 记录累计收获的小麦数量（玩家手动、炸弹爆收与附近种植站收获共用）。
+     * 达到 {@link #WHEAT_TARGET} 时解锁「亩产一千八」。
+     */
+    public static int addWheatHarvested(EntityPlayer player, int count) {
+        if(player == null || count <= 0) return 0;
+
+        NBTTagCompound persisted = player.getEntityData().getCompoundTag(EntityPlayer.PERSISTED_NBT_TAG);
+        int total = persisted.getInteger(NBT_WHEAT_HARVESTED) + count;
+        persisted.setInteger(NBT_WHEAT_HARVESTED, total);
+        player.getEntityData().setTag(EntityPlayer.PERSISTED_NBT_TAG, persisted);
+
+        if(total >= WHEAT_TARGET) unlock(player, high_yield);
+        return total;
+    }
+
+    /** 把一次小麦收获计入附近玩家（种植站收获时使用）。 */
+    public static void addWheatHarvestedNearby(World world, double x, double y, double z, double range, int count) {
+        if(world == null || world.isRemote || count <= 0) return;
+
+        double rangeSq = range * range;
+        for(Object obj : world.playerEntities) {
+            if(!(obj instanceof EntityPlayer)) continue;
+            EntityPlayer player = (EntityPlayer) obj;
+            if(player.getDistanceSq(x, y, z) <= rangeSq) {
+                addWheatHarvested(player, count);
+            }
+        }
+    }
+
+    /**
      * 记录"吃掉了一个可食用核心"，吃满 {@link #GLUTTON_TARGET} 种就解锁「小馋猫」。
      *
      * <p>调用点在 {@code ItemEdibleCore#onFoodEaten} 的「啃不动」分支之后，
@@ -307,6 +470,47 @@ public final class ModAchievements {
     public static int getEatenCoreKinds(EntityPlayer player) {
         return player.getEntityData().getCompoundTag(EntityPlayer.PERSISTED_NBT_TAG)
                 .getCompoundTag(NBT_EATEN_CORES).getInteger("kinds");
+    }
+
+    /**
+     * 记录玩家喝过的隐藏地窖特质位掩码（持久保存，死亡换维不丢）。
+     * 累计喝过 ≥ 4 种不同隐藏地窖特质且包含基岩压窖或末地暗窖之一（或任意集齐 ≥ 5 种）即解锁「把酒藏到世界尽头」。
+     */
+    public static void recordCellarSecretsDrunk(EntityPlayer player, int secretMask) {
+        if(player == null || secretMask == 0) return;
+
+        int validBits = secretMask & ((1 << com.makentmgreatagain.brew.BrewData.SECRET_COUNT) - 1);
+        if(validBits == 0) return;
+
+        NBTTagCompound persisted = player.getEntityData().getCompoundTag(EntityPlayer.PERSISTED_NBT_TAG);
+        int merged = persisted.getInteger(NBT_CELLAR_SECRETS) | validBits;
+        persisted.setInteger(NBT_CELLAR_SECRETS, merged);
+        player.getEntityData().setTag(EntityPlayer.PERSISTED_NBT_TAG, persisted);
+
+        int count = Integer.bitCount(merged);
+        int bedrockOrEnd = (1 << com.makentmgreatagain.brew.BrewData.SECRET_BIT_BEDROCK)
+                | (1 << com.makentmgreatagain.brew.BrewData.SECRET_BIT_END_VOID);
+        if((count >= CELLAR_SECRET_TARGET && (merged & bedrockOrEnd) != 0) || count >= CELLAR_SECRET_TARGET + 1) {
+            unlock(player, cellar_hunter);
+        }
+    }
+
+    /** 记录玩家喝下「曼巴特调 · 24号」的有效窗口截止时间（世界 tick）。 */
+    public static void markMambaDrink(EntityPlayer player, long durationTicks) {
+        if(player == null || player.worldObj == null || player.worldObj.isRemote || durationTicks <= 0L) return;
+        NBTTagCompound persisted = player.getEntityData().getCompoundTag(EntityPlayer.PERSISTED_NBT_TAG);
+        long until = player.worldObj.getTotalWorldTime() + durationTicks;
+        if(until > persisted.getLong(NBT_MAMBA_UNTIL)) {
+            persisted.setLong(NBT_MAMBA_UNTIL, until);
+            player.getEntityData().setTag(EntityPlayer.PERSISTED_NBT_TAG, persisted);
+        }
+    }
+
+    /** 当前玩家是否仍处于「曼巴特调 · 24号」有效期内。 */
+    public static boolean isMambaDrinkActive(EntityPlayer player) {
+        if(player == null || player.worldObj == null) return false;
+        long until = player.getEntityData().getCompoundTag(EntityPlayer.PERSISTED_NBT_TAG).getLong(NBT_MAMBA_UNTIL);
+        return until > 0L && player.worldObj.getTotalWorldTime() <= until;
     }
 
     /* ---------------------------- 构造小工具 ---------------------------- */

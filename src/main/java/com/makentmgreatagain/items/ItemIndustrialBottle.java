@@ -1337,6 +1337,14 @@ public class ItemIndustrialBottle extends Item {
 			applyCellarDrinkBonuses(world, player, d);
 			BrewDrunkHandler.onDrinkBrew(player, d);
 
+			// 成就追踪：记录已品尝的隐藏地窖特质，以及「曼巴特调 · 24号」4 分钟高空坠落窗口
+			if(d.cellarSecretMask != 0) {
+				com.makentmgreatagain.init.ModAchievements.recordCellarSecretsDrunk(player, d.cellarSecretMask);
+			}
+			if("曼巴特调 · 24号".equals(d.autoName)) {
+				com.makentmgreatagain.init.ModAchievements.markMambaDrink(player, 20L * 240L);
+			}
+
 			// 4B) 继承自原料的特殊掉落/湮灭/奇点/清除爆炸/迪伽马类星体/耐摔合金效果 + 核燃料核心起爆：直接饮用时触发
 			if(d.dropMask != BrewData.DROP_NONE) {
 				triggerDropBehaviors(world, player.posX, player.posY + 0.5D, player.posZ, d, player, true);
@@ -1356,10 +1364,14 @@ public class ItemIndustrialBottle extends Item {
 				}
 			}
 
-			// 盲盒无标瓶：喝完当场揭晓真身
+			// 盲盒无标瓶：喝完当场揭晓真身；若抽中 S/S+ 名酒或带有陈年异变则解锁隐藏成就「盲品大师」
 			if(d.blindLabel) {
 				player.addChatMessage(new ChatComponentTranslation("mnga.brew.blind.reveal",
 						d.getGradeCode(), d.getDisplayName()));
+				if(d.score >= 88.0F || d.cellarMutMask != 0) {
+					com.makentmgreatagain.init.ModAchievements.unlock(
+							player, com.makentmgreatagain.init.ModAchievements.blind_taster);
+				}
 			}
 
 			// 饮用不同奇遇/翻车批次时触发专属风味台词与音效

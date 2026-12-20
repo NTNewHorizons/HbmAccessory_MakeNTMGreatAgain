@@ -23,7 +23,8 @@ public class MakeNTMGreatAgainCorePlugin implements IFMLLoadingPlugin {
 				"com.makentmgreatagain.core.ParallelUpgradeTransformer",
 				"com.makentmgreatagain.core.EuropaEnvsuitTransformer",
 				"com.makentmgreatagain.core.EuropaEnvironmentTransformer",
-				"com.makentmgreatagain.core.RadiationVomitTransformer"
+				"com.makentmgreatagain.core.RadiationVomitTransformer",
+				"com.makentmgreatagain.core.ChemthrowerFluidTransformer"
 		};
 	}
 

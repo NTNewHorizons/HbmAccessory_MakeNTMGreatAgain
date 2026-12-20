@@ -7,9 +7,11 @@ import java.util.Locale;
 
 import com.hbm.extprop.HbmLivingProps;
 import com.hbm.handler.radiation.ChunkRadiationManager;
+import com.makentmgreatagain.blocks.BlockBrewVat;
 import com.makentmgreatagain.init.ModNetwork;
 import com.makentmgreatagain.items.ItemIndustrialBottle;
 import com.makentmgreatagain.packet.CellarBuffSyncPacket;
+import com.makentmgreatagain.tileentity.TileEntityBrewVat;
 
 import api.hbm.energymk2.IBatteryItem;
 import cpw.mods.fml.common.eventhandler.EventPriority;
@@ -503,6 +505,21 @@ public class BrewDrunkHandler {
 		}
 		if(mult > 1.01F) {
 			event.newSpeed = Math.max(event.newSpeed, event.originalSpeed * mult);
+		}
+	}
+
+	/** 锁定酒桶：非主人无法破坏，提示该酒桶已有主人。 */
+	@SubscribeEvent(priority = EventPriority.HIGHEST)
+	public void onLockedBrewVatBreak(BlockEvent.BreakEvent event) {
+		if(event.world == null || event.world.isRemote || !(event.block instanceof BlockBrewVat)) return;
+		EntityPlayer player = event.getPlayer();
+		if(player == null) return;
+		TileEntity te = event.world.getTileEntity(event.x, event.y, event.z);
+		if(!(te instanceof TileEntityBrewVat)) return;
+		TileEntityBrewVat vat = (TileEntityBrewVat) te;
+		if(vat.locked && vat.hasOwner() && !vat.isOwner(player)) {
+			event.setCanceled(true);
+			vat.notifyOwned(player);
 		}
 	}
 

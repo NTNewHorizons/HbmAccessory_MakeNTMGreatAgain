@@ -21,6 +21,9 @@ import net.minecraft.item.ItemStack;
  */
 public class ElectrodeHook {
 
+	/** 临时哨兵 metadata：仅用于在电弧炉 process() 内识别刚刚烧毁的锆钛电极并在方法返回前替换为专属熔化态。 */
+	private static final int BURNT_ZIRCALOY_SENTINEL = 777;
+
 	/**
 	 * 替换 HBM 的 `getItem() == ModItems.arc_electrode` 判定。
 	 * 传入 Object 以便描述符在混淆前后保持一致。
@@ -32,7 +35,23 @@ public class ElectrodeHook {
 		if (item == com.hbm.items.ModItems.arc_electrode) return true;
 
 		Item cmb = com.makentmgreatagain.init.ModItems.cmb_electrode;
-		return cmb != null && item == cmb;
+		if (cmb != null && item == cmb) return true;
+
+		Item zirc = com.makentmgreatagain.init.ModItems.zircaloy_ti_electrode;
+		return zirc != null && item == zirc;
+	}
+
+	/**
+	 * 替换 HBM 的 `getItem() == ModItems.arc_electrode_burnt` 判定（供大电弧炉显示耗尽电极 3D 状态）。
+	 */
+	public static boolean isBurntArcElectrode(Object obj) {
+		if (!(obj instanceof Item)) return false;
+		Item item = (Item) obj;
+
+		if (item == com.hbm.items.ModItems.arc_electrode_burnt) return true;
+
+		Item zircBurnt = com.makentmgreatagain.init.ModItems.zircaloy_ti_electrode_burnt;
+		return zircBurnt != null && item == zircBurnt;
 	}
 
 	/**
@@ -44,6 +63,54 @@ public class ElectrodeHook {
 
 		Item cmb = com.makentmgreatagain.init.ModItems.cmb_electrode;
 		return cmb != null && stack.getItem() == cmb;
+	}
+
+	/**
+	 * 统一处理附属自定义电极在 HBM 大型电弧炉中的磨损判定：
+	 * <ul>
+	 *   <li>{@code -1}：非本附属自定义电极，继续执行原版 {@code ItemArcElectrode.damage}；</li>
+	 *   <li>{@code 0}：自定义电极未烧毁（CMB 永不磨损，或锆钛电极耐久尚未耗尽），返回 {@code false}；</li>
+	 *   <li>{@code 1}：自定义电极耐久耗尽，打上哨兵 meta 后返回 {@code true}，由 {@link #convertBurntElectrodes} 替换为专属熔化态。</li>
+	 * </ul>
+	 */
+	public static int damageCustomElectrode(Object obj) {
+		if (!(obj instanceof ItemStack)) return -1;
+		ItemStack stack = (ItemStack) obj;
+		Item item = stack.getItem();
+		if (item == null) return -1;
+
+		Item cmb = com.makentmgreatagain.init.ModItems.cmb_electrode;
+		if (cmb != null && item == cmb) return 0;
+
+		Item zirc = com.makentmgreatagain.init.ModItems.zircaloy_ti_electrode;
+		if (zirc != null && item == zirc) {
+			if (com.makentmgreatagain.items.ItemZircaloyElectrode.damageElectrode(stack)) {
+				stack.setItemDamage(BURNT_ZIRCALOY_SENTINEL);
+				return 1;
+			}
+			return 0;
+		}
+		return -1;
+	}
+
+	/**
+	 * 在 {@code TileEntityMachineArcFurnaceLarge.process()} 返回前执行：
+	 * 把刚烧毁并带有哨兵 meta 的焦电极槽位立即替换为 {@code zircaloy_ti_electrode_burnt}。
+	 */
+	public static void convertBurntElectrodes(Object teObj) {
+		if (!(teObj instanceof com.hbm.tileentity.machine.TileEntityMachineArcFurnaceLarge)) return;
+		Item zircBurnt = com.makentmgreatagain.init.ModItems.zircaloy_ti_electrode_burnt;
+		if (zircBurnt == null) return;
+		com.hbm.tileentity.machine.TileEntityMachineArcFurnaceLarge te =
+				(com.hbm.tileentity.machine.TileEntityMachineArcFurnaceLarge) teObj;
+		if (te.slots == null) return;
+		for (int i = 0; i < 3 && i < te.slots.length; i++) {
+			ItemStack s = te.slots[i];
+			if (s != null && s.getItem() == com.hbm.items.ModItems.arc_electrode_burnt
+					&& s.getItemDamage() == BURNT_ZIRCALOY_SENTINEL) {
+				te.slots[i] = new ItemStack(zircBurnt, 1, 0);
+			}
+		}
 	}
 
 	/**

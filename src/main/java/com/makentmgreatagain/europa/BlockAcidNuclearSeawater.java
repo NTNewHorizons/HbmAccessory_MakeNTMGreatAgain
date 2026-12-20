@@ -307,6 +307,7 @@ public class BlockAcidNuclearSeawater extends BlockFluidClassic {
 		for(int slot = 0; slot < 4; slot++) {
 			ItemStack armor = player.inventory.armorInventory[slot];
 			if(armor == null || armor.getItem() == null) continue;
+			if(isZircaloyCorrosionProofArmor(armor.getItem())) continue;
 			corrodedAny = true;
 
 			if((armor.getItem() instanceof ArmorFSBPowered) || !armor.isItemStackDamageable() || armor.getMaxDamage() <= 0) {
@@ -351,6 +352,14 @@ public class BlockAcidNuclearSeawater extends BlockFluidClassic {
 			msg.getChatStyle().setColor(EnumChatFormatting.RED);
 			player.addChatComponentMessage(msg);
 		}
+	}
+
+	private static boolean isZircaloyCorrosionProofArmor(net.minecraft.item.Item item) {
+		if(item == null) return false;
+		return item == com.makentmgreatagain.init.ModItems.zircaloy_ti_helmet
+				|| item == com.makentmgreatagain.init.ModItems.zircaloy_ti_plate
+				|| item == com.makentmgreatagain.init.ModItems.zircaloy_ti_legs
+				|| item == com.makentmgreatagain.init.ModItems.zircaloy_ti_boots;
 	}
 
 	private static boolean isAcidProofNativeDrop(ItemStack stack) {

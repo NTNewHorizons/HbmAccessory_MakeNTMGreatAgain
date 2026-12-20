@@ -84,7 +84,7 @@ public final class HybridFractionRecipes {
 	 * 写了 1 或 2 的配方会永远匹配不上。详见 {@link HybridFractionContent} 类注释。</p>
 	 */
 	public static void addRecipes() {
-		// 全部配方数据在 HybridFractionContent 里（铂 30 条 + CMB 2 条；
+		// 全部配方数据在 HybridFractionContent 里（铂 34 条 + CMB 2 条；
 		// 原来的野火淬灭、毒泥浆热处理已迁到大型催化化工厂），
 		// 本类只负责匹配、扣料与出料罐分配。改数值请去那边，编号与
 		// docs/混合催化分馏塔_配方总表.md 一一对应。

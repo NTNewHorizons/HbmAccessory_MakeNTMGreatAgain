@@ -6,6 +6,7 @@ import com.hbm.render.block.ct.CTContext;
 import com.hbm.render.block.ct.CTContext.CTFace;
 import com.hbm.render.block.ct.IBlockCT;
 import com.makentmgreatagain.europa.BlockAcidRainCollector;
+import com.makentmgreatagain.europa.BlockRainCatchmentMesh;
 
 import cpw.mods.fml.client.registry.ISimpleBlockRenderingHandler;
 import cpw.mods.fml.relauncher.Side;
@@ -31,8 +32,12 @@ public class RenderRainCollectorBlock implements ISimpleBlockRenderingHandler {
 
 	@Override
 	public void renderInventoryBlock(Block block, int metadata, int modelId, RenderBlocks renderer) {
-		block.setBlockBoundsForItemRender();
-		renderer.setRenderBoundsFromBlock(block);
+		if(block instanceof BlockRainCatchmentMesh) {
+			// 直接设置 RenderBlocks 边界居中绘制薄板，不修改方块单例的 minY/maxY
+			renderer.setRenderBounds(0.0D, 0.40625D, 0.0D, 1.0D, 0.59375D, 1.0D);
+		} else {
+			renderer.setRenderBounds(0.0D, 0.0D, 0.0D, 1.0D, 1.0D, 1.0D);
+		}
 
 		Tessellator tess = Tessellator.instance;
 		GL11.glRotatef(90.0F, 0.0F, 1.0F, 0.0F);
@@ -76,7 +81,11 @@ public class RenderRainCollectorBlock implements ISimpleBlockRenderingHandler {
 			int modelId, RenderBlocks renderer) {
 		ctRenderer.blockAccess = world;
 		ctRenderer.overrideBlockTexture = renderer.overrideBlockTexture;
-		ctRenderer.setRenderBoundsFromBlock(block);
+		if(block instanceof BlockRainCatchmentMesh) {
+			ctRenderer.setRenderBounds(0.0D, BlockRainCatchmentMesh.MIN_Y, 0.0D, 1.0D, BlockRainCatchmentMesh.MAX_Y, 1.0D);
+		} else {
+			ctRenderer.setRenderBounds(0.0D, 0.0D, 0.0D, 1.0D, 1.0D, 1.0D);
+		}
 
 		CTContext.loadContext(world, x, y, z, block);
 		boolean rendered = ctRenderer.renderStandardBlock(block, x, y, z);

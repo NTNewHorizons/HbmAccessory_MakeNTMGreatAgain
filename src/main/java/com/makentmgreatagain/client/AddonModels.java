@@ -839,6 +839,19 @@ public class AddonModels {
 		return loc;
 	}
 
+	/** 地下开采钻（完整复刻 HBM 原版磕头机模型与贴图） */
+	public static final ResourceLocation underground_drill_tex =
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/underground_drill.png");
+	private static IModelCustom undergroundDrill = null;
+
+	public static IModelCustom undergroundDrillModel() {
+		if(undergroundDrill == null) {
+			undergroundDrill = FastObjModel.load(new ResourceLocation(
+					MakeNTMGreatAgain.MODID, "models/machines/underground_drill.obj"));
+		}
+		return undergroundDrill;
+	}
+
 	/** 后台线程异步预解析重型机器 OBJ 的 CPU 网格数据，消除首次打开机器创造栏时的卡顿。 */
 	public static void preparseHeavyModelsCpu() {
 		FastObjModel.preparseAsync(
@@ -875,6 +888,7 @@ public class AddonModels {
 				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/industrial_brewer.obj"),
 				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/air_scrubber.obj"),
 				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/selective_intake.obj"),
+				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/underground_drill.obj"),
 				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/weapons/hero_sword_t1.obj"),
 				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/weapons/hero_sword_t2.obj"),
 				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/weapons/hero_sword_t3.obj"),

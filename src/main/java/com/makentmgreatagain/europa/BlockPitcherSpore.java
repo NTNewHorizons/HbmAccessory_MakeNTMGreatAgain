@@ -70,18 +70,12 @@ public class BlockPitcherSpore extends Block implements ITileEntityProvider {
 		boolean isBonemeal = (held.getItem() == Items.dye && held.getItemDamage() == 15);
 		boolean isFert = (com.hbm.items.ModItems.powder_fertilizer != null
 				&& held.getItem() == com.hbm.items.ModItems.powder_fertilizer);
-		if(!isBonemeal && !isFert) return false;
+		boolean isJinkela = (com.makentmgreatagain.init.ModItems.jinkela != null
+				&& held.getItem() == com.makentmgreatagain.init.ModItems.jinkela);
+		if(!isBonemeal && !isFert && !isJinkela) return false;
 
 		if(!world.isRemote) {
-			int stage = world.getBlockMetadata(x, y, z) & 3;
-			boolean consumed = false;
-			if(stage < 2) {
-				int next = isFert ? 2 : (stage + 1);
-				world.setBlockMetadataWithNotify(x, y, z, next, 2);
-				consumed = true;
-			} else {
-				consumed = tryHatchPitcher(world, x, y, z, player);
-			}
+			boolean consumed = advanceFromFertilizer(world, x, y, z, player, isFert || isJinkela);
 			if(consumed) {
 				if(!player.capabilities.isCreativeMode) {
 					held.stackSize--;
@@ -94,6 +88,17 @@ public class BlockPitcherSpore extends Block implements ITileEntityProvider {
 			}
 		}
 		return true;
+	}
+
+	/** 供右键骨粉/化肥/金坷垃与化肥雾气统一推进孢芽阶段（instantMax 为 true 时直接跳至成熟阶段或尝试孵化）。 */
+	public boolean advanceFromFertilizer(World world, int x, int y, int z, EntityPlayer player, boolean instantMax) {
+		int stage = world.getBlockMetadata(x, y, z) & 3;
+		if(stage < 2) {
+			int next = instantMax ? 2 : (stage + 1);
+			world.setBlockMetadataWithNotify(x, y, z, next, 2);
+			return true;
+		}
+		return tryHatchPitcher(world, x, y, z, player);
 	}
 
 	@Override

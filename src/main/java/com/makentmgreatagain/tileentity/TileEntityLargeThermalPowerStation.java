@@ -43,7 +43,7 @@ import cpw.mods.fml.relauncher.SideOnly;
  * </pre>
  *
  * <h3>槽位</h3>
- * 0 燃料 / 1 灰烬(出) / 2 桶入 / 3 桶出 / 4 流体识别码 / 5,6 升级(槽位保留，暂无运行效果) / 7 电池。
+ * 0 燃料 / 1 灰烬(出) / 2 桶入 / 3 桶出 / 4 流体识别码 / 5,6 升级(槽位保留，暂无运行效果) / 7 电池 / 8 燃料容器(出)。
  */
 public class TileEntityLargeThermalPowerStation extends com.hbm.tileentity.TileEntityMachinePolluting
 		implements IEnergyProviderMK2, IEnergyConnectorMK2, IFluidStandardReceiverMK2,
@@ -51,7 +51,8 @@ public class TileEntityLargeThermalPowerStation extends com.hbm.tileentity.TileE
 
     public static final int SLOT_FUEL = 0, SLOT_ASH = 1, SLOT_BUCKET_IN = 2, SLOT_BUCKET_OUT = 3;
     public static final int SLOT_FLUID_ID = 4, SLOT_UPGRADE_1 = 5, SLOT_UPGRADE_2 = 6, SLOT_BATTERY = 7;
-    public static final int SLOT_COUNT = 8;
+    public static final int SLOT_FUEL_CONTAINER_OUT = 8;
+    public static final int SLOT_COUNT = 9;
     public static final long MAX_POWER = 10_000_000L;
     public static final int MAX_HEAT = 1_000_000, MAX_FLUID = 64_000;
 
@@ -166,13 +167,17 @@ public class TileEntityLargeThermalPowerStation extends com.hbm.tileentity.TileE
             tanks[0].unloadTank(SLOT_BUCKET_IN, SLOT_BUCKET_OUT, slots);
         }
 
-        // 燃料 → 热值（上限封顶，剩余空间不足时不吞燃料）
+        // 燃料 → 热值（上限封顶，剩余空间不足或燃料容器输出槽放不下时不吞燃料）
         ItemStack fuel = slots[SLOT_FUEL];
         int heatValue = getHeatValue(fuel);
         if(heatValue > 0 && heat <= MAX_HEAT - heatValue) {
-            heat += heatValue;
-            fuel.stackSize--;
-            if(fuel.stackSize <= 0) slots[SLOT_FUEL] = null;
+            ItemStack container = getFuelContainer(fuel);
+            if(container == null || canInsertFuelContainer(container)) {
+                heat += heatValue;
+                fuel.stackSize--;
+                if(fuel.stackSize <= 0) slots[SLOT_FUEL] = null;
+                if(container != null) insertFuelContainer(container);
+            }
         }
 
         // 燃烧发电（速度升级提耗热与产量，效率升级只提产量）
@@ -327,6 +332,36 @@ public class TileEntityLargeThermalPowerStation extends com.hbm.tileentity.TileE
         ItemStack soot = DictFrame.fromOne(com.hbm.items.ModItems.powder_ash, EnumAshType.SOOT);
         if(slots[SLOT_ASH] == null) slots[SLOT_ASH] = soot;
         else slots[SLOT_ASH].stackSize++;
+    }
+
+    /** 读取燃料消耗后应返还的空容器（酒瓶、岩浆桶及 Forge/HBM 流体容器燃料）。 */
+    private static ItemStack getFuelContainer(ItemStack fuel) {
+        if(fuel == null || fuel.getItem() == null) return null;
+        if(fuel.getItem().hasContainerItem(fuel)) {
+            ItemStack c = fuel.getItem().getContainerItem(fuel);
+            if(c != null && c.getItem() != null && c.stackSize > 0) return c.copy();
+        }
+        ItemStack empty = com.hbm.inventory.FluidContainerRegistry.getEmptyContainer(fuel);
+        if(empty != null && empty.getItem() != null && empty.stackSize > 0) return empty.copy();
+        return null;
+    }
+
+    private boolean canInsertFuelContainer(ItemStack container) {
+        ItemStack existing = slots[SLOT_FUEL_CONTAINER_OUT];
+        if(existing == null) return true;
+        if(existing.getItem() != container.getItem()) return false;
+        if(existing.getItemDamage() != container.getItemDamage()) return false;
+        if(!ItemStack.areItemStackTagsEqual(existing, container)) return false;
+        return existing.stackSize + container.stackSize <= existing.getMaxStackSize();
+    }
+
+    private void insertFuelContainer(ItemStack container) {
+        ItemStack existing = slots[SLOT_FUEL_CONTAINER_OUT];
+        if(existing == null) {
+            slots[SLOT_FUEL_CONTAINER_OUT] = container.copy();
+        } else {
+            existing.stackSize += container.stackSize;
+        }
     }
 
     /* ========================== 燃烧音效（客户端，火箱式随机噼啪） ========================== */
@@ -515,14 +550,14 @@ public class TileEntityLargeThermalPowerStation extends com.hbm.tileentity.TileE
     /* ========================== 物品 / 自动化 ========================== */
 
     @Override public int[] getAccessibleSlotsFromSide(int side) {
-        return new int[] {SLOT_FUEL, SLOT_ASH, SLOT_BUCKET_IN, SLOT_BUCKET_OUT, SLOT_BATTERY};
+        return new int[] {SLOT_FUEL, SLOT_ASH, SLOT_BUCKET_IN, SLOT_BUCKET_OUT, SLOT_BATTERY, SLOT_FUEL_CONTAINER_OUT};
     }
 
     @Override public boolean isItemValidForSlot(int slot, ItemStack stack) {
         if(stack == null) return false;
         switch(slot) {
         case SLOT_FUEL: return getHeatValue(stack) > 0;
-        case SLOT_ASH: case SLOT_BUCKET_OUT: return false;
+        case SLOT_ASH: case SLOT_BUCKET_OUT: case SLOT_FUEL_CONTAINER_OUT: return false;
         case SLOT_BUCKET_IN:
             return stack.getItem() == com.hbm.items.ModItems.fluid_barrel_infinite
                 || stack.getItem() instanceof api.hbm.fluidmk2.IFillableItem
@@ -540,9 +575,9 @@ public class TileEntityLargeThermalPowerStation extends com.hbm.tileentity.TileE
         }
     }
 
-    /** 漏斗只能抽产出/电池/空桶，不能抽走燃料、识别码、升级 */
+    /** 漏斗只能抽产出/电池/空桶/燃料空容器，不能抽走燃料、识别码、升级 */
     @Override public boolean canExtractItem(int slot, ItemStack stack, int side) {
-        return slot == SLOT_ASH || slot == SLOT_BUCKET_OUT || slot == SLOT_BATTERY;
+        return slot == SLOT_ASH || slot == SLOT_BUCKET_OUT || slot == SLOT_BATTERY || slot == SLOT_FUEL_CONTAINER_OUT;
     }
 
     public void setEnabled(boolean value) {

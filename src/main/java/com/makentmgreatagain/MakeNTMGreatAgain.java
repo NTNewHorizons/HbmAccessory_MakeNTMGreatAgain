@@ -77,7 +77,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 
     public static final String MODID = "makentmgreatagain";
     public static final String NAME = "Make NTM Great Again";
-    public static final String VERSION = "1.0.472_5911-5853H261";
+    public static final String VERSION = "1.0.474_5911-5853H261";
 
     /** 统一用这个 logger 打日志，输出会带上模组名，比 System.out.println 好排查。 */
     public static final Logger LOG = LogManager.getLogger(NAME);
@@ -140,6 +140,8 @@ public class MakeNTMGreatAgain implements IGuiHandler {
     public static final int GUI_INDUSTRIAL_BREWER = 26;
     /** GUI ID：模块化精馏塔 */
     public static final int GUI_DISTILL_TOWER = 27;
+    /** GUI ID：地下开采钻 */
+    public static final int GUI_UNDERGROUND_DRILL = 28;
 
     /** 让 Forge 把"打开 GUI"转发到本模组实例 */
     public void registerGuiHandler() {
@@ -305,6 +307,12 @@ public class MakeNTMGreatAgain implements IGuiHandler {
                         (com.makentmgreatagain.tileentity.TileEntityDistillTower) world.getTileEntity(x, y, z));
             }
         }
+        if(id == GUI_UNDERGROUND_DRILL) {
+            if(world.getTileEntity(x, y, z) instanceof com.makentmgreatagain.tileentity.TileEntityUndergroundDrill) {
+                return new com.makentmgreatagain.container.ContainerUndergroundDrill(player.inventory,
+                        (com.makentmgreatagain.tileentity.TileEntityUndergroundDrill) world.getTileEntity(x, y, z));
+            }
+        }
         return null;
     }
 
@@ -427,6 +435,11 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 				if(recipeClassName.equals("CombinationRecipes")) {
 					ModRecipes.addSulfurCombinationRecipe();// 复式炼焦炉：硫粉 → 二氧化硫
 				}
+				if(recipeClassName.equals("RotaryFurnaceRecipes")) {
+					ModRecipes.addRotarySteelRecipe();// 回转炉批量炼钢：8 铁锭 + 2 任意碳 + 1 助熔剂 + 液氧
+					ModRecipes.addRotaryExpansionRecipes();// 回转炉扩展：主流金属气基还原增产 + 中后期合金直浇
+					ModRecipes.addZircaloyTiRotaryRecipes();// 锆钛耐蚀合金回转炉专属双配方（吹氧 6 锭 / 无流体 4 锭）
+				}
 				if(recipeClassName.equals("PyroOvenRecipes")) {
 					ModRecipes.addSulfurPyroRecipe();// 二氧化硫
 					ScheeliteRecipes.addPyroOvenRecipes();// 三氧化钨、钨粉、白砷
@@ -445,7 +458,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 				if(recipeClassName.equals("ChemicalPlantRecipes")) {
 					ModRecipes.addBaltFireRecipe();
 					ModRecipes.addAceticAcidRecipe();
-					ModRecipes.addSyntheticEthanolRecipes();// 工业合成乙醇：乙烯水合(简单)+合成气两步(难)
+					ModRecipes.addSyntheticEthanolRecipes();// 工业合成乙醇：合成气两步法
 					ModRecipes.addEthylAcetateRecipe();
 					ModRecipes.addPropyleneOxideRecipes();// 环氧丙烷、高性能溶剂、有机溶剂、冷却液、聚合物锭、硬质塑料锭
 					ModRecipes.addHeavyOilChemicalRecipes();// 润滑油、沥青、高纯炭黑
@@ -502,7 +515,10 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 					ModRecipes.addSeabedHydrometChemicalRecipes();// 核蚀海床岩 4 步湿法冶金提锶与伴生核素/稀土线
 					ModRecipes.addHaloniterChemicalRecipes();// 卤硝岩水洗与氢氟酸增产线
 					ModRecipes.addRedPhosphorusChemicalRecipes();// 红磷下游化工：磷酸 / 高产TBP / NPK复合肥 / 气封白磷
+					ModRecipes.addJinkelaChemicalRecipe();// 金坷垃（袋装化肥）
+					com.makentmgreatagain.recipes.GiantFloraRecipes.addChemicalPlantRecipes();// 金坷垃巨型 HBM 植物高阶化工线
 					ModRecipes.addAlexandriteChemicalRecipes();// 亚历山大光敏相变砖（氢氟酸蚀晶 + 石棉混凝土 + 红石 → 16 相变砖 + 液氢）
+					ModRecipes.addXenCrystalChemicalRecipe();// 稳定X晶体 + 高性能溶剂 → 35% 不稳态X晶体
 					ModRecipes.addSyntheticAirChemicalRecipe();// 人工压缩空气（400 mB 液氮 + 100 mB 液氧 → 5000 mB 压缩空气）
 					com.makentmgreatagain.recipes.VolcanicSinterRecipes.addChemicalPlantRecipes();// 火山凝晶矿多段湿法闭环
 
@@ -545,13 +561,14 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 				if(recipeClassName.equals("MixerRecipes")) {
 					ModRecipes.addSaltWaterMixerRecipe();// 需要 dustSalt，没有就自动跳过
 					ModRecipes.addHCLMixerRecipe();
-					ModRecipes.addSyntheticEthanolMixerRecipes();// 乙烯水合/甲醇羰基化/乙酸加氢，与化工厂同配比
+					ModRecipes.addSyntheticEthanolMixerRecipes();// 甲醇羰基化/乙酸加氢，与化工厂同配比
 					ModRecipes.addChemicalPlantMixerRecipes();// 化工厂单流体产物路线
 					ModRecipes.addLimestoneMixerRecipes();// 石灰石下游：盐酸制氯化钙液 / 水调钙溶液
 					ModRecipes.addWoodMashMixerRecipe();// 木质浆料
 					ModRecipes.addCoreLineVanillaRecipes();// 地核线：原浆+盐酸→钴料液（幂等put）
 					ModRecipes.addEuropaFishXPJuiceMixerRecipes();// 欧罗巴四鱼氢氟酸萃取经验汁（搅拌机，追加合并）
 					ModRecipes.addSyntheticAirMixerRecipe();// 人工压缩空气（搅拌机：400 mB 液氮 + 100 mB 液氧 → 5000 mB 压缩空气）
+					ModRecipes.addRedPhosphorusMixerRecipes();// 红磷+水+液氧 → 磷酸（搅拌机，与化工厂同配比）
 					com.makentmgreatagain.europa.EuropaSaveRecipeController.onRecipesReloaded(recipeClassName);
 				}
 				if(recipeClassName.equals("CrystallizerRecipes")) {
@@ -562,6 +579,10 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 					ModRecipes.addXenCrystalAcidRecipe();// 稳定X晶体+经验汁→人造X晶体
 					ModRecipes.addXenCrystalSILEXRecipe();// 稳定X晶体+可见光→概率分离
 					ModRecipes.addTc388CrystallizerRecipe();// 六氟化Tc-388 结晶为 Tc-388 粉
+					com.makentmgreatagain.recipes.GiantFloraRecipes.addCrystallizerRecipes();// 金坷垃巨型 HBM 植物结晶提取
+				}
+				if(recipeClassName.equals("LiquefactionRecipes")) {
+					com.makentmgreatagain.recipes.GiantFloraRecipes.addLiquefactionRecipes();// 金坷垃巨型 HBM 植物液化抽提
 				}
 				if(recipeClassName.equals("ShredderRecipes")) {
 					ModRecipes.addGraphiteShredderRecipe();
@@ -577,6 +598,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 					ModRecipes.addEuropaWildlifeProcessingRecipes();
 					ModRecipes.addSeabedHydrometShredderRecipe();// 核蚀海床岩粉碎 → 核蚀海床岩粉×2
 					ModRecipes.addHaloniterShredderRecipe();// 卤硝岩粉碎 → 硝石粉×3
+					com.makentmgreatagain.recipes.GiantFloraRecipes.addShredderRecipes();// 金坷垃巨型 HBM 植物粉碎拆解
 					com.makentmgreatagain.europa.EuropaSaveRecipeController.onRecipesReloaded(recipeClassName);
 				}
 				if(recipeClassName.equals("PressRecipes")) {
@@ -623,6 +645,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 				ModRecipes.addGasTurbineAssemblyRecipe(); // 工业燃气轮机
 				ModRecipes.addThermalStationAssemblyRecipe(); // 大型火力发电站
 				ModRecipes.addIndustrialCultivationStationAssemblyRecipe(); // 工业种植站
+				ModRecipes.addFertilizerBombAssemblyRecipe(); // 催熟炸弹
 				ModRecipes.addSupercriticalMHDAssemblyRecipe(); // 超临界磁流体膨胀发电机
 				ModRecipes.addBat9000AssemblyRecipe();    // 大型储罐
 				ModRecipes.addElectrolyzerRebornAssemblyRecipe(); // 小型电解机
@@ -649,6 +672,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 				ModRecipes.addIndustrialBrewerAssemblyRecipe();    // 工业酿造机
 				ModRecipes.addHeatRecoverySteamGeneratorAssemblyRecipe(); // 余热锅炉
 				ModRecipes.addExhaustTreatmentUnitAssemblyRecipe();       // 尾气处理装置
+				ModRecipes.addZircaloyTiAssemblyRecipes();                // 锆钛耐蚀电弧电极与热工耗材高产配方
 				}
 				// ===== 铂细线替代（金/铅细线 → 铂细线，产出翻倍，原配方保留）=====
 				// 这三台机器要挂监听器，否则玩家删掉 config/hbmRecipes 的 json 后
@@ -672,10 +696,14 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 				if(recipeClassName.equals("CompressorRecipes")) {
 					ModRecipes.addHighEnergyGasCompressorRecipes(); // 液化高能天然气
 				}
+				if(recipeClassName.equals("BreederRecipes")) {
+					ModRecipes.addXenCrystalBreederRecipe(); // 稳定X晶体 → 不稳态X晶体（增殖反应堆）
+				}
 				if(recipeClassName.equals("OutgasserRecipes")) {
 					ModRecipes.removeThoriumFuelOutgasserRecipes(); // 钍232→钍燃料棒已按用户要求删除
 					ModRecipes.addErbiumTargetOutgasserRecipes(); // 铒中子靶 RBMK 辐照通道活化
 					ModRecipes.addLapisOutgasserRecipes(); // 青金石矿辞中子通量增殖经验汁
+					ModRecipes.addXenCrystalOutgasserRecipe(); // 稳定X晶体 → 不稳态X晶体（RBMK 辐照通道 / 聚变增殖舱）
 				}
 				if(recipeClassName.equals("ExposureChamberRecipes")) {
 					ModRecipes.addErbiumTargetExposureRecipes(); // 铒中子靶辐照舱批量活化（1胶囊→8靶）

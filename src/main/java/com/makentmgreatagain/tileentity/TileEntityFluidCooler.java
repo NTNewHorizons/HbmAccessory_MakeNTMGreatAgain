@@ -9,6 +9,7 @@ import com.hbm.inventory.fluid.trait.FT_Heatable;
 import com.hbm.items.machine.IItemFluidIdentifier;
 import com.hbm.tileentity.TileEntityMachineBase;
 import com.hbm.tileentity.TilePort.PortDef;
+import com.makentmgreatagain.init.ModAchievements;
 import com.makentmgreatagain.recipes.FluidCoolerRecipes;
 
 import api.hbm.fluidmk2.IFluidStandardTransceiverMK2;
@@ -296,6 +297,12 @@ public class TileEntityFluidCooler extends TileEntityMachineBase implements IFlu
 		this.isOn = true;
 		this.lastRate = consumed;
 		this.markChanged();
+
+		// 「物理学不存在了」：每 2 秒检查一次并给 24 格内玩家解锁（同时突破热一与热二的流体冷却机）
+		if(this.worldObj != null && (this.worldObj.getTotalWorldTime() % 40L) == 0L) {
+			ModAchievements.unlockNearby(this.worldObj, this.xCoord + 0.5D, this.yCoord + 0.5D, this.zCoord + 0.5D,
+					24.0D, ModAchievements.physics_gone);
+		}
 	}
 
 	/* ---- 端口 ---- */

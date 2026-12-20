@@ -33,11 +33,14 @@ public final class MNGAArmorStats {
     private MNGAArmorStats() { }
 
     /**
-     * 全套辐射抗性系数，减伤 = 1 - 10^(-res)：0.75 → 82.2%，介于黄防化服 0.6 与红防化服 1.0 之间。
-     * 全模组只此一处来源：不要在 ModItems 里再叠 {@code ArmorFSB.setRadResist()}，
-     * 那条路写的是 HazmatRegistry.external，和这里直注册同一批物品会互相覆盖、结果看加载顺序。
+     * 高强度碳化钨全套辐射抗性系数，减伤 = 1 - 10^(-res)：1.20 → 93.7%，跨入准动力重甲档。
      */
-    public static final double CT_RAD = 0.75D;
+    public static final double CT_RAD = 1.20D;
+
+    /**
+     * 锆钛耐蚀合金全套辐射抗性系数：0.45 → 约 64.5%，介于钛甲(0.045)与黄防化服(0.60)之间。
+     */
+    public static final double ZIRCALOY_TI_RAD = 0.45D;
 
     /**
      * 高级合金全套辐射抗性系数：0.06 → 约 12.9%，略高于钢/钛护甲的 0.045 (~10%)，
@@ -54,6 +57,7 @@ public final class MNGAArmorStats {
     /** 由 CommonProxy.postInit 调用，只调用一次。 */
     public static void register() {
         registerAlloyReborn();
+        registerZircaloyTi();
         registerCobaltTungsten();
         registerHelicopter();
     }
@@ -84,6 +88,42 @@ public final class MNGAArmorStats {
     }
 
     /**
+     * 锆钛耐蚀合金护甲四件：轻量化防火耐酸中甲（高于高级合金/钛甲，低于高强度碳化钨）。
+     * 全套辐射抗性 0.45（约 64.5% 减免），擅长防火耐蚀与中阶防爆。
+     */
+    private static void registerZircaloyTi() {
+        HazmatRegistry.registerHazmat(ModItems.zircaloy_ti_helmet, ZIRCALOY_TI_RAD * HazmatRegistry.helmet);
+        HazmatRegistry.registerHazmat(ModItems.zircaloy_ti_plate, ZIRCALOY_TI_RAD * HazmatRegistry.chest);
+        HazmatRegistry.registerHazmat(ModItems.zircaloy_ti_legs, ZIRCALOY_TI_RAD * HazmatRegistry.legs);
+        HazmatRegistry.registerHazmat(ModItems.zircaloy_ti_boots, ZIRCALOY_TI_RAD * HazmatRegistry.boots);
+
+        DamageResistanceHandler.itemStats.put(ModItems.zircaloy_ti_helmet, new ResistanceStats()
+                .addCategory(DamageResistanceHandler.CATEGORY_PHYSICAL, 0.5F, 0.03F)
+                .addCategory(DamageResistanceHandler.CATEGORY_FIRE, 0.5F, 0.05F));
+        DamageResistanceHandler.itemStats.put(ModItems.zircaloy_ti_plate, new ResistanceStats()
+                .addCategory(DamageResistanceHandler.CATEGORY_PHYSICAL, 1.0F, 0.06F)
+                .addCategory(DamageResistanceHandler.CATEGORY_FIRE, 1.0F, 0.10F));
+        DamageResistanceHandler.itemStats.put(ModItems.zircaloy_ti_legs, new ResistanceStats()
+                .addCategory(DamageResistanceHandler.CATEGORY_PHYSICAL, 0.75F, 0.05F)
+                .addCategory(DamageResistanceHandler.CATEGORY_FIRE, 0.75F, 0.08F));
+        DamageResistanceHandler.itemStats.put(ModItems.zircaloy_ti_boots, new ResistanceStats()
+                .addCategory(DamageResistanceHandler.CATEGORY_PHYSICAL, 0.5F, 0.03F)
+                .addCategory(DamageResistanceHandler.CATEGORY_FIRE, 0.5F, 0.05F));
+
+        DamageResistanceHandler.registerSet(
+                ModItems.zircaloy_ti_helmet,
+                ModItems.zircaloy_ti_plate,
+                ModItems.zircaloy_ti_legs,
+                ModItems.zircaloy_ti_boots,
+                new ResistanceStats()
+                        .addCategory(DamageResistanceHandler.CATEGORY_PHYSICAL, 2.5F, 0.25F)
+                        .addCategory(DamageResistanceHandler.CATEGORY_EXPLOSION, 2.0F, 0.18F)
+                        .addCategory(DamageResistanceHandler.CATEGORY_FIRE, 3.0F, 0.40F)
+                        .addExact(DamageSource.fall.damageType, 2.0F, 0.12F)
+                        .setOther(0.5F, 0.08F));
+    }
+
+    /**
      * 耐摔合金全套：只灌辐射全免。
      *
      * <p>不注册任何 DT/DR —— 本套的免伤是在 {@code HelicopterArmorHandler} 里
@@ -110,28 +150,27 @@ public final class MNGAArmorStats {
         HazmatRegistry.registerHazmat(ModItems.cobalt_tungsten_legs, CT_RAD * HazmatRegistry.legs);
         HazmatRegistry.registerHazmat(ModItems.cobalt_tungsten_boots, CT_RAD * HazmatRegistry.boots);
 
-        // 单件：DT / DR。碳化钨是硬质合金，抗动能不抗爆，所以只加 PHYS
+        // 单件：DT / DR（准动力工程重甲档）
         DamageResistanceHandler.itemStats.put(ModItems.cobalt_tungsten_helmet, new ResistanceStats()
-                .addCategory(DamageResistanceHandler.CATEGORY_PHYSICAL, 1F, 0.05F));
+                .addCategory(DamageResistanceHandler.CATEGORY_PHYSICAL, 1.5F, 0.06F));
         DamageResistanceHandler.itemStats.put(ModItems.cobalt_tungsten_plate, new ResistanceStats()
-                .addCategory(DamageResistanceHandler.CATEGORY_PHYSICAL, 2F, 0.10F));
+                .addCategory(DamageResistanceHandler.CATEGORY_PHYSICAL, 3.0F, 0.12F));
         DamageResistanceHandler.itemStats.put(ModItems.cobalt_tungsten_legs, new ResistanceStats()
-                .addCategory(DamageResistanceHandler.CATEGORY_PHYSICAL, 1F, 0.10F));
+                .addCategory(DamageResistanceHandler.CATEGORY_PHYSICAL, 2.0F, 0.10F));
         DamageResistanceHandler.itemStats.put(ModItems.cobalt_tungsten_boots, new ResistanceStats()
-                .addCategory(DamageResistanceHandler.CATEGORY_PHYSICAL, 1F, 0.05F));
+                .addCategory(DamageResistanceHandler.CATEGORY_PHYSICAL, 1.5F, 0.06F));
 
-        // 全套：DT / DR。对照 HBM 档位（钢 2/0.10、星辰 3/0.25、防化 5/0.5），这里 PHYS 累计 7/0.40；
-        // exact fall 是「重甲摔不死」，other 10% 是保底通用减伤
+        // 全套：DT / DR（准动力工程重甲档：强物理 + 强防爆 + 高耐热 + 重甲防摔）
         DamageResistanceHandler.registerSet(
                 ModItems.cobalt_tungsten_helmet,
                 ModItems.cobalt_tungsten_plate,
                 ModItems.cobalt_tungsten_legs,
                 ModItems.cobalt_tungsten_boots,
                 new ResistanceStats()
-                        .addCategory(DamageResistanceHandler.CATEGORY_PHYSICAL, 4F, 0.45F)
-                        .addCategory(DamageResistanceHandler.CATEGORY_EXPLOSION, 2F, 0.20F)
-                        .addCategory(DamageResistanceHandler.CATEGORY_FIRE, 1F, 0.20F)
-                        .addExact(DamageSource.fall.damageType, 3F, 0.15F)
-                        .setOther(1F, 0.10F));
+                        .addCategory(DamageResistanceHandler.CATEGORY_PHYSICAL, 6.0F, 0.55F)
+                        .addCategory(DamageResistanceHandler.CATEGORY_EXPLOSION, 4.0F, 0.35F)
+                        .addCategory(DamageResistanceHandler.CATEGORY_FIRE, 3.0F, 0.40F)
+                        .addExact(DamageSource.fall.damageType, 5.0F, 0.30F)
+                        .setOther(2.0F, 0.15F));
     }
 }

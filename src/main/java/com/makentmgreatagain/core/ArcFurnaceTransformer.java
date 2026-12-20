@@ -66,7 +66,14 @@ public class ArcFurnaceTransformer implements IClassTransformer {
 				FieldInsnNode f = (FieldInsnNode) insn;
 				// 只匹配 owner + 字段名，不匹配描述符：这样混淆前后都能命中
 				if (!f.owner.equals("com/hbm/items/ModItems")) continue;
-				if (!f.name.equals("arc_electrode")) continue;
+				String hookMethod;
+				if (f.name.equals("arc_electrode")) {
+					hookMethod = "isArcElectrode";
+				} else if (f.name.equals("arc_electrode_burnt")) {
+					hookMethod = "isBurntArcElectrode";
+				} else {
+					continue;
+				}
 
 				AbstractInsnNode next = f.getNext();
 				if (next == null) continue;
@@ -76,7 +83,7 @@ public class ArcFurnaceTransformer implements IClassTransformer {
 				JumpInsnNode jump = (JumpInsnNode) next;
 
 				m.instructions.set(f, new MethodInsnNode(Opcodes.INVOKESTATIC, HOOK,
-					"isArcElectrode", "(Ljava/lang/Object;)Z", false));
+					hookMethod, "(Ljava/lang/Object;)Z", false));
 				m.instructions.set(jump, new JumpInsnNode(
 					op == Opcodes.IF_ACMPEQ ? Opcodes.IFNE : Opcodes.IFEQ, jump.label));
 				count++;
@@ -94,11 +101,11 @@ public class ArcFurnaceTransformer implements IClassTransformer {
 		return writer.toByteArray();
 	}
 
-	/** 规则二：damage() 开头插入 if (hook.isCmbElectrode(stack)) return false; */
+	/** 规则二：damage() 开头插入 int r = hook.damageCustomElectrode(stack); if (r >= 0) return r != 0; */
 	private byte[] patchDamage(byte[] bytes) {
 		ClassReader reader = new ClassReader(bytes);
 		ClassNode node = new ClassNode();
-		reader.accept(node, 0);
+		reader.accept(node, ClassReader.EXPAND_FRAMES);
 
 		boolean done = false;
 		for (MethodNode m : node.methods) {
@@ -117,13 +124,12 @@ public class ArcFurnaceTransformer implements IClassTransformer {
 			InsnList ins = new InsnList();
 			ins.add(new VarInsnNode(Opcodes.ALOAD, 0));
 			ins.add(new MethodInsnNode(Opcodes.INVOKESTATIC, HOOK,
-				"isCmbElectrode", "(Ljava/lang/Object;)Z", false));
-			ins.add(new JumpInsnNode(Opcodes.IFEQ, cont));
-			ins.add(new InsnNode(Opcodes.ICONST_0));
+				"damageCustomElectrode", "(Ljava/lang/Object;)I", false));
+			ins.add(new InsnNode(Opcodes.DUP));
+			ins.add(new JumpInsnNode(Opcodes.IFLT, cont));
 			ins.add(new InsnNode(Opcodes.IRETURN));
 			ins.add(cont);
-			// 跳转目标的帧 = 方法入口帧（局部变量未变、栈为空）
-			ins.add(new FrameNode(Opcodes.F_SAME, 0, null, 0, null));
+			ins.add(new InsnNode(Opcodes.POP));
 
 			m.instructions.insertBefore(first, ins);
 			done = true;
@@ -131,12 +137,12 @@ public class ArcFurnaceTransformer implements IClassTransformer {
 		}
 
 		if (!done) {
-			System.out.println("[MakeNTMGreatAgain] 警告: 未找到 ItemArcElectrode.damage，CMB 电极会有耐久");
+			System.out.println("[MakeNTMGreatAgain] 警告: 未找到 ItemArcElectrode.damage，自定义电极耐久补丁未生效");
 			return bytes;
 		}
-		System.out.println("[MakeNTMGreatAgain] ItemArcElectrode.damage 已短路，CMB 电极无耐久");
+		System.out.println("[MakeNTMGreatAgain] ItemArcElectrode.damage 已挂载自定义电极耐久分发（CMB 无损 / 锆钛 1000 耐久）");
 
-		ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
+		ClassWriter writer = newSafeFrameWriter(reader);
 		node.accept(writer);
 		return writer.toByteArray();
 	}
@@ -218,11 +224,27 @@ public class ArcFurnaceTransformer implements IClassTransformer {
 		boolean patchedExtract = false;
 		boolean patchedCollect = false;
 		boolean patchedAvailable = false;
+		boolean patchedProcess = false;
 
 		for (MethodNode m : node.methods) {
 			org.objectweb.asm.Type[] args = org.objectweb.asm.Type.getArgumentTypes(m.desc);
 			boolean returnsBool = m.desc.endsWith(")Z");
 			boolean returnsObj = org.objectweb.asm.Type.getReturnType(m.desc).getSort() == org.objectweb.asm.Type.OBJECT;
+
+			if (!patchedProcess && m.name.equals("process") && m.desc.equals("()V")) {
+				ListIterator<AbstractInsnNode> pit = m.instructions.iterator();
+				while (pit.hasNext()) {
+					AbstractInsnNode pi = pit.next();
+					if (pi.getOpcode() == Opcodes.RETURN) {
+						InsnList pins = new InsnList();
+						pins.add(new VarInsnNode(Opcodes.ALOAD, 0));
+						pins.add(new MethodInsnNode(Opcodes.INVOKESTATIC, HOOK,
+							"convertBurntElectrodes", "(Ljava/lang/Object;)V", false));
+						m.instructions.insertBefore(pi, pins);
+						patchedProcess = true;
+					}
+				}
+			}
 
 			AbstractInsnNode first = m.instructions.getFirst();
 			while (first != null && (first instanceof LabelNode || first instanceof LineNumberNode)) {
@@ -324,14 +346,14 @@ public class ArcFurnaceTransformer implements IClassTransformer {
 			}
 		}
 
-		if (!patchedHasIng && !patchedValid && !patchedInsert && !patchedExtract && !patchedCollect && !patchedAvailable) {
-			System.out.println("[MakeNTMGreatAgain] 警告: TileEntityMachineArcFurnaceLarge 未命中任何剑胚入槽/原料补丁");
+		if (!patchedHasIng && !patchedValid && !patchedInsert && !patchedExtract && !patchedCollect && !patchedAvailable && !patchedProcess) {
+			System.out.println("[MakeNTMGreatAgain] 警告: TileEntityMachineArcFurnaceLarge 未命中任何剑胚/电极补丁");
 			return bytes;
 		}
-		System.out.println("[MakeNTMGreatAgain] TileEntityMachineArcFurnaceLarge 剑胚补丁: hasIngredients="
+		System.out.println("[MakeNTMGreatAgain] TileEntityMachineArcFurnaceLarge 补丁: hasIngredients="
 				+ patchedHasIng + ", isItemValidForSlot=" + patchedValid + ", canInsertItem=" + patchedInsert
 				+ ", canExtractItem=" + patchedExtract + ", collectRequested=" + patchedCollect
-				+ ", getAvailableItemFromSlot=" + patchedAvailable);
+				+ ", getAvailableItemFromSlot=" + patchedAvailable + ", process=" + patchedProcess);
 
 		ClassWriter writer = newSafeFrameWriter(reader);
 		node.accept(writer);

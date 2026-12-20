@@ -491,6 +491,13 @@ public final class ForgeMaterialRegistry {
 				com.makentmgreatagain.init.ModItems.ingot_peek,
 				com.makentmgreatagain.init.ModItems.powder_peek);
 
+		// 锆钛耐蚀合金：3 阶热工耐蚀中坚材料，补齐钢/钛与 4 阶碳化钨之间的空档
+		reg(new MaterialSpec("zircaloy_ti", "Zircaloy-Ti", 0x5B9E98, 1680F, 3,
+				4100F, 34.0F, 0.10F, 0.24F, 1.52F, 1.32F, DamageAffinity.FIRE, 0.42F),
+				new String[] { "ingotZircaloyTi", "dustZircaloyTi" },
+				com.makentmgreatagain.init.ModItems.ingot_zircaloy_ti,
+				com.makentmgreatagain.init.ModItems.powder_zircaloy_ti);
+
 		// ================= Tier 4 (4 阶：铀铁合金锻造砧) =================
 		reg(new MaterialSpec("ferrouranium", "Ferrouranium", 0x628A62, 1560F, 4,
 				4200F, 38.0F, -0.05F, 0.26F, 1.45F, 1.02F, DamageAffinity.RADIATION, 0.50F),

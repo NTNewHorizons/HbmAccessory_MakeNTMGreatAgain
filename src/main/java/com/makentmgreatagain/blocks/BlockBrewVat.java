@@ -34,6 +34,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.client.renderer.texture.IIconRegister;
+import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.init.Blocks;
@@ -98,6 +99,18 @@ public class BlockBrewVat extends BlockContainer implements ILookOverlay, IToolt
 	}
 
 	@Override
+	public void onBlockPlacedBy(World world, int x, int y, int z, EntityLivingBase placer, ItemStack stack) {
+		super.onBlockPlacedBy(world, x, y, z, placer, stack);
+		if(world == null || world.isRemote || !(placer instanceof EntityPlayer)) return;
+		TileEntity t = world.getTileEntity(x, y, z);
+		if(t instanceof TileEntityBrewVat) {
+			TileEntityBrewVat vat = (TileEntityBrewVat) t;
+			vat.bindOwner((EntityPlayer) placer);
+			vat.sync();
+		}
+	}
+
+	@Override
 	public int getRenderType() {
 		return -1;
 	}
@@ -154,6 +167,27 @@ public class BlockBrewVat extends BlockContainer implements ILookOverlay, IToolt
 		TileEntity t = world.getTileEntity(x, y, z);
 		if(!(t instanceof TileEntityBrewVat)) return false;
 		TileEntityBrewVat te = (TileEntityBrewVat) t;
+
+		// Shift 右键：主人锁定 / 解锁酒桶；旧存档无主酒桶由当前玩家认领
+		if(player.isSneaking()) {
+			if(!te.hasOwner()) {
+				te.bindOwner(player);
+			}
+			if(!te.isOwner(player)) {
+				te.notifyOwned(player);
+				return true;
+			}
+			te.locked = !te.locked;
+			te.sync();
+			return true;
+		}
+
+		// 解锁状态下其他玩家仍可正常使用；锁定后非主人的一切交互都拒绝
+		if(te.locked && te.hasOwner() && !te.isOwner(player)) {
+			te.notifyOwned(player);
+			return true;
+		}
+
 		ItemStack held = player.getCurrentEquippedItem();
 
 		// 空手右键：盖上 / 掀开桶盖（绝不清空酒液）
@@ -389,6 +423,12 @@ public class BlockBrewVat extends BlockContainer implements ILookOverlay, IToolt
 		int bottles = te.fillMb / TileEntityBrewVat.BOTTLE_MB;
 		lines.add(EnumChatFormatting.AQUA + I18nUtil.resolveKey("mnga.vat.hud.volume",
 				te.fillMb, TileEntityBrewVat.MAX_CAPACITY, bottles, TileEntityBrewVat.MAX_CAPACITY / TileEntityBrewVat.BOTTLE_MB));
+		if(te.hasOwner()) {
+			lines.add(EnumChatFormatting.GRAY + I18nUtil.resolveKey("mnga.vat.hud.owner", te.ownerName));
+		}
+		if(te.locked) {
+			lines.add(EnumChatFormatting.RED + I18nUtil.resolveKey("mnga.vat.hud.locked"));
+		}
 
 		if(vatMaterial == VatMaterial.ICE) {
 			if(te.meltHeatCounter > 0 || te.isIceVatMelting()) {

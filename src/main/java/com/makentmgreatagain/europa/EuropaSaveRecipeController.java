@@ -462,7 +462,7 @@ public final class EuropaSaveRecipeController {
 		registerChem(inst, CHEM_BULK_MELT_PACKED_ICE, new GenericRecipe(CHEM_BULK_MELT_PACKED_ICE)
 				.setupNamed(40, 200)
 				.setIcon(ItemFluidIcon.make(Fluids.WATER, 8_000))
-				.inputItems(new ComparableStack(Blocks.packed_ice, 8))
+				.inputItems(new ComparableStack(Blocks.packed_ice, 4))
 				.inputFluids(new FluidStack(Fluids.STEAM, 200))
 				.outputFluids(new FluidStack(Fluids.WATER, 8_000)));
 
@@ -670,7 +670,7 @@ public final class EuropaSaveRecipeController {
 				new ComparableStack(Blocks.ice, 8)));
 		waterList.add(new EuropaMixerRecipe(8_000, 40,
 				new FluidStack(Fluids.STEAM, 200), null,
-				new ComparableStack(Blocks.packed_ice, 8)));
+				new ComparableStack(Blocks.packed_ice, 4)));
 		waterList.add(new EuropaMixerRecipe(4_000, 40,
 				new FluidStack(Fluids.STEAM, 200), null,
 				new ComparableStack(Blocks.snow, 8)));

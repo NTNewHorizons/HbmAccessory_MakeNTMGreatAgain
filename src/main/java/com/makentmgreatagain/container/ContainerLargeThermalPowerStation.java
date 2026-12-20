@@ -20,6 +20,7 @@ public class ContainerLargeThermalPowerStation extends Container {
         addSlotToContainer(new MachineSlot(te, TileEntityLargeThermalPowerStation.SLOT_UPGRADE_1, 92, 71, true));
         addSlotToContainer(new MachineSlot(te, TileEntityLargeThermalPowerStation.SLOT_UPGRADE_2, 116, 71, true));
         addSlotToContainer(new MachineSlot(te, TileEntityLargeThermalPowerStation.SLOT_BATTERY, 152, 71, true));
+        addSlotToContainer(new MachineSlot(te, TileEntityLargeThermalPowerStation.SLOT_FUEL_CONTAINER_OUT, 9, 38, false));
         for(int row = 0; row < 3; row++)
             for(int col = 0; col < 9; col++)
                 addSlotToContainer(new Slot(player, col + row * 9 + 9, 8 + col * 18, 121 + row * 18));

@@ -13,6 +13,7 @@ import com.hbm.inventory.fluid.Fluids;
 import com.hbm.inventory.fluid.tank.FluidTank;
 import com.hbm.items.ItemEnums;
 import com.hbm.items.ModItems;
+import com.makentmgreatagain.blocks.BlockGiantHbmFlora;
 import com.makentmgreatagain.init.ModFluids;
 
 import net.minecraft.init.Blocks;
@@ -475,6 +476,106 @@ public final class IndustrialFermenterRecipes {
 						null, null,
 						new FluidStack(Fluids.XPJUICE, 200), null,
 						200, 150L);
+			}
+		}
+
+		// ==================== 9. 金坷垃巨型 HBM 植物高浓缩发酵线 ====================
+		net.minecraft.block.Block gStem = com.makentmgreatagain.init.ModBlocks.giant_plant_stem;
+		net.minecraft.block.Block gCanopy = com.makentmgreatagain.init.ModBlocks.giant_plant_canopy;
+		if(gStem != null && gCanopy != null) {
+			// 巨型大麻纤维茎 + 硫酸 → 纸 + 麻绳 + 高倍木浆 + 甲醇（超强无木制浆线）
+			if(ModFluids.WOOD_MASH.type != null && ModFluids.METHANOL.type != null) {
+				add(new ItemStack(gStem, 4, BlockGiantHbmFlora.STEM_HEMP),
+						new FluidStack(Fluids.SULFURIC_ACID, 1000),
+						new ItemStack(Items.paper, 8),
+						new ItemStack(ModItems.plant_item, 4, ItemEnums.EnumPlantType.ROPE.ordinal()),
+						new FluidStack(ModFluids.WOOD_MASH.type, 3200),
+						new FluidStack(ModFluids.METHANOL.type, 1200),
+						260, 180L);
+			}
+			// 巨型大麻叶簇（纯固体）→ 生物质 + 高产生物原油 + 乙醇
+			if(ModFluids.BIO_CRUDE.type != null) {
+				add(new ItemStack(gCanopy, 6, BlockGiantHbmFlora.CANOPY_HEMP), null,
+						new ItemStack(ModItems.biomass, 6), null,
+						new FluidStack(ModFluids.BIO_CRUDE.type, 2400),
+						new FluidStack(Fluids.ETHANOL, 1200),
+						240, 150L);
+			}
+
+			// 巨型芥子柳垂叶 + 高性能溶剂 → 3×镉粉 + 生物质 + 沼气（生物浸出提镉）
+			if(ModItems.powder_cadmium != null) {
+				add(new ItemStack(gCanopy, 4, BlockGiantHbmFlora.CANOPY_WILLOW),
+						new FluidStack(Fluids.RADIOSOLVENT, 500),
+						new ItemStack(ModItems.powder_cadmium, 3),
+						new ItemStack(ModItems.biomass, 1),
+						new FluidStack(Fluids.BIOGAS, 600), null,
+						220, 170L);
+
+				// 巨型芥子柳赤干 + 水 → 锯末 + 镉粉 + 木油 + 沼气
+				add(new ItemStack(gStem, 4, BlockGiantHbmFlora.STEM_WILLOW),
+						new FluidStack(Fluids.WATER, 1000),
+						new ItemStack(ModItems.powder_sawdust, 6),
+						new ItemStack(ModItems.powder_cadmium, 2),
+						new FluidStack(Fluids.WOODOIL, 2400),
+						new FluidStack(Fluids.BIOGAS, 800),
+						260, 170L);
+			}
+
+			// 巨型烟草阔叶 + 水 → 工业肥料 + 烟叶 + 高产氨 + 沼气（高效氨氮回收闭环）
+			if(ModFluids.AMMONIA.type != null) {
+				add(new ItemStack(gCanopy, 4, BlockGiantHbmFlora.CANOPY_TOBACCO),
+						new FluidStack(Fluids.WATER, 1000),
+						new ItemStack(ModItems.powder_fertilizer, 8),
+						new ItemStack(ModItems.plant_item, 8, ItemEnums.EnumPlantType.TOBACCO.ordinal()),
+						new FluidStack(ModFluids.AMMONIA.type, 1600),
+						new FluidStack(Fluids.BIOGAS, 1000),
+						220, 150L);
+			}
+			// 巨型烟草主茎 + 乙醇 → 生物质 + 木油 + 乙酸
+			if(ModFluids.ACETIC_ACID.type != null) {
+				add(new ItemStack(gStem, 4, BlockGiantHbmFlora.STEM_TOBACCO),
+						new FluidStack(Fluids.ETHANOL, 500),
+						new ItemStack(ModItems.biomass, 4), null,
+						new FluidStack(Fluids.WOODOIL, 1600),
+						new FluidStack(ModFluids.ACETIC_ACID.type, 1400),
+						240, 160L);
+			}
+
+			// 巨型毛地黄紫铃瓣 + 水 → 草药丸 + 生命营养液 + 乙醇
+			if(ModItems.pill_herbal != null) {
+				add(new ItemStack(gCanopy, 4, BlockGiantHbmFlora.CANOPY_FOXGLOVE_PETAL),
+						new FluidStack(Fluids.WATER, 500),
+						new ItemStack(ModItems.pill_herbal, 4), null,
+						new FluidStack(Fluids.SALIENT, 1200),
+						new FluidStack(Fluids.ETHANOL, 600),
+						220, 150L);
+			}
+			// 巨型毛地黄花茎 + 经验液 → 生物质 + 异星发酵液 + 生命营养液
+			if(ModFluids.XEN_NECTAR.type != null) {
+				add(new ItemStack(gStem, 4, BlockGiantHbmFlora.STEM_FOXGLOVE),
+						new FluidStack(Fluids.XPJUICE, 500),
+						new ItemStack(ModItems.biomass, 2), null,
+						new FluidStack(ModFluids.XEN_NECTAR.type, 1600),
+						new FluidStack(Fluids.SALIENT, 600),
+						220, 160L);
+			}
+
+			// 巨型颠茄毒花簇 + 水 → 毒粉 + 胶体 + 沼气
+			if(ModItems.powder_poison != null) {
+				add(new ItemStack(gCanopy, 4, BlockGiantHbmFlora.CANOPY_NIGHTSHADE),
+						new FluidStack(Fluids.WATER, 500),
+						new ItemStack(ModItems.powder_poison, 6), null,
+						new FluidStack(Fluids.COLLOID, 1200),
+						new FluidStack(Fluids.BIOGAS, 800),
+						220, 150L);
+
+				// 巨型颠茄毒茎 + 乙醇 → 毒粉 + 有机溶剂 + 沼气
+				add(new ItemStack(gStem, 4, BlockGiantHbmFlora.STEM_NIGHTSHADE),
+						new FluidStack(Fluids.ETHANOL, 500),
+						new ItemStack(ModItems.powder_poison, 4), null,
+						new FluidStack(Fluids.SOLVENT, 1200),
+						new FluidStack(Fluids.BIOGAS, 600),
+						240, 160L);
 			}
 		}
 	}

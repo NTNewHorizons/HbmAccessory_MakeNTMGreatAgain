@@ -302,6 +302,78 @@ achievement.mnga_acid_sea_dredge.desc=Zap fish in Europa's acid sea. The broth b
 achievement.mnga_gull_fries=Fries at the Pier
 achievement.mnga_gull_fries.desc=Even pets have to clock in.
 
+achievement.mnga_safety_manual=Safety Manual? Wiped With It
+achievement.mnga_safety_manual.desc="Just lifting the lid for a peek." -- Last words of the late operator.
+
+achievement.mnga_too_heavy=Too Heavy, Really Too Heavy
+achievement.mnga_too_heavy.desc=Newton is spinning in his grave, though your inventory could hold the lid shut.
+
+achievement.mnga_electric_law=Testing the Law of Ohm
+achievement.mnga_electric_law.desc=Good news: the fence is live. Bad news: you tested it with your face.
+
+achievement.mnga_blind_taster=Blind Sommelier
+achievement.mnga_blind_taster.desc=Until you swallow, this bottle is in a superposition of vintage nectar and stomach pump.
+
+achievement.mnga_cellar_hunter=Cellar at World's End
+achievement.mnga_cellar_hunter.desc=Want my vintage stash? Go find it—I buried it all in bedrock and the End.
+
+achievement.mnga_blue_ice=Not White Powder, Blue Ice
+achievement.mnga_blue_ice.desc=Say my name.
+
+achievement.mnga_michelin_minus3=Minus Three Michelin Stars
+achievement.mnga_michelin_minus3.desc=At least it beats eating it raw.
+
+achievement.mnga_jinkela_giant=Fertilizer Spiked With Jinkela
+achievement.mnga_jinkela_giant.desc=Absorbs N-P-K two meters down—and bedrock radiation twenty meters down.
+
+achievement.mnga_farm_bomber=Crop Duster Bomber
+achievement.mnga_farm_bomber.desc=I love the smell of N-P-K in the morning—smells like harvest.
+
+achievement.mnga_physics_gone=Physics No Longer Exists
+achievement.mnga_physics_gone.desc=Perpetual motion has arrived!
+
+achievement.mnga_capitalist_tears=Even Capitalists Weep
+achievement.mnga_capitalist_tears.desc=Pump it up at premium power, dump it straight into a drain. Double GDP achieved.
+
+achievement.mnga_real_mamba=The True Mamba
+achievement.mnga_real_mamba.desc=Kids, I actually didn't die that time.
+
+achievement.mnga_anode_mud=Worth More Than Gold
+achievement.mnga_anode_mud.desc=The most expensive sludge on Earth.
+
+achievement.mnga_crude_platinum=Into the Aqua Regia
+achievement.mnga_crude_platinum.desc=Apple juice for gold.
+
+achievement.mnga_erbium_powder=For Those Last Two Letters
+achievement.mnga_erbium_powder.desc=Wait, was this whole production line really just for those two letters?
+
+achievement.mnga_wood_pulp=Tree: Excuse Me?
+achievement.mnga_wood_pulp.desc=Don't make the trees cry!
+
+achievement.mnga_bio_crude=Tree Sap, But Black
+achievement.mnga_bio_crude.desc=I stared between the wood grains all night, and every line read two words: "Diesel Fuel."
+
+achievement.mnga_raw_synth_oil=The Metamorphosis
+achievement.mnga_raw_synth_oil.desc=One morning, the birch tree woke up and found itself transformed into half a barrel of suspicious hydrocarbons.
+
+achievement.mnga_bio_oil_final=An Eagle Is Knocking
+achievement.mnga_bio_oil_final.desc=You just grew a forest in your backyard that urgently needs democratization.
+
+achievement.mnga_leadzinc_sinter=A Roman Favorite
+achievement.mnga_leadzinc_sinter.desc=Note that you are not Caesar.
+
+achievement.mnga_blue_powder=Not That Blue Powder
+achievement.mnga_blue_powder.desc=This isn't blue ice, this is blue powder.
+
+achievement.mnga_refractory_gold_smelt=Image for Illustration Only
+achievement.mnga_refractory_gold_smelt.desc=Actual product may vary.
+
+achievement.mnga_gold_thiosulfate=Bitter Almonds?
+achievement.mnga_gold_thiosulfate.desc=Does it smell like love, or does it smell like death?
+
+achievement.mnga_gold_cementation=Alibi
+achievement.mnga_gold_cementation.desc=Did you see him?
+
 item.armor_battery_mk4.name=Power Armor Battery Pack Mk4
 item.armor_battery_mk4.desc=Triples the charge capacity of the armor it is installed in (+200%).
 item.neutrino_goggles.name=Neutrino Goggles
@@ -778,7 +850,6 @@ hbmfluid.tailings_chloride=Chlorination Tail Gas
 makentmgreatagain.deepsea.a2=Chlorination Tail Gas
 makentmgreatagain.deepsea.e3=Cobalt Liquor
 makentmgreatagain.deepsea.e3b=Cobalt Liquor
-makentmgreatagain.ethanol.hydration=Ethanol (Ethylene Hydration)
 makentmgreatagain.ethanol.carbonylation=Acetic Acid (Methanol Carbonylation)
 makentmgreatagain.ethanol.acetic_hydrogenation=Ethanol (Acetic Acid Hydrogenation)
 hbmfluid.strange_quark=Strange Quark
@@ -1953,7 +2024,7 @@ tile.brew_vat_brick.name=Brick Brew Vat
 tile.brew_vat_lead.name=Lead Brew Vat
 tile.brew_vat_ice.name=Ice Brew Vat
 tile.brew_vat_netherrack.name=Netherrack Brew Vat
-mnga.vat.tip.cap=8000 mB (8 bottles) - empty-hand right-click for lid
+mnga.vat.tip.cap=8000 mB (8 bottles) - empty-hand right-click for lid - Shift+right-click to lock
 mnga.vat.tip.wood=Standard fermenting & manual fluid vat
 mnga.vat.tip.brick=Steady aging, resists souring
 mnga.vat.tip.lead=Blocks & scrubs radiation
@@ -1975,6 +2046,9 @@ mnga.vat.hud.section_items=Items (%s):
 mnga.vat.hud.section_contents=Contents (%s):
 mnga.vat.hud.ice_ok=Cold & stable
 mnga.vat.hud.ice_melting=Melting! (%s%%)
+mnga.vat.lock.owned=This brew vat already has an owner!
+mnga.vat.hud.owner=Owner: %s
+mnga.vat.hud.locked=Locked
 
 # ---- HBM Nuclear Foods & Self-Heating Hotpot ----
 item.balefire_waffle.name=Balefire Waffle
@@ -2244,9 +2318,9 @@ mnga.europa.chem.fluorocarbon_extractant=Fluorocarbon Extractant
 mnga.europa.chem.desh_fluoro_extract=Desh Ingot / Light HC Fraction
 mnga.europa.chem.naphthene_polymer=Polymer Ingot
 mnga.europa.chem.heavy_oil_extract=Naphthene Fraction / Light HC Fraction
-mnga.europa.chem.bulk_melt_ice=Bulk Steam Ice Melting
-mnga.europa.chem.bulk_melt_packed_ice=Bulk Steam Packed Ice Melting
-mnga.europa.chem.bulk_melt_snow=Bulk Steam Snow Melting
+mnga.europa.chem.bulk_melt_ice=Water
+mnga.europa.chem.bulk_melt_packed_ice=Water
+mnga.europa.chem.bulk_melt_snow=Water
 mnga.europa.chem.research_alt_blueprint=Alt Blueprint Research (Europa)
 mnga.europa.precass.blueprints_eel=Alt Blueprint Folder (Abyssal Eel)
 mnga.europa.precass.beigeprints_eel=Discover Blueprint Folder (Abyssal Eel)
@@ -3014,12 +3088,14 @@ tile.haloniter_rock.name=Haloniter Rock
 makentmgreatagain.chem.haloniter_water=Niter / Redstone / Potassium Chloride
 makentmgreatagain.chem.haloniter_hf=Niter Crystal / Redstone Crystal / Red Phosphorus
 hbmfluid.phosphoric_acid=Phosphoric Acid
+makentmgreatagain.chem.jinkela=Jinkela
 makentmgreatagain.chem.phosphoric_thermal=Phosphoric Acid (Thermal)
 makentmgreatagain.chem.phosphoric_nitric=Phosphoric Acid / N2O4
 makentmgreatagain.chem.tbp_phosphoric_kero=TBP Extractant (Phosphoric)
 makentmgreatagain.chem.tbp_phosphoric_lighthc=TBP Extractant (Light HC)
 makentmgreatagain.chem.npk_niter=Fertilizer (Niter NPK)
 makentmgreatagain.chem.npk_ammonia=Fertilizer (Ammonia NPK)
+makentmgreatagain.chem.ethanol_dehydration_phosphoric=Unsaturateds / Water
 makentmgreatagain.chem.white_phosphorus_n2=White Phosphorus (N2 Seal)
 makentmgreatagain.chem.white_phosphorus_steam=White Phosphorus (Steam Seal)
 tile.alexandrite_glass.name=Alexandrite Pleochroic Glass
@@ -3030,3 +3106,139 @@ mnga.phase_brick.mode.light_ghost=Phase Polarity: Phase on Light (Hidden Door)
 mnga.phase_brick.mode.light_solid=Phase Polarity: Solidify on Light (Light Bridge)
 makentmgreatagain.chem.alexandrite_phase_brick=Photosensitive Phase Brick / Hydrogen
 mnga.europa.space_transfer_blocked=[Orbital Protocol] Acid ionosphere interference blocked non-spacecraft transit. Use a spacecraft to travel between dimensions.
+item.jinkela.name=Jinkela
+item.jinkela.desc=A bag does the work of two.
+item.fertilizer_bomb.name=Fertilizer Bomb
+item.jinkela_bomb.name=Jinkela Fertilizer Bomb
+item.jinkela_bomb.desc=A 15x15 golden harvest.
+tile.giant_plant_stem.hemp.name=Giant Hemp Stalk
+tile.giant_plant_stem.willow.name=Giant Mustard Willow Trunk
+tile.giant_plant_stem.foxglove.name=Giant Foxglove Stem
+tile.giant_plant_stem.tobacco.name=Giant Tobacco Stalk
+tile.giant_plant_stem.nightshade.name=Giant Nightshade Stem
+tile.giant_plant_canopy.hemp_leaf.name=Giant Hemp Foliage
+tile.giant_plant_canopy.willow_leaf.name=Giant Weeping Willow Drape
+tile.giant_plant_canopy.foxglove_petal.name=Giant Foxglove Bell Petal
+tile.giant_plant_canopy.foxglove_stamen.name=Giant Foxglove Stamen Core
+tile.giant_plant_canopy.tobacco_leaf.name=Giant Broadleaf Tobacco
+tile.giant_plant_canopy.nightshade_blossom.name=Giant Nightshade Blossom Foliage
+makentmgreatagain.chem.giant_hemp_polymer=Polymer Powder / Biogas
+makentmgreatagain.chem.giant_hemp_biofuel=Compressed Biomass / Biofuel
+makentmgreatagain.chem.giant_willow_leach=Cadmium Powder / Lead Powder / Lithium Powder / Copper Powder
+makentmgreatagain.chem.giant_willow_leaf_leach=Cadmium Powder / Lead Powder / Ethanol
+makentmgreatagain.chem.giant_tobacco_ammonia=Industrial Fertilizer / Ammonia / Wood Oil
+makentmgreatagain.chem.giant_nightshade_phosgene=Poison Powder / Phosgene
+makentmgreatagain.chem.xen_crystal_unstable=Unstable Xen Crystal (Solvent Etch)
+hbmmat.zircaloyti=Zircaloy-Ti
+item.ingot_zircaloy_ti.name=Zircaloy-Ti Ingot
+item.powder_zircaloy_ti.name=Zircaloy-Ti Powder
+item.nugget_zircaloy_ti.name=Zircaloy-Ti Nugget
+item.plate_zircaloy_ti.name=Zircaloy-Ti Plate
+item.plate_cast_zircaloy_ti.name=Zircaloy-Ti Cast Plate
+item.plate_welded_zircaloy_ti.name=Zircaloy-Ti Welded Plate
+item.wire_zircaloy_ti.name=Zircaloy-Ti Wire
+item.wire_dense_zircaloy_ti.name=Dense Zircaloy-Ti Wire
+item.bolt_zircaloy_ti.name=Zircaloy-Ti Bolt
+item.pipe_zircaloy_ti.name=Zircaloy-Ti Pipe
+item.shell_zircaloy_ti.name=Zircaloy-Ti Shell
+item.zircaloy_ti_pickaxe.name=Zircaloy-Ti Pickaxe
+item.zircaloy_ti_axe.name=Zircaloy-Ti Axe
+item.zircaloy_ti_shovel.name=Zircaloy-Ti Shovel
+item.zircaloy_ti_hoe.name=Zircaloy-Ti Hoe
+item.zircaloy_ti_sword.name=Zircaloy-Ti Sword
+item.zircaloy_ti_helmet.name=Zircaloy-Ti Helmet
+item.zircaloy_ti_plate.name=Zircaloy-Ti Chestplate
+item.zircaloy_ti_legs.name=Zircaloy-Ti Leggings
+item.zircaloy_ti_boots.name=Zircaloy-Ti Boots
+item.zircaloy_ti_electrode.name=Zircaloy-Ti Arc Electrode
+item.zircaloy_ti_electrode_burnt.name=Melted Zircaloy-Ti Arc Electrode
+item.cladding_zircaloy_ti.name=Zircaloy-Ti Cladding
+item.cladding_zircaloy_ti.rad=+0.35 rad-resistance
+item.cladding_zircaloy_ti.blast=+15% blast resistance
+item.cladding_zircaloy_ti.acid=-10% acid damage
+item.cladding_zircaloy_ti.kb=+0.15 knockback resistance
+item.cladding_zircaloy_ti.summary=(+0.35 rad / 15% blast / 10% acid / +0.15 KB)
+tile.block_zircaloy_ti.name=Block of Zircaloy-Ti
+tile.zircaloy_armor_block.name=Zircaloy-Ti Blast Armor Plate
+tile.zircaloy_grate.name=Zircaloy-Ti Acid-Proof Grate
+tile.zircaloy_grate.desc=Acid-proof, airtight, blast-resistant industrial grate.
+tile.zircaloy_window.name=Zircaloy-Ti Blast Window
+tile.zircaloy_trapdoor.name=Zircaloy-Ti Airtight Trapdoor
+tile.barrel_zircaloy_ti.name=Zircaloy-Ti Barrel
+tile.barrel_zircaloy_ti.cap=Capacity: 24,000mB
+tile.barrel_zircaloy_ti.hot=Can store hot fluids
+tile.barrel_zircaloy_ti.corrosive=Can store highly corrosive fluids
+tile.barrel_zircaloy_ti.storm=Immune to Europa acid rain and storm erosion
+tile.barrel_zircaloy_ti.no_antimatter=Cannot store antimatter
+mnga.mturbine.name=Modular Steam Turbine
+tile.mturbine_casing.steel.name=Steel Turbine Casing
+tile.mturbine_casing.steel.desc=Forms odd 3x3 to 15x15 turbine shells and end caps
+tile.mturbine_casing.durasteel.name=DuraSteel Turbine Casing
+tile.mturbine_casing.durasteel.desc=Reinforced high-pressure casing (higher blast res, up to +3%% eff)
+tile.mturbine_casing.zircaloy_ti.name=Zircaloy-Ti Turbine Casing
+tile.mturbine_casing.zircaloy_ti.desc=Acid & storm resistant casing (higher blast res, up to +2%% eff)
+tile.mturbine_window.name=Turbine Blast Observation Window
+tile.mturbine_window.desc=Blast-resistant CT glass revealing spinning 3D turbine blades inside
+tile.mturbine_port.inlet.name=Turbine Steam Inlet
+tile.mturbine_port.inlet.desc=Must be placed on the same end wall as the stator (Fluid ID switches steam)
+tile.mturbine_port.exhaust.name=Turbine Exhaust Port
+tile.mturbine_port.exhaust.desc=Must be placed on the end wall opposite the stator
+tile.mturbine_port.power.name=Turbine Power Output
+tile.mturbine_port.power.desc=Must be placed at the exact center of the opposite end wall (rotor axis)
+tile.mturbine_blade.steel.name=Steel Turbine Blades
+tile.mturbine_blade.titanium.name=Titanium Turbine Blades
+tile.mturbine_blade.durasteel.name=DuraSteel Turbine Blades
+tile.mturbine_blade.zircaloy_ti.name=Zircaloy-Ti Turbine Blades
+tile.mturbine_blade.cmb.name=CMB Turbine Blades
+tile.mturbine_stator.copper.name=Copper Stator Core
+tile.mturbine_stator.gold.name=Gold Stator Core
+tile.mturbine_stator.bscco.name=BSCCO Superconducting Stator Core
+tile.mturbine_stator.desc=Place at the center of an end cap; R-Click to rescan, Fluid ID sets steam
+mnga.mturbine.blade.flow=Flow: %1$sx  |  Base Eff: %2$s%%
+mnga.mturbine.blade.max_steam=Rated Steam: %1$s
+mnga.mturbine.blade.acid_proof=Acid & storm resistant
+mnga.mturbine.stator.cap=Cap: %1$s HE/t  |  Stator Eff: %2$s%%
+mnga.mturbine.state.running=Running
+mnga.mturbine.state.idle=Idle
+mnga.mturbine.state.capped=Capped
+mnga.mturbine.hud.incomplete=Incomplete Structure
+mnga.mturbine.hud.head=State: %1$s  |  %2$sx%3$s L%4$s  |  %5$s Stage(s)
+mnga.mturbine.hud.perf=RPM: %1$s%%  |  Eff: %2$s%%
+mnga.mturbine.hud.power=Out: %1$s / %2$s HE/t
+mnga.mturbine.hud.profile=Profile: %1$s (%2$s->%3$s)  |  Plenums: %4$s
+mnga.mturbine.profile.uniform=Uniform
+mnga.mturbine.profile.diverging=Diverging
+mnga.mturbine.profile.converging=Converging
+mnga.mturbine.profile.mixed=Mixed
+mnga.mturbine.err.no_shell=Stator must sit at the center of an odd end cap (3x3 - 15x15)
+mnga.mturbine.err.bad_diameter=Cross-section must be odd 3x3 to 15x15
+mnga.mturbine.err.bad_length=Turbine length must be 3 to 24 blocks
+mnga.mturbine.err.open_shell=Casing or end cap is incomplete
+mnga.mturbine.err.no_blades=At least one full interior blade stage is required
+mnga.mturbine.err.partial_stage=Interior blades must form a centered odd square (incl. 1x1) or stay empty
+mnga.mturbine.err.no_inlet=Requires at least 1 Steam Inlet
+mnga.mturbine.err.no_exhaust=Requires at least 1 Exhaust Port
+mnga.mturbine.err.inlet_pos=All Steam Inlets must sit on the stator end wall
+mnga.mturbine.err.exhaust_pos=All Exhaust Ports must sit on the opposite end wall
+mnga.mturbine.err.power_pos=Power Output must sit at the exact center of the opposite end wall
+mnga.mturbine.warn.mat_low=Warning: Under-rated blades reduce efficiency
+mnga.mturbine.warn.under_stages=Warning: Too few stages (under-expansion loss)
+mnga.mturbine.warn.over_stages=Warning: Too many stages (drag/wet-steam loss)
+mnga.mturbine.warn.diam_small=Warning: Bore too small (throttling loss)
+mnga.mturbine.warn.diam_large=Warning: Bore too large (windage loss)
+mnga.mturbine.warn.converging=Warning: Converging taper (back-pressure choking loss)
+mnga.mturbine.warn.over_expand=Warning: Over-expanded flare (flow separation loss)
+mnga.mturbine.warn.abrupt_step=Warning: Abrupt diameter step (turbulence; add a plenum)
+mnga.mturbine.warn.tip_leak=Warning: Open annular gap (tip-clearance leakage loss)
+mnga.mturbine.warn.excess_cavity=Warning: Too many empty plenums (friction/heat loss)
+mnga.mturbine.msg.invalid_steam=Only accepts: Steam / Hot / Superhot / Ultra-dense Steam
+mnga.mturbine.msg.steam_set=Turbine steam set to: %1$s
+mnga.forgesword.mat.zircaloy_ti=Zircaloy-Ti
+makentmgreatagain.assembly.zircaloyPwrHeatsink=PWR Heatsink (Zircaloy-Ti)
+makentmgreatagain.assembly.zircaloyPwrHeatex=PWR Heat Exchanger (Zircaloy-Ti)
+makentmgreatagain.assembly.zircaloyFirebrick=Firebrick (Zircaloy-Ti Batch)
+achievement.mnga_high_yield=1800 per Mu
+achievement.mnga_high_yield.desc=Fertilizer with Jinkela.
+tile.underground_drill.name=Underground Extraction Drill
+container.underground_drill=Underground Extraction Drill
+

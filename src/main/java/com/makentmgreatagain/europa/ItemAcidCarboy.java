@@ -179,7 +179,7 @@ public class ItemAcidCarboy extends Item {
 			Block dest = world.getBlock(px, py, pz);
 			if(!world.isAirBlock(px, py, pz) && !dest.isReplaceable(world, px, py, pz)) return stack;
 
-			Block placeFluid = (meta == META_ACID_SEA) ? ModBlocks.acid_nuclear_seawater : Blocks.water;
+			Block placeFluid = (meta == META_ACID_SEA) ? ModBlocks.acid_nuclear_seawater : Blocks.flowing_water;
 			if(placeFluid == null) return stack;
 
 			if(!world.isRemote) {

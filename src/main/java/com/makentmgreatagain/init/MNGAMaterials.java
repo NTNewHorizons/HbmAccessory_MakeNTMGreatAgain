@@ -56,12 +56,23 @@ public class MNGAMaterials {
     public static final ToolMaterial TOOL_HELICOPTER =
             EnumHelper.addToolMaterial("MNGA_HELICOPTER", 5, 0, 150.0F, 0.0F, 200);
 
+    /** 高强度碳化钨工具材质：定位介于星辰金属与铋/火山之间的 Lv4 高阶工业重装（不挖深岩） */
+    public static final ToolMaterial TOOL_CT =
+            EnumHelper.addToolMaterial("MNGA_CT", 4, 14000, 32.0F, 6.0F, 40);
+
+    /** 锆钛耐蚀合金工具材质：定位严卡在 Desh (Lv2/7.5) 与镶嵌钴 (Lv3/15.0) 之间 */
+    public static final ToolMaterial TOOL_ZIRCALOY_TI =
+            EnumHelper.addToolMaterial("MNGA_ZIRCALOY_TI", 3, 3600, 12.0F, 3.0F, 25);
+
     /** 护甲材质：参数与 HBM 的 aMatAlloy 完全一致 */
     public static final ArmorMaterial ARMOR_ALLOY =
             EnumHelper.addArmorMaterial("MNGA_ALLOY", 40, new int[] { 3, 8, 6, 3 }, 12);
-	/** 护甲材质：参数与 HBM 的 aMatAlloy 完全一致 */
-	public static final ArmorMaterial ARMOR_CT=
-		EnumHelper.addArmorMaterial("MNGA_CT", 40, new int[] { 3, 8, 6, 3 }, 12);
+	/** 高强度碳化钨护甲材质：准动力重甲档（高耐久 + 较高附魔性） */
+	public static final ArmorMaterial ARMOR_CT =
+		EnumHelper.addArmorMaterial("MNGA_CT", 65, new int[] { 3, 8, 6, 3 }, 25);
+	/** 锆钛耐蚀合金护甲材质：中阶轻量化防火耐酸护甲 */
+	public static final ArmorMaterial ARMOR_ZIRCALOY_TI =
+		EnumHelper.addArmorMaterial("MNGA_ZIRCALOY_TI", 38, new int[] { 3, 7, 6, 3 }, 18);
 	/** 耐摔合金护甲材质：护甲点与耐久沿用同档 {3,8,6,3}；套装免伤由 HelicopterArmorHandler 判定这个实例 */
 	public static final ArmorMaterial ARMOR_HELICOPTER =
 		EnumHelper.addArmorMaterial("MNGA_HELICOPTER_ARMOR", 40, new int[] { 3, 8, 6, 3 }, 12);

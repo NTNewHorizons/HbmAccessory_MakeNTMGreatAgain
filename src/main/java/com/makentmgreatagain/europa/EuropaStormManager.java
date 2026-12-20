@@ -21,6 +21,7 @@ import com.makentmgreatagain.tileentity.TileEntityBrewVat;
 import com.makentmgreatagain.tileentity.TileEntityDeepSeaNodule;
 import com.makentmgreatagain.tileentity.TileEntityDisplayBottle;
 import com.makentmgreatagain.tileentity.TileEntityWineCabinet;
+import com.makentmgreatagain.tileentity.TileEntityZircaloyBarrel;
 
 import net.minecraft.block.Block;
 import net.minecraft.entity.Entity;
@@ -801,7 +802,8 @@ public final class EuropaStormManager {
 				|| te instanceof TileEntityDisplayBottle
 				|| te instanceof TileEntityBrewVat
 				|| te instanceof TileEntityAirCurtainEmitter
-				|| te instanceof TileEntityAcidRainCollector) {
+				|| te instanceof TileEntityAcidRainCollector
+				|| te instanceof TileEntityZircaloyBarrel) {
 			return false;
 		}
 		String cls = te.getClass().getName();

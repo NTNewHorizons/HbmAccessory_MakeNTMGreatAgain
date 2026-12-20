@@ -1,14 +1,35 @@
 package com.makentmgreatagain.achievement;
 
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+
+import com.makentmgreatagain.hazard.CompositeTankHazardGuard;
 import com.makentmgreatagain.init.ModAchievements;
 import com.makentmgreatagain.init.ModBlocks;
 import com.makentmgreatagain.init.ModFluids;
 import com.makentmgreatagain.init.ModItems;
 
+import api.hbm.fluidmk2.IFluidUserMK2;
+import com.hbm.inventory.fluid.FluidType;
+import com.hbm.inventory.fluid.Fluids;
+import com.hbm.inventory.fluid.tank.FluidTank;
+import com.hbm.module.machine.ModuleMachineChemplant;
+import com.hbm.tileentity.machine.TileEntityMachineChemicalFactory;
+import com.hbm.tileentity.machine.TileEntityMachineChemicalPlant;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
+import cpw.mods.fml.common.gameevent.PlayerEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
+import net.minecraft.block.Block;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.init.Items;
+import net.minecraft.inventory.Container;
+import net.minecraft.inventory.ContainerFurnace;
+import net.minecraft.inventory.IInventory;
+import net.minecraft.inventory.Slot;
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
+import net.minecraft.stats.Achievement;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.event.world.BlockEvent;
 
@@ -37,6 +58,19 @@ public class AchHandler {
     /** 「我应该把世界泡在酸里。」的门槛：16 个钨酸 ≈ 10,000 mB 废酸 */
     public static final int WASTE_ACID_THRESHOLD = 16;
 
+    /** 「太重了，真的太重了」：背包 Threx 负重当量门槛（每块=9、每锭/粉=1，36 ≈ 4 块或 36 锭）与持续秒数 */
+    private static final int THREX_WEIGHT_THRESHOLD = 36;
+    private static final int THREX_HEAVY_SECONDS = 15;
+
+    /** 「真正的曼巴」：穿全套耐摔合金 + 曼巴特调有效期内，自由落体高度门槛（格） */
+    private static final float MAMBA_FALL_THRESHOLD = 40.0F;
+
+    private final Map<UUID, Integer> threxHeavyStreak = new HashMap<UUID, Integer>();
+    private final Map<UUID, Float> mambaPeakFall = new HashMap<UUID, Float>();
+    private final Map<UUID, Long> mambaLandVerifyAt = new HashMap<UUID, Long>();
+    /** 「图片仅供参考」：记录玩家近期在熔炉原料槽放入/观察到含砷金矿的有效截止时间（5 分钟窗口） */
+    private final Map<UUID, Long> refractorySmeltWatch = new HashMap<UUID, Long>();
+
     /* ================= 挖矿 ================= */
 
     @SubscribeEvent
@@ -64,6 +98,26 @@ public class AchHandler {
         if (ModAchievements.addScheeliteMined(player) >= ModAchievements.SCHEELITE_TARGET) {
             ModAchievements.unlock(player, ModAchievements.scheelite_300);
         }
+    }
+
+    /* ================= 收获小麦 ================= */
+
+    @SubscribeEvent
+    public void onHarvestDrops(BlockEvent.HarvestDropsEvent event) {
+
+        if(event.world == null || event.world.isRemote) return;
+        if(event.block != net.minecraft.init.Blocks.wheat) return;
+        if(event.harvester == null) return;
+
+        int wheat = 0;
+        if(event.drops != null) {
+            for(ItemStack drop : event.drops) {
+                if(drop != null && drop.getItem() == net.minecraft.init.Items.wheat) {
+                    wheat += drop.stackSize;
+                }
+            }
+        }
+        if(wheat > 0) ModAchievements.addWheatHarvested(event.harvester, wheat);
     }
 
     /* ================= 右键环境泵 ================= */
@@ -144,9 +198,85 @@ public class AchHandler {
         EntityPlayer player = event.player;
 
         if (player == null || player.worldObj == null || player.worldObj.isRemote) return;
+
+        checkRealMambaFall(player);
+
         if (player.ticksExisted % SCAN_INTERVAL != 0) return;
 
         scanInventory(player);
+    }
+
+    @SubscribeEvent
+    public void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
+        if (event == null || event.player == null) return;
+        UUID uid = event.player.getUniqueID();
+        threxHeavyStreak.remove(uid);
+        mambaPeakFall.remove(uid);
+        mambaLandVerifyAt.remove(uid);
+        refractorySmeltWatch.remove(uid);
+    }
+
+    /** 「图片仅供参考」：从熔炉取出金粒且此前熔炉输入过含砷难处理金矿时解锁。 */
+    @SubscribeEvent
+    public void onItemSmelted(PlayerEvent.ItemSmeltedEvent event) {
+        if (event == null || event.player == null || event.smelting == null) return;
+        if (event.player.worldObj == null || event.player.worldObj.isRemote) return;
+        if (event.smelting.getItem() != Items.gold_nugget) return;
+
+        UUID uid = event.player.getUniqueID();
+        Long expire = refractorySmeltWatch.get(uid);
+        if (expire != null && event.player.worldObj.getTotalWorldTime() <= expire.longValue()) {
+            refractorySmeltWatch.remove(uid);
+            ModAchievements.unlock(event.player, ModAchievements.refractory_gold_smelt);
+        }
+    }
+
+    /**
+     * 「真正的曼巴」（隐藏成就）：穿着全套耐摔合金、处于「曼巴特调 · 24号」有效期内，
+     * 从 >= 40 格高空自由落体坠落并在着陆结算 2 tick 后依然存活。
+     */
+    private void checkRealMambaFall(EntityPlayer player) {
+        UUID uid = player.getUniqueID();
+        boolean dying = player.isDead || player.getHealth() <= 0.0F || player.deathTime > 0;
+        if (dying) {
+            mambaPeakFall.remove(uid);
+            mambaLandVerifyAt.remove(uid);
+            return;
+        }
+
+        if (!ModAchievements.isMambaDrinkActive(player)
+                || !com.makentmgreatagain.hook.HelicopterArmorHandler.wearsFullSetForAchievement(player)) {
+            mambaPeakFall.remove(uid);
+            mambaLandVerifyAt.remove(uid);
+            return;
+        }
+
+        long now = player.worldObj.getTotalWorldTime();
+        Long verifyAt = mambaLandVerifyAt.get(uid);
+        if (verifyAt != null) {
+            if (now >= verifyAt.longValue()) {
+                mambaLandVerifyAt.remove(uid);
+                ModAchievements.unlock(player, ModAchievements.real_mamba);
+            }
+            return;
+        }
+
+        if (player.capabilities.isFlying) {
+            mambaPeakFall.remove(uid);
+            return;
+        }
+
+        if (player.fallDistance > 0.0F && !player.onGround && !player.isInWater()) {
+            Float prev = mambaPeakFall.get(uid);
+            if (prev == null || player.fallDistance > prev.floatValue()) {
+                mambaPeakFall.put(uid, Float.valueOf(player.fallDistance));
+            }
+        } else if (player.onGround || player.isInWater()) {
+            Float peak = mambaPeakFall.remove(uid);
+            if (peak != null && peak.floatValue() >= MAMBA_FALL_THRESHOLD) {
+                mambaLandVerifyAt.put(uid, Long.valueOf(now + 2L));
+            }
+        }
     }
 
     private void scanInventory(EntityPlayer player) {
@@ -161,6 +291,136 @@ public class AchHandler {
         }
 
         checkHelicopterElements(player);
+        checkThrexOverload(player);
+        scanOpenContainer(player);
+    }
+
+    /**
+     * O(1) 检查玩家当前打开的机器/储罐/熔炉界面：
+     * <ul>
+     *   <li>熔炉原料槽放有含砷难处理金矿 → 登记 5 分钟烧炼观察窗口；</li>
+     *   <li>任意实现 {@link IFluidUserMK2} 的机器/储罐（化工厂、大化工、PUREX、储罐等）→ 扫描有液体的罐子解锁产线流体成就；</li>
+     *   <li>原版化工厂 / 工业化工厂正在跑锌粉置换提金或生物炼油配方 → 精准解锁对应产线节点。</li>
+     * </ul>
+     */
+    private void scanOpenContainer(EntityPlayer player) {
+        Container container = player.openContainer;
+        if (container == null || container == player.inventoryContainer) return;
+        if (container.inventorySlots == null || container.inventorySlots.isEmpty()) return;
+
+        // 1. 原版熔炉输入槽监测含砷难处理金矿
+        if (container instanceof ContainerFurnace) {
+            Slot inputSlot = (Slot) container.inventorySlots.get(0);
+            if (inputSlot != null && inputSlot.getHasStack() && isRefractoryGoldOreStack(inputSlot.getStack())) {
+                refractorySmeltWatch.put(player.getUniqueID(),
+                        Long.valueOf(player.worldObj.getTotalWorldTime() + 6000L));
+            }
+            return;
+        }
+
+        // 2. 从首个非玩家背包槽位 O(1) 取出机器 TileEntity / IInventory
+        IInventory machineInv = null;
+        for (int i = 0; i < container.inventorySlots.size(); i++) {
+            Object obj = container.inventorySlots.get(i);
+            if (!(obj instanceof Slot)) continue;
+            IInventory inv = ((Slot) obj).inventory;
+            if (inv != null && inv != player.inventory) {
+                machineInv = inv;
+                break;
+            }
+        }
+        if (machineInv == null) return;
+
+        // 2a. 流体罐解锁（纯管道自动化无需手动装罐，点开机器/储罐即可点亮）
+        if (machineInv instanceof IFluidUserMK2) {
+            FluidTank[] tanks = ((IFluidUserMK2) machineInv).getAllTanks();
+            if (tanks != null) {
+                for (int i = 0; i < tanks.length; i++) {
+                    FluidTank tk = tanks[i];
+                    if (tk == null || tk.getFill() <= 0) continue;
+                    FluidType ft = tk.getTankType();
+                    if (ft == null || ft == Fluids.NONE) continue;
+                    Achievement ach = achievementForFluidId(ft.getID());
+                    if (ach != null) ModAchievements.unlock(player, ach);
+                }
+            }
+        }
+
+        // 2b. 原版化工厂 / 工业化工厂正在运行指定配方（例如锌粉置换提金「不在场证明」）
+        if (machineInv instanceof TileEntityMachineChemicalPlant) {
+            checkChemplantModule(player, ((TileEntityMachineChemicalPlant) machineInv).chemplantModule);
+        } else if (machineInv instanceof TileEntityMachineChemicalFactory) {
+            ModuleMachineChemplant[] mods = ((TileEntityMachineChemicalFactory) machineInv).chemplantModule;
+            if (mods != null) {
+                for (int i = 0; i < mods.length; i++) {
+                    checkChemplantModule(player, mods[i]);
+                }
+            }
+        }
+    }
+
+    private static void checkChemplantModule(EntityPlayer player, ModuleMachineChemplant mod) {
+        if (mod == null || !mod.didProcess) return;
+        String name = mod.getRecipeName();
+        if (name == null) return;
+        if ("makentmgreatagain.gold.cementation".equals(name)) {
+            ModAchievements.unlock(player, ModAchievements.gold_cementation);
+        } else if (name.startsWith("makentmgreatagain.pulp.") || "makentmgreatagain.wood.mash".equals(name)) {
+            ModAchievements.unlock(player, ModAchievements.wood_pulp);
+        } else if (name.startsWith("makentmgreatagain.biooil.depoly.")) {
+            ModAchievements.unlock(player, ModAchievements.bio_crude);
+        }
+    }
+
+    private static boolean isRefractoryGoldOreStack(ItemStack stack) {
+        if (stack == null || stack.getItem() == null) return false;
+        Block b = Block.getBlockFromItem(stack.getItem());
+        if (b == null) return false;
+        return b == ModBlocks.ore_refractory_gold
+                || b == ModBlocks.ore_refractory_gold_duna
+                || b == ModBlocks.ore_refractory_gold_eeloo;
+    }
+
+    /**
+     * 「太重了，真的太重了」：未受复合罐屏蔽时，背包携带足量 Threx（>= 36 负重当量）持续 15 秒。
+     */
+    private void checkThrexOverload(EntityPlayer player) {
+        UUID uid = player.getUniqueID();
+        if (CompositeTankHazardGuard.isProtected(player)) {
+            threxHeavyStreak.remove(uid);
+            return;
+        }
+
+        ItemStack[] inv = player.inventory.mainInventory;
+        if (inv == null) {
+            threxHeavyStreak.remove(uid);
+            return;
+        }
+
+        Item threxBlockItem = ModBlocks.block_threx != null ? Item.getItemFromBlock(ModBlocks.block_threx) : null;
+        int weight = 0;
+        for (ItemStack stack : inv) {
+            if (stack == null || stack.getItem() == null) continue;
+            Item it = stack.getItem();
+            if (it == ModItems.ingot_threx || it == ModItems.powder_threx) {
+                weight += stack.stackSize;
+            } else if (threxBlockItem != null && it == threxBlockItem) {
+                weight += stack.stackSize * 9;
+            }
+        }
+
+        if (weight >= THREX_WEIGHT_THRESHOLD) {
+            Integer prev = threxHeavyStreak.get(uid);
+            int next = (prev == null ? 0 : prev.intValue()) + 1;
+            if (next >= THREX_HEAVY_SECONDS) {
+                threxHeavyStreak.remove(uid);
+                ModAchievements.unlock(player, ModAchievements.too_heavy);
+            } else {
+                threxHeavyStreak.put(uid, Integer.valueOf(next));
+            }
+        } else {
+            threxHeavyStreak.remove(uid);
+        }
     }
 
     /**
@@ -256,6 +516,22 @@ public class AchHandler {
             if (stack.getItem() == net.minecraft.item.Item.getItemFromBlock(ModBlocks.deep_sea_nodule)) {
                 ModAchievements.unlock(player, ModAchievements.sea_dredge);
             }
+
+            if (stack.getItem() == ModItems.anode_mud) {
+                ModAchievements.unlock(player, ModAchievements.anode_mud);
+            }
+
+            if (stack.getItem() == ModItems.powder_erbium) {
+                ModAchievements.unlock(player, ModAchievements.erbium_powder);
+            }
+
+            if (stack.getItem() == ModItems.leadzinc_sinter) {
+                ModAchievements.unlock(player, ModAchievements.leadzinc_sinter);
+            }
+
+            if (stack.getItem() == ModItems.bp_blue_powder) {
+                ModAchievements.unlock(player, ModAchievements.blue_powder);
+            }
         }
 
         return acid;
@@ -263,17 +539,30 @@ public class AchHandler {
 
     /** 罐装流体：meta 就是 FluidType 的 id */
     private void checkTank(EntityPlayer player, ItemStack stack) {
-
         int id = stack.getItemDamage();
-
-        if (id == ModFluids.SEA_WATER.id) {
-            ModAchievements.unlock(player, ModAchievements.seawater);
-            return;
+        Achievement ach = achievementForFluidId(id);
+        if (ach != null) {
+            ModAchievements.unlock(player, ach);
         }
+    }
 
-        if (com.hbm.inventory.fluid.Fluids.CHLORINE != null
-                && id == com.hbm.inventory.fluid.Fluids.CHLORINE.getID()) {
-            ModAchievements.unlock(player, ModAchievements.chlorine);
+    /** 按流体 ID 映射到对应成就（背包罐子与机器/储罐输出共用，零重复逻辑）。 */
+    public static Achievement achievementForFluidId(int id) {
+        if (id == ModFluids.SEA_WATER.id) return ModAchievements.seawater;
+        if (Fluids.CHLORINE != null && id == Fluids.CHLORINE.getID()) return ModAchievements.chlorine;
+        if (id == ModFluids.CRUDE_PLATINUM.id) return ModAchievements.crude_platinum;
+        if (id == ModFluids.WOOD_MASH.id
+                || id == ModFluids.BIRCH_PULP.id
+                || id == ModFluids.OAK_PULP.id
+                || id == ModFluids.SPRUCE_PULP.id
+                || id == ModFluids.JUNGLE_PULP.id
+                || id == ModFluids.ACACIA_PULP.id
+                || id == ModFluids.DARK_OAK_PULP.id) {
+            return ModAchievements.wood_pulp;
         }
+        if (id == ModFluids.BIO_CRUDE.id) return ModAchievements.bio_crude;
+        if (id == ModFluids.RAW_SYNTH_OIL.id) return ModAchievements.raw_synth_oil;
+        if (id == ModFluids.GOLD_THIOSULFATE.id) return ModAchievements.gold_thiosulfate;
+        return null;
     }
 }

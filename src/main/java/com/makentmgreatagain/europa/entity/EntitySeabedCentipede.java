@@ -1132,14 +1132,19 @@ public class EntitySeabedCentipede extends EntityCreature implements IEntityMult
 				}
 			}
 
-			// 强攻近身撕咬：放宽前方锥角与攻击距离，加快咬频并附带中毒与短减速，提升近身压迫感
-			double biteReach = 2.85D + Math.max(0.0F, getVariantModelScale() - 1.0F) * 0.75D;
+			// 强攻近身撕咬：必须满足双向射线无墙体/玻璃/关门阻挡，杜绝隔墙咬伤
+			double biteReach = 2.65D + Math.max(0.0F, getVariantModelScale() - 1.0F) * 0.55D;
 			if(this.huntTarget != null && this.biteCooldown <= 0 && this.getDistanceSqToEntity(this.huntTarget) <= biteReach * biteReach) {
-				double toX = this.huntTarget.posX - this.segX[0];
-				double toY = (this.huntTarget.posY + this.huntTarget.height * 0.5D) - this.segY[0];
-				double toZ = this.huntTarget.posZ - this.segZ[0];
+				double targetX = this.huntTarget.posX;
+				double targetY = this.huntTarget.posY + this.huntTarget.height * 0.5D;
+				double targetZ = this.huntTarget.posZ;
+				double toX = targetX - this.segX[0];
+				double toY = targetY - this.segY[0];
+				double toZ = targetZ - this.segZ[0];
 				double toLen = Math.sqrt(toX * toX + toY * toY + toZ * toZ);
-				if(toLen > 0.001D) {
+				if(toLen > 0.001D
+						&& hasClearAttackRay(this.segX[0], this.segY[0], this.segZ[0], targetX, targetY, targetZ)
+						&& hasClearAttackRay(this.posX, this.posY + this.getEyeHeight(), this.posZ, targetX, targetY, targetZ)) {
 					double alignDot = (toX * this.fwdX[0] + toY * this.fwdY[0] + toZ * this.fwdZ[0]) / toLen;
 					if(alignDot >= 0.35D) {
 						int v = getVariant();
@@ -1448,19 +1453,55 @@ public class EntitySeabedCentipede extends EntityCreature implements IEntityMult
 				&& canClimbWallToOpenTop(dx, dz, 3);
 	}
 
-	/** 喷酸蜈向目标喷射一发酸液弹（每 28~39 tick 一次，零方块破坏）。 */
+	/**
+	 * 双向射线遮挡检测：检查两点之间是否被带碰撞箱的方块（墙体、玻璃、关闭门扇、楼板等）阻挡。
+	 * 忽略液体与无碰撞植物，并对起点可能卡入实心方块内部的情况做反向复检。
+	 */
+	private boolean hasClearAttackRay(double x0, double y0, double z0, double x1, double y1, double z1) {
+		if(this.worldObj == null) return false;
+		// 注意：MC 1.7.10 的 func_147447_a 会原地修改起点 Vec3，两次检测必须各自构造新向量
+		if(this.worldObj.func_147447_a(
+				Vec3.createVectorHelper(x0, y0, z0),
+				Vec3.createVectorHelper(x1, y1, z1),
+				false, true, false) != null) {
+			return false;
+		}
+		return this.worldObj.func_147447_a(
+				Vec3.createVectorHelper(x1, y1, z1),
+				Vec3.createVectorHelper(x0, y0, z0),
+				false, true, false) == null;
+	}
+
+	/** 喷酸蜈向目标喷射一发酸液弹（每 28~39 tick 一次，零方块破坏；发射前校验防穿墙）。 */
 	private void fireAcidSpit(EntityLivingBase target) {
 		if(target == null || !target.isEntityAlive()) return;
+		double hx = this.segmentsInitialized ? this.segX[0] : this.posX;
+		double hy = (this.segmentsInitialized ? this.segY[0] : (this.posY + 0.34D)) + 0.18D;
+		double hz = this.segmentsInitialized ? this.segZ[0] : this.posZ;
+		double tx = target.posX;
+		double ty = target.posY + target.height * 0.55D;
+		double tz = target.posZ;
+		if(!hasClearAttackRay(hx, hy, hz, tx, ty, tz)) {
+			return;
+		}
+
+		double sx = hx + this.curHeadingX * 0.55D;
+		double sy = hy;
+		double sz = hz + this.curHeadingZ * 0.55D;
+		if(!hasClearAttackRay(hx, hy, hz, sx, sy, sz)) {
+			// 头节贴着薄墙/玻璃/门扇时退回头节中心发射，避免酸弹出生在墙体另一侧
+			sx = hx;
+			sy = hy;
+			sz = hz;
+		}
+
 		this.spitCooldown = 28 + this.rand.nextInt(12);
 		this.biteAnimTicks = 10;
 		setStateFlag(FLAG_BITING, true);
 
 		EntityCentipedeAcidSpit spit = new EntityCentipedeAcidSpit(this.worldObj, this, 7.5F);
-		double sx = (this.segmentsInitialized ? this.segX[0] : this.posX) + this.curHeadingX * 0.55D;
-		double sy = (this.segmentsInitialized ? this.segY[0] : (this.posY + 0.34D)) + 0.18D;
-		double sz = (this.segmentsInitialized ? this.segZ[0] : this.posZ) + this.curHeadingZ * 0.55D;
 		spit.setPosition(sx, sy, sz);
-		spit.launchToward(target.posX, target.posY + target.height * 0.55D, target.posZ, 1.42F, 1.1F);
+		spit.launchToward(tx, ty, tz, 1.42F, 1.1F);
 		this.worldObj.spawnEntityInWorld(spit);
 		this.worldObj.playSoundAtEntity(this, "mob.slime.attack", 0.85F, 1.25F + this.rand.nextFloat() * 0.20F);
 		this.worldObj.playSoundAtEntity(this, "random.fizz", 0.45F, 1.35F);

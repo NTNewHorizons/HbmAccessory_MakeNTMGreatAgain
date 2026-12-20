@@ -47,6 +47,7 @@ import com.hbm.potion.HbmPotion;
 import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.registry.GameRegistry;
 import com.makentmgreatagain.brew.BrewData.BrewEffect;
+import com.makentmgreatagain.blocks.BlockGiantHbmFlora;
 import com.makentmgreatagain.init.ModFluids;
 import com.makentmgreatagain.items.ItemIndustrialBottle;
 
@@ -558,6 +559,45 @@ public final class BrewRegistry {
 				14, 12, 24, 6, 0F, 10.0F, 0, false, false, Potion.regeneration.id, 1800, 1, "强心花露"));
 		regItem(flowerItem, EnumFlowerType.NIGHTSHADE.ordinal(), new IngredientProfile("颠茄", CAT_HERB, 0x5B2E8A, 9.0F, 11.0F,
 				8, 16, 30, 12, 0F, 0F, 8, false, false, Potion.invisibility.id, 2400, 0, "暗影迷幻"));
+
+		// 5C. 金坷垃巨型 HBM 植物高阶风味料（11 种巨型茎干 / 叶簇 / 发光花蕊）
+		Item gStemItem = com.makentmgreatagain.init.ModBlocks.giant_plant_stem != null
+				? Item.getItemFromBlock(com.makentmgreatagain.init.ModBlocks.giant_plant_stem) : null;
+		Item gCanopyItem = com.makentmgreatagain.init.ModBlocks.giant_plant_canopy != null
+				? Item.getItemFromBlock(com.makentmgreatagain.init.ModBlocks.giant_plant_canopy) : null;
+		if(gStemItem != null && gCanopyItem != null) {
+			// 巨型大麻茎/叶：浓缩飞叶抗性松弛
+			regItem(gStemItem, BlockGiantHbmFlora.STEM_HEMP, new IngredientProfile("巨型飞叶干", CAT_HERB, 0x3F8A2E, 10.0F, 18.0F,
+					14, 10, 26, 6, 0F, 0F, 8, false, false, Potion.resistance.id, 3600, 1, "浓韵飞叶"));
+			regItem(gCanopyItem, BlockGiantHbmFlora.CANOPY_HEMP, new IngredientProfile("巨型飞叶", CAT_HERB, 0x5FB542, 9.0F, 17.0F,
+					16, 8, 22, 4, 0F, 0F, 8, false, false, Potion.resistance.id, 3200, 1, "飞叶菁华"));
+
+			// 巨型芥子柳赤干/垂叶：超富集镉清冷抑辐
+			regItem(gStemItem, BlockGiantHbmFlora.STEM_WILLOW, new IngredientProfile("赤镉柳干", CAT_NUCLEAR, 0x8F3630, 12.0F, 19.0F,
+					6, 18, 28, 18, 0F, 80.0F, 8, false, false, radxId, 4800, 1, "赤镉深韵"));
+			regItem(gCanopyItem, BlockGiantHbmFlora.CANOPY_WILLOW, new IngredientProfile("烈焰垂柳", CAT_NUCLEAR, 0xE66435, 11.0F, 18.0F,
+					10, 20, 24, 20, 0F, 65.0F, 8, false, false, radxId, 4200, 1, "镉焰清冷"));
+
+			// 巨型毛地黄花茎/紫铃瓣/发光花蕊（顶级强心圣露！）
+			regItem(gStemItem, BlockGiantHbmFlora.STEM_FOXGLOVE, new IngredientProfile("巨铃花茎", CAT_HERB, 0x4E783B, 8.0F, 17.0F,
+					14, 12, 26, 6, 0F, 18.0F, 4, false, false, Potion.regeneration.id, 2800, 1, "浓萃花露"));
+			regItem(gCanopyItem, BlockGiantHbmFlora.CANOPY_FOXGLOVE_PETAL, new IngredientProfile("紫铃巨瓣", CAT_HERB, 0xD65EC6, 9.0F, 19.0F,
+					20, 14, 22, 6, 0F, 22.0F, 6, false, false, Potion.regeneration.id, 3200, 1, "紫铃凝露"));
+			regItem(gCanopyItem, BlockGiantHbmFlora.CANOPY_FOXGLOVE_STAMEN, new IngredientProfile("金蕊圣露", CAT_HERB, 0xF5D76E, 12.0F, 26.0F,
+					28, 14, 14, 4, 0F, 40.0F, 24, true, false, Potion.regeneration.id, 4200, 2, "金蕊圣药"));
+
+			// 巨型烟草主茎/阔叶：重泥煤烈烟陈香
+			regItem(gStemItem, BlockGiantHbmFlora.STEM_TOBACCO, new IngredientProfile("陈酿烟梗", CAT_HERB, 0x5D7B2E, 12.0F, 16.0F,
+					8, 6, 34, 24, 0F, 0F, 0, false, true, Potion.damageBoost.id, 3200, 1, "重熏烟梗"));
+			regItem(gCanopyItem, BlockGiantHbmFlora.CANOPY_TOBACCO, new IngredientProfile("巨幅烟叶", CAT_HERB, 0x7BA13E, 13.0F, 18.0F,
+					12, 6, 30, 22, 0F, 0F, 0, false, true, Potion.damageBoost.id, 3600, 1, "醇厚焦烟"));
+
+			// 巨型颠茄毒茎/毒花簇：幽暗迷幻隐身
+			regItem(gStemItem, BlockGiantHbmFlora.STEM_NIGHTSHADE, new IngredientProfile("紫脉毒茎", CAT_HERB, 0x54386E, 11.0F, 16.0F,
+					6, 18, 34, 16, 0F, 0F, 10, false, false, Potion.invisibility.id, 3600, 0, "深渊毒韵"));
+			regItem(gCanopyItem, BlockGiantHbmFlora.CANOPY_NIGHTSHADE, new IngredientProfile("暗影毒花", CAT_HERB, 0x8A5EB0, 12.0F, 19.0F,
+					10, 18, 30, 14, 0F, 0F, 14, false, false, Potion.invisibility.id, 4200, 0, "暗影黑果"));
+		}
 
 		// 发光真菌（核爆菌菇：切伦科夫幽光 + 夜视） & 草药膏
 		regItem(mushItem, -1, new IngredientProfile("核菌", CAT_NUCLEAR, 0x5CFF7A, 9.0F, 13.0F,
@@ -1597,6 +1637,36 @@ public final class BrewRegistry {
 			}
 		} else if(ModBlocks.mush != null && item == Item.getItemFromBlock(ModBlocks.mush)) {
 			extras.add(new BrewEffect(Potion.digSpeed.id, 20 * 200, 0));
+		} else if(com.makentmgreatagain.init.ModBlocks.giant_plant_stem != null
+				&& item == Item.getItemFromBlock(com.makentmgreatagain.init.ModBlocks.giant_plant_stem)) {
+			if(meta == BlockGiantHbmFlora.STEM_HEMP) {
+				extras.add(new BrewEffect(Potion.jump.id, 20 * 260, 1));
+			} else if(meta == BlockGiantHbmFlora.STEM_WILLOW) {
+				extras.add(new BrewEffect(Potion.resistance.id, 20 * 300, 1));
+			} else if(meta == BlockGiantHbmFlora.STEM_FOXGLOVE) {
+				extras.add(new BrewEffect(Potion.field_76434_w.id, 20 * 280, 1));
+			} else if(meta == BlockGiantHbmFlora.STEM_TOBACCO) {
+				extras.add(new BrewEffect(Potion.resistance.id, 20 * 240, 0));
+			} else if(meta == BlockGiantHbmFlora.STEM_NIGHTSHADE) {
+				extras.add(new BrewEffect(Potion.nightVision.id, 20 * 320, 0));
+			}
+		} else if(com.makentmgreatagain.init.ModBlocks.giant_plant_canopy != null
+				&& item == Item.getItemFromBlock(com.makentmgreatagain.init.ModBlocks.giant_plant_canopy)) {
+			if(meta == BlockGiantHbmFlora.CANOPY_HEMP) {
+				extras.add(new BrewEffect(Potion.jump.id, 20 * 260, 1));
+			} else if(meta == BlockGiantHbmFlora.CANOPY_WILLOW) {
+				extras.add(new BrewEffect(Potion.resistance.id, 20 * 280, 1));
+			} else if(meta == BlockGiantHbmFlora.CANOPY_FOXGLOVE_PETAL) {
+				extras.add(new BrewEffect(Potion.field_76434_w.id, 20 * 300, 1));
+			} else if(meta == BlockGiantHbmFlora.CANOPY_FOXGLOVE_STAMEN) {
+				extras.add(new BrewEffect(Potion.field_76434_w.id, 20 * 360, 2)); // 金蕊圣露：生命提升 III
+				extras.add(new BrewEffect(Potion.resistance.id, 20 * 300, 1));
+			} else if(meta == BlockGiantHbmFlora.CANOPY_TOBACCO) {
+				extras.add(new BrewEffect(Potion.resistance.id, 20 * 260, 0));
+			} else if(meta == BlockGiantHbmFlora.CANOPY_NIGHTSHADE) {
+				extras.add(new BrewEffect(Potion.nightVision.id, 20 * 360, 0));
+				extras.add(new BrewEffect(Potion.moveSpeed.id, 20 * 300, 1));
+			}
 		} else if(item == ModItems.lemon) {
 			extras.add(new BrewEffect(Potion.digSpeed.id, 20 * 160, 0));
 		}
@@ -1702,6 +1772,32 @@ public final class BrewRegistry {
 				|| (ModBlocks.mush != null && item == Item.getItemFromBlock(ModBlocks.mush))
 				|| item == ModItems.pill_herbal) {
 			if(out.specialTrait == BrewData.TRAIT_NONE) out.specialTrait = BrewData.TRAIT_BOTANICAL_AURA;
+		} else if(com.makentmgreatagain.init.ModBlocks.giant_plant_stem != null
+				&& item == Item.getItemFromBlock(com.makentmgreatagain.init.ModBlocks.giant_plant_stem)) {
+			if(meta == BlockGiantHbmFlora.STEM_WILLOW) {
+				out.antiDizzy = true;
+				if(out.specialTrait == BrewData.TRAIT_NONE) out.specialTrait = BrewData.TRAIT_IRON_STOMACH;
+			} else {
+				if(meta == BlockGiantHbmFlora.STEM_FOXGLOVE) {
+					out.instantHeal = Math.min(24.0F, out.instantHeal + 3.0F);
+				}
+				if(out.specialTrait == BrewData.TRAIT_NONE) out.specialTrait = BrewData.TRAIT_BOTANICAL_AURA;
+			}
+		} else if(com.makentmgreatagain.init.ModBlocks.giant_plant_canopy != null
+				&& item == Item.getItemFromBlock(com.makentmgreatagain.init.ModBlocks.giant_plant_canopy)) {
+			if(meta == BlockGiantHbmFlora.CANOPY_WILLOW) {
+				out.antiDizzy = true;
+				if(out.specialTrait == BrewData.TRAIT_NONE) out.specialTrait = BrewData.TRAIT_IRON_STOMACH;
+			} else if(meta == BlockGiantHbmFlora.CANOPY_FOXGLOVE_STAMEN) {
+				out.instantHeal = Math.min(24.0F, out.instantHeal + 8.0F);
+				out.cureDebuffs = true;
+				if(out.specialTrait == BrewData.TRAIT_NONE) out.specialTrait = BrewData.TRAIT_BOTANICAL_AURA;
+			} else {
+				if(meta == BlockGiantHbmFlora.CANOPY_FOXGLOVE_PETAL) {
+					out.instantHeal = Math.min(24.0F, out.instantHeal + 4.0F);
+				}
+				if(out.specialTrait == BrewData.TRAIT_NONE) out.specialTrait = BrewData.TRAIT_BOTANICAL_AURA;
+			}
 		}
 		// 附魔物品/附魔书的特有机制映射（火焰附加→烈焰冲击，时运/抢夺→灵感涌现，经验加持）
 		applyEnchantSpecialAttributes(stack, out);
