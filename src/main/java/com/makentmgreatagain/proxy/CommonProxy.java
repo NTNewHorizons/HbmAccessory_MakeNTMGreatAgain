@@ -288,6 +288,7 @@ public class CommonProxy {
         // 否则 metaOrder 里没有它们的自定义流体，槽位识别码会把那些流体判成无效。
         com.makentmgreatagain.recipes.FluidCoolerRecipes.init();
         com.makentmgreatagain.recipes.IndustrialFermenterRecipes.init();
+        com.makentmgreatagain.recipes.AcidOreWasherRecipes.init();
         com.makentmgreatagain.brew.BrewRegistry.init();
         // ===== 电锅炉配方表 =====
         // 扫描 HBM + 附属全部「可加热流体」（FT_Heatable 首步），电锅炉从原版
@@ -313,15 +314,16 @@ public class CommonProxy {
         com.makentmgreatagain.herosword.HeroSwordRecipes.registerAllMachineRecipesFallback();
         com.makentmgreatagain.forgesword.ForgeSwordRecipes.registerAnvilRecipes();
         com.makentmgreatagain.recipes.RecipeLedger.get().end();
-        // 所有配方（本体化工厂 + 热解炉附属配方 + 独占配方）都就绪后，重建大型机的配方表。
-        // NEI 插件可能更早拿过这张表，但拿到的是同一个实例，重建后内容会一起刷新。
-        com.makentmgreatagain.recipes.LargeChemicalFactoryRecipes.invalidate();
-        com.makentmgreatagain.recipes.LargeChemicalFactoryRecipes.get();
 		com.makentmgreatagain.recipes.StoneBrickRecipeCompat.patchAnvilRecipes();
 		AnvilAssemblyTemplates.register();
 		com.makentmgreatagain.recipes.StoneBrickRecipeCompat.patchAllGenericRecipes();
-		com.makentmgreatagain.recipes.StoneBrickRecipeCompat.patchShredderRecipes();
         com.makentmgreatagain.init.HBMCompat.patchSpaceZincRecipesPostInit();
+        // 按航天版/非航天版初始化两级欧罗巴配方开关（非航天版默认隐藏全部欧罗巴内容，航天版开放 Tier 2 并保持 Tier 3 关闭）
+        com.makentmgreatagain.europa.EuropaSaveRecipeController.syncInitialState();
+        // 所有配方（本体化工厂 + 热解炉附属配方 + 独占配方 + 欧罗巴内容层）都就绪后，重建大型机的配方表。
+        // NEI 插件可能更早拿过这张表，但拿到的是同一个实例，重建后内容会一起刷新。
+        com.makentmgreatagain.recipes.LargeChemicalFactoryRecipes.invalidate();
+        com.makentmgreatagain.recipes.LargeChemicalFactoryRecipes.get();
         // 化学喷射器（12 种特色流体）与弗里茨喷火炮塔（5 种特种燃料）双端确定性效果注册
         com.makentmgreatagain.weapon.ChemthrowerFluidEffects.init();
         // ===== [坩埚/铸造] ③ 挂载点：铸造表刷新（必须是 postInit 的最后一件事）=====
@@ -468,5 +470,9 @@ public class CommonProxy {
 	/** 穿墙标红高亮正压空气洗涤机检测到的具体漏气缺口方块（仅客户端生效，专用服务端空实现）。 */
 	public void highlightAirScrubberLeaks(int dim, int coreX, int coreY, int coreZ,
 			int primaryX, int primaryY, int primaryZ, int[] leakBlocks, long durationMs) {
+	}
+
+	/** 刷新客户端 NEI 配方快照缓存（专用服务端空实现，避免加载任何 NEI 客户端类）。 */
+	public void refreshNEIRecipes() {
 	}
 }

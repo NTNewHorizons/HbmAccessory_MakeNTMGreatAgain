@@ -83,6 +83,11 @@ public class LargeChemicalFactoryRecipes extends ChemicalPlantRecipes {
 		EXCLUSIVE.put(recipe.getInternalName(), recipe);
 	}
 
+	/** 移除一条大型机独占配方（供欧罗巴内容开关切档时卸载） */
+	public static void unregisterExclusive(String name) {
+		if(name != null) EXCLUSIVE.remove(name);
+	}
+
 	/** 该名字是否已经登记为独占配方 */
 	public static boolean hasExclusive(String name) {
 		return EXCLUSIVE.containsKey(name);

@@ -232,6 +232,7 @@ public final class HybridFractionContent {
 	 * 这两条铂催化路线继续处理其中的 HCl，不与现有酸雨链重合。
 	 */
 	private static void registerAcidRain() {
+		if(!com.makentmgreatagain.europa.EuropaSaveRecipeController.isContentActive()) return;
 
 		FluidType halide = com.makentmgreatagain.init.ModFluids.ACID_RAIN_HALIDE.type;
 		FluidType hso3f = com.makentmgreatagain.init.ModFluids.FLUOROSULFURIC_ACID.type;

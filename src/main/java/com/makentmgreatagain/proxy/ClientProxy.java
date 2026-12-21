@@ -862,6 +862,27 @@ public class ClientProxy extends CommonProxy {
                 com.makentmgreatagain.client.InventoryIconCache.wrap(
                         undergroundDrillRenderer.getRenderer(),
                         new net.minecraft.item.ItemStack(ModBlocks.underground_drill)));
+
+        // 过渡级电池/电容包（磷酸铁锂电池、锆钛电容器）：3D 物品渲染 + 电池座 TESR 包装
+        if(ModItems.addon_battery_pack != null) {
+            MinecraftForgeClient.registerItemRenderer(
+                    ModItems.addon_battery_pack,
+                    new com.makentmgreatagain.client.ItemRenderAddonBatteryPack());
+            ClientRegistry.bindTileEntitySpecialRenderer(
+                    com.hbm.tileentity.machine.storage.TileEntityBatterySocket.class,
+                    new com.makentmgreatagain.client.RenderAddonBatterySocket());
+        }
+
+        // 工业酸洗洗矿机（7×3×4 重工业酸洗选矿多方块 + 实时矿块/动态酸液着色）
+        com.makentmgreatagain.client.RenderAcidOreWasher acidWasherRenderer =
+                new com.makentmgreatagain.client.RenderAcidOreWasher();
+        ClientRegistry.bindTileEntitySpecialRenderer(
+                com.makentmgreatagain.tileentity.TileEntityAcidOreWasher.class, acidWasherRenderer);
+        MinecraftForgeClient.registerItemRenderer(
+                Item.getItemFromBlock(ModBlocks.machine_acid_ore_washer),
+                com.makentmgreatagain.client.InventoryIconCache.wrap(
+                        acidWasherRenderer.getRenderer(),
+                        new net.minecraft.item.ItemStack(ModBlocks.machine_acid_ore_washer)));
     }
 
     /**
@@ -1071,6 +1092,13 @@ public class ClientProxy extends CommonProxy {
             if(te instanceof com.makentmgreatagain.tileentity.TileEntityUndergroundDrill) {
                 return new com.makentmgreatagain.gui.GUIUndergroundDrill(player.inventory,
                         (com.makentmgreatagain.tileentity.TileEntityUndergroundDrill) te);
+            }
+        }
+        if(id == MakeNTMGreatAgain.GUI_ACID_ORE_WASHER) {
+            TileEntity te = world.getTileEntity(x, y, z);
+            if(te instanceof com.makentmgreatagain.tileentity.TileEntityAcidOreWasher) {
+                return new com.makentmgreatagain.gui.GUIAcidOreWasher(player.inventory,
+                        (com.makentmgreatagain.tileentity.TileEntityAcidOreWasher) te);
             }
         }
 
@@ -1284,5 +1312,18 @@ public class ClientProxy extends CommonProxy {
             int primaryX, int primaryY, int primaryZ, int[] leakBlocks, long durationMs) {
         com.makentmgreatagain.europa.ScrubberRangeRenderer.highlightLeakBlocks(
                 dim, coreX, coreY, coreZ, primaryX, primaryY, primaryZ, leakBlocks, durationMs);
+    }
+
+    @Override
+    public void refreshNEIRecipes() {
+        if(cpw.mods.fml.common.Loader.isModLoaded("NotEnoughItems")) {
+            try {
+                Class.forName("com.makentmgreatagain.compat.nei.NEIRecipeRefresher")
+                        .getMethod("refreshAll")
+                        .invoke(null);
+            } catch(Throwable t) {
+                MakeNTMGreatAgain.LOG.warn("[NEI] 刷新动态配方快照失败", t);
+            }
+        }
     }
 }

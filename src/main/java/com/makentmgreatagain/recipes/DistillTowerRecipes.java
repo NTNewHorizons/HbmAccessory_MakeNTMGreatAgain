@@ -332,41 +332,44 @@ public final class DistillTowerRecipes {
 					sl()));
 		}
 
-		// 16c. Eeloo大气低温分馏 (真空 + 塔板 >=6，普通 HBM 与航天版均可经精馏塔分馏；总输出 1000 mB 严格守恒)
-		FluidType eelooAir = addonFluid(ModFluids.EELOO_AIR);
-		FluidType sif4 = addonFluid(ModFluids.SILICON_TETRAFLUORIDE);
-		FluidType so2 = addonFluid(ModFluids.SULFUR_DIOXIDE);
-		if(eelooAir != Fluids.NONE && sif4 != Fluids.NONE && so2 != Fluids.NONE) {
-			add(new ChemicalRecipe("cd.eeloo_air.cryo", "mnga.distill.recipe.eeloo_air",
-					f(eelooAir, 1000), null,
-					true, 6.0F, 0.0F, 0.0F, 80, 60, 0L, 120.0F,
-					fl(f(sif4, 450), f(Fluids.CHLORINE, 250), f(so2, 200), f(Fluids.OXYGEN, 100)),
-					sl()));
-		}
+		// 16c~16e. 欧罗巴专属精馏链（仅在航天版或欧罗巴失联存档启用，非航天版普通存档隐藏）
+		if(com.makentmgreatagain.europa.EuropaSaveRecipeController.isContentActive()) {
+			// 16c. Eeloo大气低温分馏 (真空 + 塔板 >=6，普通 HBM 与航天版均可经精馏塔分馏；总输出 1000 mB 严格守恒)
+			FluidType eelooAir = addonFluid(ModFluids.EELOO_AIR);
+			FluidType sif4 = addonFluid(ModFluids.SILICON_TETRAFLUORIDE);
+			FluidType so2 = addonFluid(ModFluids.SULFUR_DIOXIDE);
+			if(eelooAir != Fluids.NONE && sif4 != Fluids.NONE && so2 != Fluids.NONE) {
+				add(new ChemicalRecipe("cd.eeloo_air.cryo", "mnga.distill.recipe.eeloo_air",
+						f(eelooAir, 1000), null,
+						true, 6.0F, 0.0F, 0.0F, 80, 60, 0L, 120.0F,
+						fl(f(sif4, 450), f(Fluids.CHLORINE, 250), f(so2, 200), f(Fluids.OXYGEN, 100)),
+						sl()));
+			}
 
-		// 16d. 酸腐核海水无水深冷精馏 (真空 + 塔板 >=6 + 铅网 >=2，1000 mB → 350 硫酰氯 + 300 氟磺酸 + 200 亚硝酰氯 + 150 六氯乙硅烷)
-		FluidType acidSea = addonFluid(ModFluids.ACID_NUCLEAR_SEAWATER);
-		FluidType so2cl2 = addonFluid(ModFluids.SULFURYL_CHLORIDE);
-		FluidType hso3f = addonFluid(ModFluids.FLUOROSULFURIC_ACID);
-		FluidType nocl = addonFluid(ModFluids.NITROSYL_CHLORIDE);
-		FluidType si2cl6 = addonFluid(ModFluids.HEXACHLORODISILANE);
-		if(acidSea != Fluids.NONE && so2cl2 != Fluids.NONE && hso3f != Fluids.NONE
-				&& nocl != Fluids.NONE && si2cl6 != Fluids.NONE) {
-			add(new ChemicalRecipe("cd.acid_seawater.frac", "mnga.distill.recipe.acid_seawater",
-					f(acidSea, 1000), null,
-					true, 6.0F, 0.0F, 2.0F, 100, 80, 0L, 180.0F,
-					fl(f(so2cl2, 350), f(hso3f, 300), f(nocl, 200), f(si2cl6, 150)),
-					sl()));
-		}
+			// 16d. 酸腐核海水无水深冷精馏 (真空 + 塔板 >=6 + 铅网 >=2，1000 mB → 350 硫酰氯 + 300 氟磺酸 + 200 亚硝酰氯 + 150 六氯乙硅烷)
+			FluidType acidSea = addonFluid(ModFluids.ACID_NUCLEAR_SEAWATER);
+			FluidType so2cl2 = addonFluid(ModFluids.SULFURYL_CHLORIDE);
+			FluidType hso3f = addonFluid(ModFluids.FLUOROSULFURIC_ACID);
+			FluidType nocl = addonFluid(ModFluids.NITROSYL_CHLORIDE);
+			FluidType si2cl6 = addonFluid(ModFluids.HEXACHLORODISILANE);
+			if(acidSea != Fluids.NONE && so2cl2 != Fluids.NONE && hso3f != Fluids.NONE
+					&& nocl != Fluids.NONE && si2cl6 != Fluids.NONE) {
+				add(new ChemicalRecipe("cd.acid_seawater.frac", "mnga.distill.recipe.acid_seawater",
+						f(acidSea, 1000), null,
+						true, 6.0F, 0.0F, 2.0F, 100, 80, 0L, 180.0F,
+						fl(f(so2cl2, 350), f(hso3f, 300), f(nocl, 200), f(si2cl6, 150)),
+						sl()));
+			}
 
-		// 16e. 亚硝酰氯精馏 (常压 + 塔板 >=4 + 铅网 >=1，1000 mB → 450 硝酸 + 250 四氧化二氮 + 300 氯气)
-		FluidType n2o4 = addonFluid(ModFluids.N2O4);
-		if(nocl != Fluids.NONE && n2o4 != Fluids.NONE) {
-			add(new ChemicalRecipe("cd.nitrosyl_chloride.frac", "mnga.distill.recipe.nitrosyl_chloride",
-					f(nocl, 1000), null,
-					false, 4.0F, 0.0F, 1.0F, 80, 60, 0L, 120.0F,
-					fl(f(Fluids.NITRIC_ACID, 450), f(n2o4, 250), f(Fluids.CHLORINE, 300)),
-					sl()));
+			// 16e. 亚硝酰氯精馏 (常压 + 塔板 >=4 + 铅网 >=1，1000 mB → 450 硝酸 + 250 四氧化二氮 + 300 氯气)
+			FluidType n2o4 = addonFluid(ModFluids.N2O4);
+			if(nocl != Fluids.NONE && n2o4 != Fluids.NONE) {
+				add(new ChemicalRecipe("cd.nitrosyl_chloride.frac", "mnga.distill.recipe.nitrosyl_chloride",
+						f(nocl, 1000), null,
+						false, 4.0F, 0.0F, 1.0F, 80, 60, 0L, 120.0F,
+						fl(f(Fluids.NITRIC_ACID, 450), f(n2o4, 250), f(Fluids.CHLORINE, 300)),
+						sl()));
+			}
 		}
 
 		// ==================== 五、酿酒精馏组 (WD 模式，共 8 条：4 种发酵原醪 × 常压/真空保香) ====================

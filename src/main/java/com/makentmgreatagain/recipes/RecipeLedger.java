@@ -297,6 +297,8 @@ public final class RecipeLedger {
             String name = e.getKey();
             GenericRecipes table = detachedTables.get(name);
             if (table == null || table.recipeNameMap.containsKey(name)) continue;
+            // 动态管控的欧罗巴配方已移交 EuropaSaveRecipeController 按存档/航天版按需挂载，绝不在此回滚
+            if (com.makentmgreatagain.europa.EuropaContentRecipeRegistry.isDynamicEuropaRecipeId(name)) continue;
             registerRaw(table, e.getValue());
             statRolledBack++;
             LOG.warn("附属配方 " + name + " 本次未能重建，已回滚为升级前的版本"

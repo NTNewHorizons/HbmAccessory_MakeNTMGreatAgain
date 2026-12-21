@@ -126,6 +126,8 @@ public class ModItems {
 			wire_zircaloy_ti, wire_dense_zircaloy_ti, bolt_zircaloy_ti, pipe_zircaloy_ti, shell_zircaloy_ti;
 	/** 锆钛耐蚀电弧电极（1000 耐久，兼容大型电弧炉与大型催化化工厂）及熔化态 */
 	public static Item zircaloy_ti_electrode, zircaloy_ti_electrode_burnt;
+	/** 过渡级电池/电容包（磷酸铁锂电池、锆钛电容器） */
+	public static Item addon_battery_pack;
 	/** 锆钛耐蚀合金工具五件与轻量化防火耐酸护甲四件 */
 	public static Item zircaloy_ti_pickaxe, zircaloy_ti_axe, zircaloy_ti_shovel, zircaloy_ti_hoe, zircaloy_ti_sword;
 	public static Item zircaloy_ti_helmet, zircaloy_ti_plate, zircaloy_ti_legs, zircaloy_ti_boots;
@@ -305,7 +307,10 @@ public class ModItems {
 	/** '中华牌'香烟 */
 	public static Item cigarette_drx;
 
-	/** PEEK 特种工程塑料（聚醚醚酮）锭与粉末 */
+	/** PEEK 特种工程塑料（聚醚醚酮）中间体、锭与粉末 */
+	public static Item dfbp_crystal;
+	public static Item hydroquinone_crystal;
+	public static Item peek_raw_cake;
 	public static Item ingot_peek;
 	public static Item powder_peek;
 	public static Item quantum_pulse_component;
@@ -364,6 +369,11 @@ public class ModItems {
 	public static Item europa_spawn_egg;
 	/** 核蚀海床岩粉 */
 	public static Item corroded_seabed_powder;
+	/** 玄武岩粉（火山玄武岩粉碎产物，用于酸化结晶制铝土矿） */
+	public static Item powder_basalt;
+	/** Eeloo硫化精矿（工业酸洗洗矿机选矿产物）与铜铁冰铜渣（热解焙烧富集产物） */
+	public static Item eeloo_sulfide_concentrate;
+	public static Item copper_iron_matte;
 	/** 橡胶工业部件：橡胶马达 / 橡胶罐 / 橡胶壳 */
 	public static Item motor_rubber;
 	public static Item tank_rubber;
@@ -540,8 +550,8 @@ public class ModItems {
 		plate_zircaloy_ti = part("zircaloy_ti", "plate");
 		plate_cast_zircaloy_ti = part("zircaloy_ti", "plate_cast");
 		plate_welded_zircaloy_ti = part("zircaloy_ti", "plate_welded", false);
-		wire_zircaloy_ti = part("zircaloy_ti", "wire", false);
-		wire_dense_zircaloy_ti = part("zircaloy_ti", "wire_dense", false);
+		wire_zircaloy_ti = part("zircaloy_ti", "wire");
+		wire_dense_zircaloy_ti = part("zircaloy_ti", "wire_dense");
 		bolt_zircaloy_ti = part("zircaloy_ti", "bolt");
 		pipe_zircaloy_ti = part("zircaloy_ti", "pipe");
 		shell_zircaloy_ti = part("zircaloy_ti", "shell", false);
@@ -1100,6 +1110,10 @@ public class ModItems {
                 .setCreativeTab(ModCreativeTabs.TAB_GEAR);
         GameRegistry.registerItem(zircaloy_ti_electrode_burnt, "zircaloy_ti_electrode_burnt");
 
+        // 过渡级储能电池/电容包（磷酸铁锂电池、锆钛电容器；完全复用原版电池座渲染与模型）
+        addon_battery_pack = new com.makentmgreatagain.items.ItemAddonBatteryPack();
+        GameRegistry.registerItem(addon_battery_pack, "addon_battery_pack");
+
 		// 两种催化转换器：属性对齐原版 hbm:catalytic_converter（普通 Item、堆叠 1、无耐久），
 		// 与原版等效插进混合催化分馏塔的催化剂槽，见 TileEntityHybridCatalyticFractionTower.hasCatalyst
 		platinum_converter = new Item();
@@ -1170,6 +1184,9 @@ public class ModItems {
 		anode_mud                  = resource("anode_mud");                  
 
 		// ---- PEEK 特种工程塑料 ----
+		dfbp_crystal         = resource("dfbp_crystal");
+		hydroquinone_crystal = resource("hydroquinone_crystal");
+		peek_raw_cake        = resource("peek_raw_cake");
 		ingot_peek  = resource("ingot_peek");
 		powder_peek = resource("powder_peek");
 		quantum_pulse_component = resource("quantum_pulse_component");
@@ -1774,6 +1791,12 @@ public class ModItems {
         GameRegistry.registerItem(europa_spawn_egg, "europa_spawn_egg");
 
         corroded_seabed_powder = makeSimpleResource("corroded_seabed_powder");
+
+        powder_basalt = makeSimpleResource("powder_basalt");
+        net.minecraftforge.oredict.OreDictionary.registerOre("dustBasalt", powder_basalt);
+
+        eeloo_sulfide_concentrate = makeSimpleResource("eeloo_sulfide_concentrate");
+        copper_iron_matte = makeSimpleResource("copper_iron_matte");
 
         // 橡胶工业部件（耐酸防腐封装件）
         motor_rubber = makeSimpleResource("motor_rubber");

@@ -852,6 +852,19 @@ public class AddonModels {
 		return undergroundDrill;
 	}
 
+	/** 工业酸洗洗矿机（7×3×4 重工业酸洗选矿多方块） */
+	public static final ResourceLocation acid_ore_washer_tex =
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/acid_ore_washer.png");
+	private static IModelCustom acidOreWasher = null;
+
+	public static IModelCustom acidOreWasherModel() {
+		if(acidOreWasher == null) {
+			acidOreWasher = FastObjModel.load(new ResourceLocation(
+					MakeNTMGreatAgain.MODID, "models/machines/acid_ore_washer.obj"));
+		}
+		return acidOreWasher;
+	}
+
 	/** 后台线程异步预解析重型机器 OBJ 的 CPU 网格数据，消除首次打开机器创造栏时的卡顿。 */
 	public static void preparseHeavyModelsCpu() {
 		FastObjModel.preparseAsync(
@@ -889,6 +902,7 @@ public class AddonModels {
 				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/air_scrubber.obj"),
 				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/selective_intake.obj"),
 				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/underground_drill.obj"),
+				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/acid_ore_washer.obj"),
 				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/weapons/hero_sword_t1.obj"),
 				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/weapons/hero_sword_t2.obj"),
 				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/weapons/hero_sword_t3.obj"),

@@ -462,8 +462,9 @@ public final class IndustrialFermenterRecipes {
 					180, 120L);
 		}
 
-		// ==================== 欧罗巴四鱼氢氟酸萃取经验汁 ====================
-		if(ModFluids.HYDROFLUORIC_ACID.type != null && Fluids.XPJUICE != null) {
+		// ==================== 欧罗巴四鱼氢氟酸萃取经验汁（仅航天版或欧罗巴失联存档显示） ====================
+		if(com.makentmgreatagain.europa.EuropaSaveRecipeController.isContentActive()
+				&& ModFluids.HYDROFLUORIC_ACID.type != null && Fluids.XPJUICE != null) {
 			net.minecraft.item.Item[] europaFish = new net.minecraft.item.Item[] {
 					com.makentmgreatagain.init.ModItems.europa_whole_fluorofin,
 					com.makentmgreatagain.init.ModItems.europa_whole_sulfur_ray,
@@ -593,6 +594,11 @@ public final class IndustrialFermenterRecipes {
 			FluidStack fluidOut1, FluidStack fluidOut2,
 			int duration, long powerPerTick) {
 		RECIPES.add(new FermenterRecipe(solidOre, solidOreCount, fluidIn, solidOut1, solidOut2, fluidOut1, fluidOut2, duration, powerPerTick));
+	}
+
+	public static void reload() {
+		initialized = false;
+		init();
 	}
 
 	public static List<FermenterRecipe> getAll() {

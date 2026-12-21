@@ -360,6 +360,13 @@ public class LargeCentrifugeRecipes {
 		return null;
 	}
 
+	/** 强制清空由原版离心机表转换的缓存，供切档卸载/挂载欧罗巴配方时立即刷新 NEI */
+	public static void invalidateVanillaCache() {
+		vanillaSize = -1;
+		VANILLA.clear();
+		vanillaCache.clear();
+	}
+
 	/** 自定义配方 + 原版离心机全部转换配方，NEI 页面用 */
 	public static List<CentrifugeRecipe> getAll() {
 

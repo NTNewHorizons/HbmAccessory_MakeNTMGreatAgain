@@ -88,7 +88,13 @@ public final class HybridFractionRecipes {
 		// 原来的野火淬灭、毒泥浆热处理已迁到大型催化化工厂），
 		// 本类只负责匹配、扣料与出料罐分配。改数值请去那边，编号与
 		// docs/混合催化分馏塔_配方总表.md 一一对应。
+		RECIPES.clear();
 		HybridFractionContent.register();
+	}
+
+	/** 供欧罗巴内容开关切档时原地重建混合催化分馏塔配方表（立即同步 NEI） */
+	public static void reload() {
+		addRecipes();
 	}
 
 	/**

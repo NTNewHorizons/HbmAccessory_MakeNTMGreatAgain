@@ -60,6 +60,9 @@ public final class StoneBrickRecipeCompat {
 		if(ModBlocks.eeloo_rock_slab != null) {
 			registerIfAbsent(KEY_STONE_SLAB, new ItemStack(ModBlocks.eeloo_rock_slab, 1, 0));
 		}
+		if(ModBlocks.eeloo_cobblestone_slab != null) {
+			registerIfAbsent(KEY_STONE_SLAB, new ItemStack(ModBlocks.eeloo_cobblestone_slab, 1, 0));
+		}
 	}
 
 	private static void registerIfAbsent(String key, ItemStack target) {

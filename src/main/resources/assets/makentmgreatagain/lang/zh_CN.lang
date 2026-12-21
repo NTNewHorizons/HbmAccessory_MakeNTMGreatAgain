@@ -44,6 +44,9 @@ item.powder_graphite.name=石墨粉
 item.powder_carbon_tungsten_mixture.name=碳化钨粉
 item.powder_cobalt_tungsten_mixture.name=高强度碳化钨粉
 item.powder_cobalt_tungsten_ingot.name=高强度碳化钨锭
+item.dfbp_crystal.name=二氟二苯甲酮晶粉
+item.hydroquinone_crystal.name=对苯二酚结晶
+item.peek_raw_cake.name=粗制聚醚醚酮滤饼
 item.ingot_peek.name=聚醚醚酮锭
 item.powder_peek.name=聚醚醚酮粉
 item.quantum_pulse_component.name=量子脉冲元件
@@ -66,7 +69,10 @@ makentmgreatagain.chem.hf_waste_acid=氢氟酸
 makentmgreatagain.chem.hf_fluorite=氢氟酸
 makentmgreatagain.chem.hf_cryolite=氢氟酸(冰晶石)
 makentmgreatagain.chem.fluorobenzene=氟苯
-makentmgreatagain.large.peek=聚醚醚酮锭
+makentmgreatagain.chem.peek_dfbp=二氟二苯甲酮晶粉
+makentmgreatagain.large.peek=粗制聚醚醚酮缩聚
+makentmgreatagain.purex.peek_solvent=聚醚醚酮洗脱精制 (溶剂)
+makentmgreatagain.purex.peek_reform_solvent=聚醚醚酮洗脱精制 (精制萃矿剂)
 makentmgreatagain.chem.hf_uf6=六氟化铀
 makentmgreatagain.chem.hf_puf6=六氟化钚
 makentmgreatagain.large.hf_coltan_niobium=钽铁矿粉 / 铌粉
@@ -3179,10 +3185,10 @@ achievement.mnga_too_heavy=太重了，真的太重了
 achievement.mnga_too_heavy.desc=牛顿的棺材板压不住了，但你背包里的东西压得住。
 
 achievement.mnga_electric_law=以身试“法”
-achievement.mnga_electric_law.desc=好消息：电网确实通电了。坏消息：你是用自己测出来的。
+achievement.mnga_electric_law.desc=好消息：电网通电了。坏消息：你自己测的。
 
 achievement.mnga_blind_taster=盲品大师
-achievement.mnga_blind_taster.desc=在咽下去之前，这瓶酒同时处于“琼浆玉液”和“洗胃通知书”的叠加态。
+achievement.mnga_blind_taster.desc=你赌成功了吗？好像吧？
 
 achievement.mnga_cellar_hunter=把酒藏到世界尽头
 achievement.mnga_cellar_hunter.desc=想要我的窖藏吗？去找吧，我把它们全埋在基岩和末地里了。
@@ -3203,13 +3209,13 @@ achievement.mnga_physics_gone=物理学不存在了
 achievement.mnga_physics_gone.desc=永动机出现了！
 
 achievement.mnga_capitalist_tears=资本家看了都流泪
-achievement.mnga_capitalist_tears.desc=左手高价抽上来，右手免费倒进销毁器。恭喜，你凭空创造了双倍 GDP。
+achievement.mnga_capitalist_tears.desc=左手高价抽，右手免费倒。恭喜，你创造了双倍 GDP。
 
 achievement.mnga_real_mamba=真正的曼巴
 achievement.mnga_real_mamba.desc=孩子们，其实我那一次没有死。
 
 achievement.mnga_anode_mud=这泥巴比金子贵
-achievement.mnga_anode_mud.desc=最贵的淤泥
+achievement.mnga_anode_mud.desc=最贵的淤泥。
 
 achievement.mnga_crude_platinum=请君入王水
 achievement.mnga_crude_platinum.desc=给金子喝的苹果汁。
@@ -3221,19 +3227,19 @@ achievement.mnga_wood_pulp=树：你礼貌吗？
 achievement.mnga_wood_pulp.desc=不要让树哭泣！
 
 achievement.mnga_bio_crude=树汁，但黑色
-achievement.mnga_bio_crude.desc=我横竖睡不着，仔细看了半夜，才从树缝里看出字来，满本都写着两个字是“柴油”。
+achievement.mnga_bio_crude.desc=我横竖睡不着，仔细看了半夜，才从树缝里看出字来，满本都写着两个字是“石油”。
 
 achievement.mnga_raw_synth_oil=变形记
 achievement.mnga_raw_synth_oil.desc=一觉醒来，这棵白桦发现自己变成了半桶可疑的烃类混合物。
 
 achievement.mnga_bio_oil_final=门外有鹰在敲门
-achievement.mnga_bio_oil_final.desc=你刚刚在自家后院种出了一片需要民主化的森林。
+achievement.mnga_bio_oil_final.desc=你的后院需要民主化。
 
 achievement.mnga_leadzinc_sinter=罗马人的最爱
 achievement.mnga_leadzinc_sinter.desc=注意到你并不是凯撒。
 
 achievement.mnga_blue_powder=不是那个蓝粉
-achievement.mnga_blue_powder.desc=这不是蓝冰，这是蓝粉
+achievement.mnga_blue_powder.desc=这不是蓝冰，这是蓝粉。
 
 achievement.mnga_refractory_gold_smelt=图片仅供参考
 achievement.mnga_refractory_gold_smelt.desc=请以实物为准。
@@ -3245,3 +3251,13 @@ achievement.mnga_gold_cementation=不在场证明
 achievement.mnga_gold_cementation.desc=你看到他了吗？
 tile.underground_drill.name=地下开采钻
 container.underground_drill=地下开采钻
+item.battery_lfp.name=磷酸铁锂电池
+item.capacitor_zircaloy_ti.name=锆钛电容器
+item.powder_basalt.name=玄武岩粉
+tile.machine_acid_ore_washer.name=工业洗矿机
+container.acid_ore_washer=A.O.W
+item.eeloo_sulfide_concentrate.name=Eeloo硫化精矿
+item.copper_iron_matte.name=铜铁冰铜渣
+makentmgreatagain.blast.eeloo_sulfide_sand=铜铁共炼
+makentmgreatagain.blast.eeloo_sulfide_flux=铜铁高产共炼
+makentmgreatagain.blast.copper_iron_matte=铜铁直炼

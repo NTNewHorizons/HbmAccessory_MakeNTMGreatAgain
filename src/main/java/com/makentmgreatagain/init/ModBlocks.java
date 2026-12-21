@@ -207,6 +207,8 @@ public class ModBlocks {
 	public static Block riser_pipe;
 	/** 地下开采钻（完整复刻 HBM 原版石油磕头机结构与动画） */
 	public static Block underground_drill;
+	/** 工业酸洗洗矿机（7×3×4 重工业酸洗选矿多方块，支持实时矿块与流体着色） */
+	public static Block machine_acid_ore_washer;
 	/** 铁质大规模存储单元（1000） */
 	public static Block iron_mass_storage;
 	/** 铅锌矿 */
@@ -1157,6 +1159,17 @@ public class ModBlocks {
 		underground_drill.setHarvestLevel("pickaxe", 2);
 		GameRegistry.registerBlock(underground_drill, ItemBlockBase.class, "underground_drill");
 		GameRegistry.registerTileEntity(com.makentmgreatagain.tileentity.TileEntityUndergroundDrill.class, "makentmgreatagain.underground_drill");
+
+		// 工业酸洗洗矿机（7×3×4 重工业酸洗选矿多方块）
+		machine_acid_ore_washer = ((Block) new com.makentmgreatagain.blocks.BlockAcidOreWasher())
+			.setBlockName("machine_acid_ore_washer")
+			.setBlockTextureName(RefStrings.MODID + ":block_steel")
+			.setHardness(5.0F)
+			.setResistance(20.0F)
+			.setCreativeTab(ModCreativeTabs.TAB_MACHINES);
+		machine_acid_ore_washer.setHarvestLevel("pickaxe", 2);
+		GameRegistry.registerBlock(machine_acid_ore_washer, ItemBlockBase.class, "machine_acid_ore_washer");
+		GameRegistry.registerTileEntity(com.makentmgreatagain.tileentity.TileEntityAcidOreWasher.class, "makentmgreatagain.acid_ore_washer");
 
 		// 铁质大规模存储单元：UI/功能照抄本体，容量 1000
 		iron_mass_storage = new BlockIronMassStorage()
