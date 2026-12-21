@@ -10,6 +10,9 @@ import com.hbm.tileentity.TilePort.PortDef;
 import api.hbm.energymk2.IBatteryItem;
 import api.hbm.energymk2.IEnergyReceiverMK2;
 import api.hbm.fluidmk2.IFluidStandardTransceiverMK2;
+import api.hbm.redstoneoverradio.IRORInteractive;
+import api.hbm.redstoneoverradio.IRORValueProvider;
+import com.makentmgreatagain.util.AddonRedstoneHelper;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.NetworkManager;
@@ -36,7 +39,7 @@ import net.minecraftforge.common.util.ForgeDirection;
  * 灯的黄闪绿亮由 GUI 画，这里只给条件。</p>
  */
 public class TileEntityCoreLavaExtractor extends TileEntityMachineBase
-		implements IEnergyReceiverMK2, IFluidStandardTransceiverMK2 {
+		implements IEnergyReceiverMK2, IFluidStandardTransceiverMK2, IRORValueProvider, IRORInteractive {
 
 	/** 内部最大储电量：500M HE */
 	public static final long MAX_POWER = 500_000_000L;
@@ -61,6 +64,7 @@ public class TileEntityCoreLavaExtractor extends TileEntityMachineBase
 
 	public long power;
 	public boolean running;
+	private byte lastComparator = 0;
 
 	/** 0 输入（高温铅，罐压固定 5 PU：本体默认逻辑只收与罐压完全同压的流体），
 	 *  1 高密度地核原浆，2 熔融地核混合物 */
@@ -159,6 +163,7 @@ public class TileEntityCoreLavaExtractor extends TileEntityMachineBase
 			tanks[1 + i].unloadTank(SLOT_EMPTY_1 + i, SLOT_FULL_1 + i, slots);
 
 		if(running && allGreen() && overFissure()
+				&& !AddonRedstoneHelper.isPowered(worldObj, xCoord, yCoord, zCoord, getPorts())
 				&& power >= CONSUMPTION && tanks[0].getFill() >= INPUT_PER_TICK) {
 
 			// 任一输出罐满 → 自动停机，本 tick 不再产出
@@ -173,10 +178,54 @@ public class TileEntityCoreLavaExtractor extends TileEntityMachineBase
 			}
 		}
 
+		byte comp = getComparatorValue();
+		if(comp != lastComparator) {
+			lastComparator = comp;
+			AddonRedstoneHelper.notifyPorts(worldObj, xCoord, yCoord, zCoord, getBlockType(), getPorts());
+		}
+
 		// 罐量/电力/开关每秒同步一次给客户端界面
 		if(worldObj.getTotalWorldTime() % 20 == 0)
 			worldObj.markBlockForUpdate(xCoord, yCoord, zCoord);
 
+	}
+
+	public byte getComparatorValue() {
+		return AddonRedstoneHelper.calcComparator(Math.max(tanks[1].getFill(), tanks[2].getFill()), CAPACITY);
+	}
+
+	@Override
+	public String[] getFunctionInfo() {
+		return new String[] {
+				PREFIX_VALUE + "running",
+				PREFIX_VALUE + "power",
+				PREFIX_VALUE + "lead",
+				PREFIX_VALUE + "slurry",
+				PREFIX_VALUE + "melt",
+				PREFIX_VALUE + "redstone",
+				PREFIX_FUNCTION + "seton" + NAME_SEPARATOR + "0/1",
+				PREFIX_FUNCTION + "toggle"
+		};
+	}
+
+	@Override
+	public String provideRORValue(String name) {
+		if((PREFIX_VALUE + "running").equals(name))  return "" + (running ? 1 : 0);
+		if((PREFIX_VALUE + "power").equals(name))    return "" + power;
+		if((PREFIX_VALUE + "lead").equals(name))     return "" + tanks[0].getFill();
+		if((PREFIX_VALUE + "slurry").equals(name))   return "" + tanks[1].getFill();
+		if((PREFIX_VALUE + "melt").equals(name))     return "" + tanks[2].getFill();
+		if((PREFIX_VALUE + "redstone").equals(name)) return "" + (AddonRedstoneHelper.isPowered(worldObj, xCoord, yCoord, zCoord, getPorts()) ? 1 : 0);
+		return null;
+	}
+
+	@Override
+	public String runRORFunction(String name, String[] params) {
+		Boolean target = AddonRedstoneHelper.parseToggleOrSet(name, params, this.running, PREFIX_FUNCTION);
+		if(target != null) {
+			trySetRunning(target.booleanValue());
+		}
+		return null;
 	}
 
 	/* ========================== 电力 ========================== */

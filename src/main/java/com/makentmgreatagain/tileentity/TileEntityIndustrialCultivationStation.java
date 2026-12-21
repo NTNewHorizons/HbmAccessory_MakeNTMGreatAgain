@@ -1,5 +1,8 @@
 package com.makentmgreatagain.tileentity;
 
+import api.hbm.redstoneoverradio.IRORValueProvider;
+import com.makentmgreatagain.util.AddonRedstoneHelper;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -61,7 +64,10 @@ import net.minecraftforge.oredict.OreDictionary;
  * - 顶部补光灯与双散热风扇仅通电时工作；实时同步 6 格作物与生长进度至客户端 TESR 展示。
  */
 public class TileEntityIndustrialCultivationStation extends TileEntityMachineBase
-		implements IEnergyReceiverMK2, IFluidStandardTransceiverMK2, IUpgradeInfoProvider {
+		implements IEnergyReceiverMK2, IFluidStandardTransceiverMK2, IUpgradeInfoProvider, IRORValueProvider {
+
+	private int lastComparator = -1;
+	private boolean rsPowered = false;
 
 	public static final long MAX_POWER = 1_000_000L;
 	public static final int TANK_CAPACITY = 16_000;
@@ -589,6 +595,7 @@ public class TileEntityIndustrialCultivationStation extends TileEntityMachineBas
 		this.setupPowerPorts(ports);
 		this.setupFluidPorts(ports);
 		this.updatePortPIFIFO();
+		this.rsPowered = AddonRedstoneHelper.isPowered(worldObj, xCoord, yCoord, zCoord, ports);
 
 		this.power = Library.chargeTEFromItems(slots, SLOT_BATTERY, this.power, MAX_POWER);
 
@@ -639,9 +646,9 @@ public class TileEntityIndustrialCultivationStation extends TileEntityMachineBas
 		this.activeSpeedMultiplier = totalSpeed;
 		this.activePowerCost = powerCost;
 
-		// 5. 逐格推进 6 个作物槽生长与自动收获
+		// 5. 逐格推进 6 个作物槽生长与自动收获（收到红石信号时暂停）
 		int growingCount = 0;
-		for(int i = 0; i < CROP_COUNT; i++) {
+		for(int i = 0; !this.rsPowered && i < CROP_COUNT; i++) {
 			ItemStack crop = slots[SLOT_CROP_START + i];
 			if(crop == null || !isValidCrop(crop)) {
 				growthProgress[i] = 0;
@@ -706,6 +713,12 @@ public class TileEntityIndustrialCultivationStation extends TileEntityMachineBas
 		if(growingCount > 0) {
 			this.power = Math.max(0L, this.power - powerCost);
 			this.markDirty();
+		}
+
+		int cmp = getComparatorValue();
+		if(cmp != this.lastComparator) {
+			this.lastComparator = cmp;
+			AddonRedstoneHelper.notifyPorts(worldObj, xCoord, yCoord, zCoord, this.getBlockType(), ports);
 		}
 
 		this.networkPackNT(150);
@@ -1049,5 +1062,43 @@ public class TileEntityIndustrialCultivationStation extends TileEntityMachineBas
 	@SideOnly(Side.CLIENT)
 	public double getMaxRenderDistanceSquared() {
 		return 65536.0D;
+	}
+
+	public int getComparatorValue() {
+		int maxG = 0;
+		for(int i = 0; i < CROP_COUNT; i++) {
+			if(this.growthProgress[i] > maxG) maxG = this.growthProgress[i];
+		}
+		if(maxG > 0) {
+			return AddonRedstoneHelper.calcComparator(maxG, MAX_PROGRESS);
+		}
+		return AddonRedstoneHelper.calcComparator(this.power, MAX_POWER);
+	}
+
+	@Override
+	public String[] getFunctionInfo() {
+		return new String[] {
+			PREFIX_VALUE + "power",
+			PREFIX_VALUE + "fluid",
+			PREFIX_VALUE + "fertilizer",
+			PREFIX_VALUE + "growth",
+			PREFIX_VALUE + "redstone"
+		};
+	}
+
+	@Override
+	public String provideRORValue(String name) {
+		if((PREFIX_VALUE + "power").equals(name)) return Long.toString(this.power);
+		if((PREFIX_VALUE + "fluid").equals(name)) return Integer.toString(this.tank.getFill());
+		if((PREFIX_VALUE + "fertilizer").equals(name)) return Integer.toString(this.fertilizerBuffer);
+		if((PREFIX_VALUE + "growth").equals(name)) {
+			int maxG = 0;
+			for(int i = 0; i < CROP_COUNT; i++) {
+				if(this.growthProgress[i] > maxG) maxG = this.growthProgress[i];
+			}
+			return Integer.toString(Math.min(100, (int) Math.round(maxG * 100.0D / MAX_PROGRESS)));
+		}
+		if((PREFIX_VALUE + "redstone").equals(name)) return this.rsPowered ? "1" : "0";
+		return null;
 	}
 }

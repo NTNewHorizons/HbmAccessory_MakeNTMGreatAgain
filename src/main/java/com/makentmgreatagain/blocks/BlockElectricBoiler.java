@@ -189,4 +189,15 @@ public class BlockElectricBoiler extends BlockContainer {
 			else if(l == 3) world.spawnParticle("reddust", f + f4, f1, f2 + f3, 0.0D, 0.0D, 0.0D);
 		}
 	}
+
+	@Override
+	public boolean hasComparatorInputOverride() {
+		return true;
+	}
+
+	@Override
+	public int getComparatorInputOverride(World world, int x, int y, int z, int side) {
+		TileEntity te = world.getTileEntity(x, y, z);
+		return te instanceof TileEntityElectricBoiler ? ((TileEntityElectricBoiler) te).getComparatorValue() : 0;
+	}
 }

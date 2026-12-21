@@ -1,5 +1,7 @@
 package com.makentmgreatagain.blocks;
 
+import com.makentmgreatagain.util.AddonRedstoneHelper;
+
 import com.hbm.blocks.BlockDummyable;
 import com.hbm.tileentity.TileEntityProxyCombo;
 import com.makentmgreatagain.MakeNTMGreatAgain;
@@ -130,5 +132,20 @@ public class BlockIndustrialCultivationStation extends BlockDummyable {
 		FMLNetworkHandler.openGui(player, MakeNTMGreatAgain.instance,
 				MakeNTMGreatAgain.GUI_INDUSTRIAL_CULTIVATION_STATION, world, pos[0], pos[1], pos[2]);
 		return true;
+	}
+
+	@Override
+	public boolean hasComparatorInputOverride() {
+		return true;
+	}
+
+	@Override
+	public int getComparatorInputOverride(World world, int x, int y, int z, int side) {
+		return AddonRedstoneHelper.readDummyableComparator(world, x, y, z, TileEntityIndustrialCultivationStation.class, new AddonRedstoneHelper.ComparatorReader() {
+			@Override
+			public int read(TileEntity core) {
+				return ((TileEntityIndustrialCultivationStation) core).getComparatorValue();
+			}
+		});
 	}
 }

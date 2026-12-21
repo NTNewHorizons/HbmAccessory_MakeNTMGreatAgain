@@ -1,5 +1,8 @@
 package com.makentmgreatagain.tileentity;
 
+import api.hbm.redstoneoverradio.IRORValueProvider;
+import com.makentmgreatagain.util.AddonRedstoneHelper;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -40,7 +43,10 @@ import com.hbm.main.NTMSounds;
  * 配方直接调用 HBM 公开静态表 ShredderRecipes.getShredderResult()。
  * 均分开关：GUI 点击 -> receiveControl 翻转 spread；spread 开启后每 20 tick 自动保持均分。
  */
-public class TileEntityAlloyShredder extends TileEntityMachineBase implements IEnergyReceiverMK2, IEnergyConductorMK2, IControlReceiver, IUpgradeInfoProvider {
+public class TileEntityAlloyShredder extends TileEntityMachineBase implements IEnergyReceiverMK2, IEnergyConductorMK2, IControlReceiver, IUpgradeInfoProvider, IRORValueProvider {
+
+	private int lastComparator = -1;
+	private boolean rsPowered = false;
 
 	public static final int SLOT_INPUT_START = 0;
 	public static final int SLOT_INPUT_END = 14;
@@ -94,8 +100,9 @@ public class TileEntityAlloyShredder extends TileEntityMachineBase implements IE
 
 			// 电池充能（槽43）
 			power = Library.chargeTEFromItems(slots, SLOT_BATTERY, power, maxPower);
+			this.rsPowered = AddonRedstoneHelper.isPowered(worldObj, xCoord, yCoord, zCoord);
 
-			if(canProcess()) {
+			if(canProcess() && !this.rsPowered) {
 				progress++;
 				power -= getPowerPerTick();
 
@@ -117,9 +124,11 @@ public class TileEntityAlloyShredder extends TileEntityMachineBase implements IE
 					this.worldObj.playSoundEffect(this.xCoord, this.yCoord, this.zCoord, NTMSounds.VANILLA_MINECART, 1.0F, 0.75F);
 				this.soundCycle++;
 				if(this.soundCycle >= 50) this.soundCycle = 0;
-			} else {
+			} else if(!this.rsPowered) {
 				progress = 0;
 				this.soundCycle = 0;      // 停机时归零，下次启动立刻出声
+			} else {
+				this.soundCycle = 0;
 			}
 
 			// 均分：开关开着就周期性把输入区保持均分布局（幂等，已均分时不改动）
@@ -128,6 +137,12 @@ public class TileEntityAlloyShredder extends TileEntityMachineBase implements IE
 			}
 
 			networkPackNT(50);
+
+			int cmp = getComparatorValue();
+			if(cmp != this.lastComparator) {
+				this.lastComparator = cmp;
+				AddonRedstoneHelper.notifyPorts(worldObj, xCoord, yCoord, zCoord, this.getBlockType(), null);
+			}
 		}
 	}
 
@@ -632,5 +647,31 @@ public class TileEntityAlloyShredder extends TileEntityMachineBase implements IE
 		power = buf.readLong();
 		progress = buf.readInt();
 		spread = buf.readBoolean();
+	}
+
+	public int getComparatorValue() {
+		if(this.progress > 0) {
+			return AddonRedstoneHelper.calcComparator(this.progress, Math.max(1, getSpeedTicks()));
+		}
+		return AddonRedstoneHelper.calcComparator(this.power, maxPower);
+	}
+
+	@Override
+	public String[] getFunctionInfo() {
+		return new String[] {
+			PREFIX_VALUE + "active",
+			PREFIX_VALUE + "progress",
+			PREFIX_VALUE + "power",
+			PREFIX_VALUE + "redstone"
+		};
+	}
+
+	@Override
+	public String provideRORValue(String name) {
+		if((PREFIX_VALUE + "active").equals(name)) return (canProcess() && !this.rsPowered) ? "1" : "0";
+		if((PREFIX_VALUE + "progress").equals(name)) return Integer.toString(Math.min(100, (int) Math.round(this.progress * 100.0D / Math.max(1, getSpeedTicks()))));
+		if((PREFIX_VALUE + "power").equals(name)) return Long.toString(this.power);
+		if((PREFIX_VALUE + "redstone").equals(name)) return this.rsPowered ? "1" : "0";
+		return null;
 	}
 }

@@ -77,7 +77,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 
     public static final String MODID = "makentmgreatagain";
     public static final String NAME = "Make NTM Great Again";
-    public static final String VERSION = "1.0.48_5911-5853H261";
+    public static final String VERSION = "1.0.481_5911-5853H261";
 
     /** 统一用这个 logger 打日志，输出会带上模组名，比 System.out.println 好排查。 */
     public static final Logger LOG = LogManager.getLogger(NAME);
@@ -399,6 +399,8 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 		GameRegistry.registerWorldGenerator(new WorldGenScheeliteOre(), 0);
 		// 深海结核混合物：只海洋群系、深水海床表层，成片生成
 		GameRegistry.registerWorldGenerator(new WorldGenDeepSeaNodule(), 0);
+		// 可燃冰矿床：接入 HBM MapGenChainloader，跨区块零级联生成约 9 区块面积、层高 Y=10~24 的矿层
+		com.hbm.world.gen.MapGenChainloader.addOverworldGenerator(new com.makentmgreatagain.world.MapGenGasHydrate());
 		// 地核熔岩裂隙：仅下界，y=0 基岩层 3×3 一片 + 深岩盖层/岩丘，平均 100 区块一个
 		GameRegistry.registerWorldGenerator(new WorldGenCoreFissure(), 0);
 		// 稳定X晶体簇：仅末地，全世界共 8 个，根部必须贴末地石
@@ -521,6 +523,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 					ModRecipes.addAlexandriteChemicalRecipes();// 亚历山大光敏相变砖（氢氟酸蚀晶 + 石棉混凝土 + 红石 → 16 相变砖 + 液氢）
 					ModRecipes.addXenCrystalChemicalRecipe();// 稳定X晶体 + 高性能溶剂 → 35% 不稳态X晶体
 					ModRecipes.addAddonBatteryChemRecipes();// 磷酸铁锂电池（化工厂过渡储能）
+					ModRecipes.addGasHydrateChemicalRecipe();// 可燃冰混合物加热分离：天然气 + 石油气 + 水
 
 					// 等本体表和附属配方都补齐后，按航天版/欧罗巴存档状态补挂动态配方，再重建大型机的配方表
 					com.makentmgreatagain.europa.EuropaSaveRecipeController.onRecipesReloaded(recipeClassName);
@@ -613,6 +616,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 				if(recipeClassName.equals("FractionRecipes")) {
 					ModRecipes.addDeepSeaFractionRecipe();// 四氯化钛、尾氯重馏分
 					ModRecipes.addPropaneFractionRecipe();// 液化石油气分馏制丙烷
+					ModRecipes.addGasHydrateFractionRecipe();// 可燃冰混合物气液分离：天然气 + 水
 					com.makentmgreatagain.europa.EuropaSaveRecipeController.onRecipesReloaded(recipeClassName);
 				}
 				if(recipeClassName.equals("ElectrolyserMetalRecipes")) {
@@ -749,6 +753,9 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 
         // 航天版防崩服兜底：关闭后台线程大气泄压（防止开气闸门引发 EntityTracker CME）
         com.makentmgreatagain.europa.EuropaSpaceCompat.disableUnsafeThreadedAtmospheres();
+
+        // 武装全表重载兜底钩子：之后联机配方同步（SerializableRecipePacket）与 /ntmreload 均会自动补回附属配方
+        com.makentmgreatagain.hook.RecipeSyncFallbackHook.arm();
     }
 
     @SuppressWarnings("unchecked")

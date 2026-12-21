@@ -108,6 +108,12 @@ public class ModNetwork {
 				com.makentmgreatagain.packet.GullWhistleModePacket.class,
 				15,
 				Side.SERVER);
+		// 服务器权威配置与配方规则同步（S→C，联机时客户端强制跟随服务端）
+		NETWORK.registerMessage(
+				com.makentmgreatagain.packet.ServerAuthoritySyncPacket.Handler.class,
+				com.makentmgreatagain.packet.ServerAuthoritySyncPacket.class,
+				16,
+				Side.CLIENT);
 		// 成就走 Minecraft 原生的 S37PacketStatistics，不再需要自定义包
 	}
 }

@@ -1,5 +1,8 @@
 package com.makentmgreatagain.tileentity;
 
+import api.hbm.redstoneoverradio.IRORInteractive;
+import api.hbm.redstoneoverradio.IRORValueProvider;
+
 import com.hbm.inventory.fluid.FluidType;
 import com.makentmgreatagain.init.ModBlocks;
 
@@ -19,7 +22,7 @@ import net.minecraftforge.common.util.ForgeDirection;
  * 记录被替换前的原方块与控制器坐标，实现与 PWR / 电池矩阵一致的 20-tick 自检还原与无损解体；
  * 仅外壳端口（{@code distill_shell} meta=1）对外开放 HBM 电缆、流体管道与物品传输（{@link ISidedInventory}）。
  */
-public class TileEntityDistillShell extends TileEntity implements IEnergyConnectorMK2, IFluidConnectorMK2, ISidedInventory {
+public class TileEntityDistillShell extends TileEntity implements IEnergyConnectorMK2, IFluidConnectorMK2, ISidedInventory, IRORValueProvider, IRORInteractive {
 
 	private static final int[] EMPTY_SLOTS = new int[0];
 
@@ -191,5 +194,23 @@ public class TileEntityDistillShell extends TileEntity implements IEnergyConnect
 		if(worldObj != null) worldObj.markTileEntityChunkModified(xCoord, yCoord, zCoord, this);
 		TileEntityDistillTower tower = getAssembledTower();
 		if(tower != null) tower.markDirty();
+	}
+
+	@Override
+	public String[] getFunctionInfo() {
+		TileEntityDistillTower tower = getAssembledTower();
+		return tower != null ? tower.getFunctionInfo() : new String[0];
+	}
+
+	@Override
+	public String provideRORValue(String name) {
+		TileEntityDistillTower tower = getAssembledTower();
+		return tower != null ? tower.provideRORValue(name) : null;
+	}
+
+	@Override
+	public String runRORFunction(String name, String[] params) {
+		TileEntityDistillTower tower = getAssembledTower();
+		return tower != null ? tower.runRORFunction(name, params) : null;
 	}
 }

@@ -1,5 +1,7 @@
 package com.makentmgreatagain.blocks;
 
+import com.makentmgreatagain.util.AddonRedstoneHelper;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -136,5 +138,20 @@ public class BlockLargeCatalyticChemicalFactory extends BlockDummyable {
 				MakeNTMGreatAgain.GUI_LARGE_CATALYTIC_CHEMICAL_FACTORY, world, pos[0], pos[1], pos[2]);
 
 		return true;
+	}
+
+	@Override
+	public boolean hasComparatorInputOverride() {
+		return true;
+	}
+
+	@Override
+	public int getComparatorInputOverride(World world, int x, int y, int z, int side) {
+		return AddonRedstoneHelper.readDummyableComparator(world, x, y, z, TileEntityLargeCatalyticChemicalFactory.class, new AddonRedstoneHelper.ComparatorReader() {
+			@Override
+			public int read(TileEntity core) {
+				return ((TileEntityLargeCatalyticChemicalFactory) core).getComparatorValue();
+			}
+		});
 	}
 }

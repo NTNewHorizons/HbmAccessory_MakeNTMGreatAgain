@@ -1,5 +1,7 @@
 package com.makentmgreatagain.blocks;
 
+import com.makentmgreatagain.util.AddonRedstoneHelper;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -135,5 +137,20 @@ public class BlockIndustrialBrewer extends BlockDummyable {
 			UPPER_RIGHT_DIM,
 			TOWER_LEFT_DIM
 		};
+	}
+
+	@Override
+	public boolean hasComparatorInputOverride() {
+		return true;
+	}
+
+	@Override
+	public int getComparatorInputOverride(World world, int x, int y, int z, int side) {
+		return AddonRedstoneHelper.readDummyableComparator(world, x, y, z, TileEntityIndustrialBrewer.class, new AddonRedstoneHelper.ComparatorReader() {
+			@Override
+			public int read(TileEntity core) {
+				return ((TileEntityIndustrialBrewer) core).getComparatorValue();
+			}
+		});
 	}
 }

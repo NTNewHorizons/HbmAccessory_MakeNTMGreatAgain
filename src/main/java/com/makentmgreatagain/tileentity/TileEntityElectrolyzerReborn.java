@@ -1,5 +1,8 @@
 package com.makentmgreatagain.tileentity;
 
+import api.hbm.redstoneoverradio.IRORValueProvider;
+import com.makentmgreatagain.util.AddonRedstoneHelper;
+
 import com.hbm.inventory.FluidStack;
 import com.hbm.inventory.fluid.FluidType;
 import com.hbm.inventory.fluid.Fluids;
@@ -36,7 +39,10 @@ import net.minecraftforge.common.util.ForgeDirection;
  * <p>速度写在 {@link #speedMultiplier} 里：1.0 就是配方写的 duration，
  * 2.0 就是耗时减半（每秒处理量翻倍）。耗电按同一倍率放大，单次电解的总能耗不变。</p>
  */
-public class TileEntityElectrolyzerReborn extends TileEntityMachineBase implements IEnergyReceiverMK2, IFluidStandardTransceiverMK2 {
+public class TileEntityElectrolyzerReborn extends TileEntityMachineBase implements IEnergyReceiverMK2, IFluidStandardTransceiverMK2, IRORValueProvider {
+
+	private int lastComparator = -1;
+	private boolean rsPowered = false;
 
 	/** 三个罐的容量，和提示里的 32,000 mB 对应 */
 	public static final int TANK_CAPACITY = 32_000;
@@ -96,10 +102,12 @@ public class TileEntityElectrolyzerReborn extends TileEntityMachineBase implemen
 		ElectrolysisRecipe recipe = this.getRecipe();
 		this.syncOutputTanks(recipe);
 
-		this.setupAllPorts(this.getPorts());
+		PortDef[] ports = this.getPorts();
+		this.setupAllPorts(ports);
 		this.updatePortPIFIFO();
+		this.rsPowered = AddonRedstoneHelper.isPowered(worldObj, xCoord, yCoord, zCoord, ports);
 
-		if(recipe != null && this.canProcess(recipe)) {
+		if(!this.rsPowered && recipe != null && this.canProcess(recipe)) {
 			this.power -= this.getUsage();
 			this.progress++;
 
@@ -112,6 +120,12 @@ public class TileEntityElectrolyzerReborn extends TileEntityMachineBase implemen
 
 		// 副产不用每 tick 都找一遍邻居
 		if(worldObj.getTotalWorldTime() % 5 == 0) this.pushByproducts();
+
+		int cmp = getComparatorValue();
+		if(cmp != this.lastComparator) {
+			this.lastComparator = cmp;
+			AddonRedstoneHelper.notifyPorts(worldObj, xCoord, yCoord, zCoord, this.getBlockType(), ports);
+		}
 
 		this.networkPackNT(25);
 	}
@@ -490,5 +504,42 @@ public class TileEntityElectrolyzerReborn extends TileEntityMachineBase implemen
 	@Override
 	public double getMaxRenderDistanceSquared() {
 		return 65536.0D;
+	}
+
+	public int getComparatorValue() {
+		ElectrolysisRecipe recipe = this.getRecipe();
+		if(this.progress > 0 && recipe != null) {
+			return AddonRedstoneHelper.calcComparator(this.progress, Math.max(1, getDuration(recipe)));
+		}
+		return AddonRedstoneHelper.calcComparator(this.power, MAX_POWER);
+	}
+
+	@Override
+	public String[] getFunctionInfo() {
+		return new String[] {
+			PREFIX_VALUE + "active",
+			PREFIX_VALUE + "progress",
+			PREFIX_VALUE + "power",
+			PREFIX_VALUE + "in",
+			PREFIX_VALUE + "out1",
+			PREFIX_VALUE + "out2",
+			PREFIX_VALUE + "redstone"
+		};
+	}
+
+	@Override
+	public String provideRORValue(String name) {
+		ElectrolysisRecipe recipe = this.getRecipe();
+		if((PREFIX_VALUE + "active").equals(name)) return (!this.rsPowered && recipe != null && this.canProcess(recipe)) ? "1" : "0";
+		if((PREFIX_VALUE + "progress").equals(name)) {
+			if(recipe == null) return "0";
+			return Integer.toString(Math.min(100, (int) Math.round(this.progress * 100.0D / Math.max(1, getDuration(recipe)))));
+		}
+		if((PREFIX_VALUE + "power").equals(name)) return Long.toString(this.power);
+		if((PREFIX_VALUE + "in").equals(name)) return Integer.toString(tanks[0].getFill());
+		if((PREFIX_VALUE + "out1").equals(name)) return Integer.toString(tanks[1].getFill());
+		if((PREFIX_VALUE + "out2").equals(name)) return Integer.toString(tanks[2].getFill());
+		if((PREFIX_VALUE + "redstone").equals(name)) return this.rsPowered ? "1" : "0";
+		return null;
 	}
 }

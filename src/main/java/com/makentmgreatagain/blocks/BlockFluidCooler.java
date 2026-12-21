@@ -1,5 +1,7 @@
 package com.makentmgreatagain.blocks;
 
+import com.makentmgreatagain.util.AddonRedstoneHelper;
+
 import com.hbm.blocks.BlockDummyable;
 import com.hbm.inventory.fluid.FluidType;
 import com.hbm.items.machine.IItemFluidIdentifier;
@@ -122,5 +124,20 @@ public class BlockFluidCooler extends BlockDummyable {
 				MakeNTMGreatAgain.GUI_FLUID_COOLER, world, pos[0], pos[1], pos[2]);
 
 		return true;
+	}
+
+	@Override
+	public boolean hasComparatorInputOverride() {
+		return true;
+	}
+
+	@Override
+	public int getComparatorInputOverride(World world, int x, int y, int z, int side) {
+		return AddonRedstoneHelper.readDummyableComparator(world, x, y, z, TileEntityFluidCooler.class, new AddonRedstoneHelper.ComparatorReader() {
+			@Override
+			public int read(TileEntity core) {
+				return ((TileEntityFluidCooler) core).getComparatorValue();
+			}
+		});
 	}
 }

@@ -287,4 +287,20 @@ public class BlockDistillShell extends BlockContainer implements IBlockCT, IEner
 			world.removeTileEntity(x, y, z);
 		}
 	}
+
+	@Override
+	public boolean hasComparatorInputOverride() {
+		return true;
+	}
+
+	@Override
+	public int getComparatorInputOverride(World world, int x, int y, int z, int side) {
+		if((world.getBlockMetadata(x, y, z) & 1) == 0) return 0;
+		TileEntity t = world.getTileEntity(x, y, z);
+		if(!(t instanceof TileEntityDistillShell)) return 0;
+		TileEntityDistillShell shell = (TileEntityDistillShell) t;
+		if(!world.blockExists(shell.coreX, shell.coreY, shell.coreZ)) return 0;
+		TileEntity core = world.getTileEntity(shell.coreX, shell.coreY, shell.coreZ);
+		return core instanceof TileEntityDistillTower ? ((TileEntityDistillTower) core).getComparatorValue() : 0;
+	}
 }

@@ -1,5 +1,9 @@
 package com.makentmgreatagain.tileentity;
 
+import api.hbm.redstoneoverradio.IRORInteractive;
+import api.hbm.redstoneoverradio.IRORValueProvider;
+import com.makentmgreatagain.util.AddonRedstoneHelper;
+
 import com.hbm.blocks.BlockDummyable;
 import com.hbm.main.MainRegistry;
 import com.hbm.main.NTMSounds;
@@ -39,7 +43,10 @@ import net.minecraftforge.common.util.ForgeDirection;
  * <p>产热按档位线性分配（第 10 档 = {@link #MAX_HEAT_GEN}，第 5 档 = 一半），
  * 想改成别的曲线就改 {@link #getHeatGen()}。</p>
  */
-public class TileEntityArcHeater extends TileEntityLoadedBase implements IHeatSource, IEnergyReceiverMK2, IBufPacketReceiver {
+public class TileEntityArcHeater extends TileEntityLoadedBase implements IHeatSource, IEnergyReceiverMK2, IBufPacketReceiver, IRORValueProvider, IRORInteractive {
+
+	private int lastComparator = -1;
+	private boolean rsPowered = false;
 
 	/** 最高档位，和原版一样 0~10（0 档 = 关机） */
 	public static final int MAX_SETTING = 10;
@@ -82,18 +89,26 @@ public class TileEntityArcHeater extends TileEntityLoadedBase implements IHeatSo
 
 		if(!worldObj.isRemote) {
 
-			this.setupPowerPorts(this.getPorts());
+			PortDef[] ports = this.getPorts();
+			this.setupPowerPorts(ports);
 			this.updateAllPorts();
 			this.receivePower();
+			this.rsPowered = AddonRedstoneHelper.isPowered(worldObj, xCoord, yCoord, zCoord, ports);
 
 			// 和原版一样：不用热就慢慢散掉
 			this.heatEnergy *= 0.999;
 
 			this.isOn = false;
-			if(this.setting > 0 && this.power >= this.getConsumption()) {
+			if(!this.rsPowered && this.setting > 0 && this.power >= this.getConsumption()) {
 				this.power -= this.getConsumption();
 				this.heatEnergy = (int) Math.min(MAX_HEAT, (long) this.heatEnergy + this.getHeatGen());
 				this.isOn = true;
+			}
+
+			int cmp = getComparatorValue();
+			if(cmp != this.lastComparator) {
+				this.lastComparator = cmp;
+				AddonRedstoneHelper.notifyPorts(worldObj, xCoord, yCoord, zCoord, this.getBlockType(), ports);
 			}
 
 			networkPackNT(25);
@@ -257,5 +272,46 @@ public class TileEntityArcHeater extends TileEntityLoadedBase implements IHeatSo
 	@SideOnly(Side.CLIENT)
 	public double getMaxRenderDistanceSquared() {
 		return 65536.0D;
+	}
+
+	public int getComparatorValue() {
+		return AddonRedstoneHelper.calcComparator(this.setting, MAX_SETTING);
+	}
+
+	@Override
+	public String[] getFunctionInfo() {
+		return new String[] {
+			PREFIX_VALUE + "active",
+			PREFIX_VALUE + "setting",
+			PREFIX_VALUE + "heat",
+			PREFIX_VALUE + "power",
+			PREFIX_VALUE + "redstone",
+			PREFIX_FUNCTION + "setlevel"
+		};
+	}
+
+	@Override
+	public String provideRORValue(String name) {
+		if((PREFIX_VALUE + "active").equals(name)) return this.isOn ? "1" : "0";
+		if((PREFIX_VALUE + "setting").equals(name)) return Integer.toString(this.setting);
+		if((PREFIX_VALUE + "heat").equals(name)) return Integer.toString(this.heatEnergy);
+		if((PREFIX_VALUE + "power").equals(name)) return Long.toString(this.power);
+		if((PREFIX_VALUE + "redstone").equals(name)) return this.rsPowered ? "1" : "0";
+		return null;
+	}
+
+	@Override
+	public String runRORFunction(String name, String[] params) {
+		if((PREFIX_FUNCTION + "setlevel").equals(name) && params != null && params.length > 0) {
+			try {
+				int lvl = Math.max(0, Math.min(MAX_SETTING, Integer.parseInt(params[0].trim())));
+				this.setting = lvl;
+				this.markDirty();
+				return Integer.toString(this.setting);
+			} catch(NumberFormatException ignored) {
+				return null;
+			}
+		}
+		return null;
 	}
 }

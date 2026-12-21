@@ -94,17 +94,15 @@ import com.makentmgreatagain.MakeNTMGreatAgain;
  *   "ledgerVersion": 1,
  *   "addonVersion": "1.0.0-beta.6",
  *   "options": {
- *     "forceUpgrade": false,          // true = 无视玩家改动，强制刷新成附属当前版本
+ *     "forceUpgrade": true,           // true = 每次启动强制刷新成附属当前版本；false = 保留玩家改动
  *     "disabled": []                  // 填配方全名可永久禁用某条（替代「删掉再被补回」的无效操作）
  *   },
  *   "recipes": { "makentmgreatagain.xxx": { "table": "...", "hash": "...", "version": "..." } }
  * }
  * </pre>
  *
- * <p><b>首次启动只建基线，不重建。</b>没有历史指纹时无法区分「代码生成的」和「玩家改的」，
- * 此时任何摘除都可能误伤。所以第一次只把当前表内容记成基线，从第二次启动起才有升级语义。
- * 整合包如果预置了改过的 json，第一次启动记录的就会是那份内容，升级自然绕开它 ——
- * 想强制刷新就把 {@code forceUpgrade} 改成 true。</p>
+ * <p><b>首次启动只建基线，不重建。</b>从第二次启动起，默认 {@code forceUpgrade=true}
+ * 会将所有附属配方刷新为当前版本；若你想保留手动修改的配方，把 {@code forceUpgrade} 改成 {@code false}。</p>
  *
  * <p>线程模型：只在 {@code FMLPostInitializationEvent} 单线程执行一次，无并发访问。</p>
  */
@@ -151,9 +149,14 @@ public final class RecipeLedger {
     /** 本次是「建立基线」的那一次（日志措辞与 end() 的统计口径都依赖它）。 */
     private boolean baselineOnly = false;
 
-    private boolean forceUpgrade = false;
+    private boolean forceUpgrade = true;
     private final Set<String> disabled = new LinkedHashSet<String>();
     private final Map<String, Entry> entries = new LinkedHashMap<String, Entry>();
+
+    /** 联机远端服务端权威覆盖（仅存内存，绝不写回客户端本地 recipe_ledger.json）。 */
+    private volatile boolean remoteOverrideActive = false;
+    private volatile boolean remoteForceUpgrade = true;
+    private final Set<String> remoteDisabled = new LinkedHashSet<String>();
 
     /**
      * 本次对账判定为「玩家资产」的条目（账本无记录、登记表不符或指纹不符）。
@@ -282,7 +285,7 @@ public final class RecipeLedger {
                 LOG.warn("配方表 [" + tableName + "] 保留 " + protectedHere.size()
                         + " 条玩家改过的附属配方，本次不升级：" + protectedHere);
                 LOG.warn("  → 想强制刷成附属当前版本：把 " + FILE_NAME
-                        + " 里的 options.forceUpgrade 改成 true。");
+                        + " 里的 options.forceUpgrade 改成 true（或删除该选项恢复默认）。");
             }
         }
 
@@ -554,8 +557,8 @@ public final class RecipeLedger {
             w.beginObject();
             w.name("ledgerVersion").value(LEDGER_VERSION);
             w.name("addonVersion").value(MakeNTMGreatAgain.VERSION);
-            w.name("_comment").value("附属配方账本。删掉本文件等于把下次启动当成首次运行（只建基线，不升级）。"
-                    + "options.forceUpgrade=true 可强制刷新附属配方；options.disabled 可永久禁用指定配方名。");
+            w.name("_comment").value("附属配方账本。默认 options.forceUpgrade=true（每次加载强制刷新为附属当前版本）；"
+                    + "如需保留玩家手改配方请改为 false。options.disabled 可永久禁用指定配方名。");
 
             w.name("options").beginObject();
             w.name("forceUpgrade").value(forceUpgrade);
@@ -589,8 +592,73 @@ public final class RecipeLedger {
     //  给外部查询用的小接口
     // =====================================================================================
 
-    /** 某条配方是否被玩家列进了禁用名单（addXxx 里可选地用一下，效果同 end() 阶段摘除）。 */
+    /**
+     * 供 {@code SerializableRecipe.initialize()} 后的重注钩子调用：
+     * 仅按当前生效的 {@code options.disabled}（联机时取服务端下发名单）摘除被禁用的 {@link GenericRecipes} 条目，
+     * 不对账指纹、不改写账本文件。
+     */
+    public void applyDisabledOnly() {
+        Set<String> activeDisabled = effectiveDisabled();
+        if (activeDisabled.isEmpty()) return;
+        try {
+            int removed = 0;
+            for (String name : activeDisabled) {
+                for (SerializableRecipe handler : SerializableRecipe.recipeHandlers) {
+                    if (!(handler instanceof GenericRecipes)) continue;
+                    if (detach((GenericRecipes) handler, name)) {
+                        removed++;
+                    }
+                }
+            }
+            if (removed > 0) {
+                LOG.info("配方重载后按禁用名单重新移除 " + removed + " 条附属配方。");
+            }
+        } catch (Throwable t) {
+            LOG.warn("配方重载后执行禁用名单失败：" + t, t);
+        }
+    }
+
+    /** 应用远端服务器权威 {@code recipe_ledger.json} 规则（仅内存覆盖，不落盘）。 */
+    public synchronized void setRemoteOverride(boolean serverForceUpgrade, java.util.Collection<String> serverDisabled) {
+        remoteOverrideActive = true;
+        remoteForceUpgrade = serverForceUpgrade;
+        remoteDisabled.clear();
+        if (serverDisabled != null) {
+            for (String s : serverDisabled) {
+                if (s != null && !s.isEmpty()) {
+                    remoteDisabled.add(s);
+                }
+            }
+        }
+    }
+
+    /** 断开服务器时清除远端覆盖，恢复客户端本地 {@code recipe_ledger.json} 规则。 */
+    public synchronized void clearRemoteOverride() {
+        remoteOverrideActive = false;
+        remoteDisabled.clear();
+    }
+
+    /** 获取当前生效的禁用配方名集合快照（供服务端发包用）。 */
+    public synchronized java.util.List<String> getDisabledSnapshot() {
+        return new ArrayList<String>(effectiveDisabled());
+    }
+
+    private synchronized Set<String> effectiveDisabled() {
+        return new LinkedHashSet<String>(remoteOverrideActive ? remoteDisabled : disabled);
+    }
+
+    /** 当前是否开启了强制升级（联机时取服务端值，否则取本地 recipe_ledger.json 中的 options.forceUpgrade，默认 true）。 */
+    public boolean isForceUpgrade() {
+        return remoteOverrideActive ? remoteForceUpgrade : forceUpgrade;
+    }
+
+    /** 某条配方是否被列进了禁用名单（联机时取服务端名单，效果同 end() 阶段摘除）。 */
     public boolean isDisabled(String name) {
+        if (remoteOverrideActive) {
+            synchronized (this) {
+                return remoteDisabled.contains(name);
+            }
+        }
         return disabled.contains(name);
     }
 

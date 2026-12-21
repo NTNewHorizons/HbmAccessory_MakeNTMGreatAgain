@@ -198,6 +198,7 @@ public class EuropaLostEventHandler {
 	}
 	private static final List<PendingEnvAction> PENDING_ENV = new ArrayList<PendingEnvAction>();
 	private static final String TAG_INITIAL_SPAWNED = "mnga_europa_initial_spawned";
+	private static final String TAG_RECIPE_NOTICE_SHOWN = "mnga_recipe_force_upgrade_notice_shown";
 	public static final DamageSource DMG_ACID_MIST = new DamageSource("mnga.acid_mist").setDamageBypassesArmor();
 	public static final DamageSource DMG_ACID_RAIN = new DamageSource("mnga.acid_rain").setDamageBypassesArmor();
 	public static final DamageSource DMG_HYPOXIA = new DamageSource("mnga.hypoxia").setDamageBypassesArmor();
@@ -1239,9 +1240,29 @@ public class EuropaLostEventHandler {
 	public void onPlayerLoggedIn(PlayerLoggedInEvent event) {
 		if(event == null || event.player == null || event.player.worldObj == null || event.player.worldObj.isRemote) return;
 		EntityPlayer player = event.player;
+		// 新建世界首次加入时左下角提醒一次（仅在 options.forceUpgrade=true 时提示）
+		if(com.makentmgreatagain.recipes.RecipeLedger.get().isForceUpgrade()) {
+			NBTTagCompound joinData = player.getEntityData();
+			NBTTagCompound joinPersisted = joinData.getCompoundTag(EntityPlayer.PERSISTED_NBT_TAG);
+			if(!joinPersisted.getBoolean(TAG_RECIPE_NOTICE_SHOWN)) {
+				joinPersisted.setBoolean(TAG_RECIPE_NOTICE_SHOWN, true);
+				joinData.setTag(EntityPlayer.PERSISTED_NBT_TAG, joinPersisted);
+				player.addChatMessage(new net.minecraft.util.ChatComponentText(
+						net.minecraft.util.EnumChatFormatting.YELLOW
+						+ "[MNGA]:感谢下载此模组!该模组会在你下一次加载时替换所有HBM配方。如果你不想这么做,请修改config中recipe_ledger.json部分。"));
+			}
+		}
 		boolean isEuropa = EuropaLostMode.isEuropaSave(player.worldObj);
 		if(player instanceof EntityPlayerMP && ModNetwork.NETWORK != null) {
-			ModNetwork.NETWORK.sendTo(new com.makentmgreatagain.packet.EuropaModeSyncPacket(isEuropa), (EntityPlayerMP) player);
+			EntityPlayerMP mp = (EntityPlayerMP) player;
+			// 专用服务器：强制向客户端下发服务器权威配置/配方规则，并在 HBM 未开 enableServerRecipeSync 时补发服务端自定义配方 JSON
+			if(cpw.mods.fml.common.FMLCommonHandler.instance().getSide() == cpw.mods.fml.relauncher.Side.SERVER) {
+				if(!com.hbm.config.GeneralConfig.enableServerRecipeSync) {
+					syncServerRecipeFilesToClient(mp);
+				}
+				ModNetwork.NETWORK.sendTo(com.makentmgreatagain.packet.ServerAuthoritySyncPacket.captureFromServer(), mp);
+			}
+			ModNetwork.NETWORK.sendTo(new com.makentmgreatagain.packet.EuropaModeSyncPacket(isEuropa), mp);
 		}
 		if(!isEuropa) {
 			if(EuropaLostMode.isEuropaWorld(player.worldObj)) {
@@ -1470,11 +1491,36 @@ public class EuropaLostEventHandler {
 		}
 	}
 
-	/** 客户端退出单人存档或断开多人服务器时，立即卸载欧罗巴专属配方，防止污染主菜单与其他普通存档。 */
+	/** 专用服务器未开启 HBM 原生 enableServerRecipeSync 时，主动将服务端 config/hbmRecipes/hbm*.json 同步至客户端。 */
+	private static void syncServerRecipeFilesToClient(EntityPlayerMP mp) {
+		if(mp == null || com.hbm.main.MainRegistry.configDir == null) return;
+		java.io.File recDir = new java.io.File(com.hbm.main.MainRegistry.configDir, "hbmRecipes");
+		if(!recDir.isDirectory()) return;
+		boolean sentAny = false;
+		for(com.hbm.inventory.recipes.loader.SerializableRecipe recipe
+				: com.hbm.inventory.recipes.loader.SerializableRecipe.recipeHandlers) {
+			if(recipe == null) continue;
+			String fileName = recipe.getFileName();
+			if(fileName == null || fileName.isEmpty()) continue;
+			java.io.File recFile = new java.io.File(recDir, fileName);
+			if(recFile.exists() && recFile.isFile() && recFile.length() <= 2L * 1024L * 1024L) {
+				com.hbm.packet.PacketDispatcher.wrapper.sendTo(
+						new com.hbm.packet.toclient.SerializableRecipePacket(recFile), mp);
+				sentAny = true;
+			}
+		}
+		if(sentAny) {
+			com.hbm.packet.PacketDispatcher.wrapper.sendTo(
+					new com.hbm.packet.toclient.SerializableRecipePacket(true), mp);
+		}
+	}
+
+	/** 客户端退出单人存档或断开多人服务器时，立即卸载欧罗巴专属配方并还原本地配置与配方，防止污染主菜单与其他普通存档。 */
 	@SubscribeEvent
 	public void onClientDisconnect(cpw.mods.fml.common.network.FMLNetworkEvent.ClientDisconnectionFromServerEvent event) {
 		EuropaSaveRecipeController.setActive(false);
 		EuropaLostMode.clearClientSyncedState();
+		com.makentmgreatagain.hook.RecipeSyncFallbackHook.clearRemoteAuthority();
 	}
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST)

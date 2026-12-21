@@ -1,5 +1,8 @@
 package com.makentmgreatagain.tileentity;
 
+import api.hbm.redstoneoverradio.IRORValueProvider;
+import com.makentmgreatagain.util.AddonRedstoneHelper;
+
 import java.util.List;
 
 import com.hbm.blocks.BlockDummyable;
@@ -28,7 +31,10 @@ import net.minecraftforge.common.util.ForgeDirection;
  * <p>本阶段没有界面，也没有处理逻辑：电收得进来、物品进得去出得来、
  * 流体会在端口上订阅和供应。</p>
  */
-public class TileEntityElectricBlastFurnace extends TileEntityMachineBase implements IEnergyReceiverMK2, IFluidStandardTransceiverMK2, com.hbm.interfaces.IControlReceiver, com.hbm.tileentity.IUpgradeInfoProvider {
+public class TileEntityElectricBlastFurnace extends TileEntityMachineBase implements IEnergyReceiverMK2, IFluidStandardTransceiverMK2, com.hbm.interfaces.IControlReceiver, com.hbm.tileentity.IUpgradeInfoProvider, IRORValueProvider {
+
+	private int lastComparator = -1;
+	private boolean rsPowered = false;
 
 	/** 输入：5 种原料 × 每种 4 格 */
 	public static final int INPUT_TYPES = 5;
@@ -134,18 +140,30 @@ public class TileEntityElectricBlastFurnace extends TileEntityMachineBase implem
 		PortDef[] ports = this.getPorts();
 		this.setupAllPorts(ports);
 		this.updateAllPorts();
+		this.rsPowered = AddonRedstoneHelper.isPowered(worldObj, xCoord, yCoord, zCoord, ports);
 
 		this.receivePower();
 		this.drainBattery();
 		this.receiveFluid(this.inputTanks);
 		this.provideFluid(this.outputTanks);
 
-		this.tryHeat();
-		this.trySmelt();
-		this.tryAlloy();
-		this.tryCast();
-		this.tryCastSlag();
+		if(!this.rsPowered) {
+			this.tryHeat();
+			this.trySmelt();
+			this.tryAlloy();
+			this.tryCast();
+			this.tryCastSlag();
+		} else {
+			this.heatingUp = false;
+			this.heat = Math.max(this.heat - Math.max(this.heat / 1000, 1), 0);
+		}
 		this.syncMoltenGauge();
+
+		int cmp = getComparatorValue();
+		if(cmp != this.lastComparator) {
+			this.lastComparator = cmp;
+			AddonRedstoneHelper.notifyPorts(worldObj, xCoord, yCoord, zCoord, this.getBlockType(), ports);
+		}
 
 		this.networkPackNT(50);
 	}
@@ -997,5 +1015,32 @@ public class TileEntityElectricBlastFurnace extends TileEntityMachineBase implem
 
 		for(int i = 0; i < this.inputTanks.length; i++) this.inputTanks[i].writeToNBT(nbt, "in" + i);
 		for(int i = 0; i < this.outputTanks.length; i++) this.outputTanks[i].writeToNBT(nbt, "out" + i);
+	}
+
+	public int getComparatorValue() {
+		return AddonRedstoneHelper.calcComparator((long) this.heat, MAX_HEAT);
+	}
+
+	@Override
+	public String[] getFunctionInfo() {
+		return new String[] {
+			PREFIX_VALUE + "heating",
+			PREFIX_VALUE + "heat",
+			PREFIX_VALUE + "power",
+			PREFIX_VALUE + "molten",
+			PREFIX_VALUE + "slag",
+			PREFIX_VALUE + "redstone"
+		};
+	}
+
+	@Override
+	public String provideRORValue(String name) {
+		if((PREFIX_VALUE + "heating").equals(name)) return this.heatingUp ? "1" : "0";
+		if((PREFIX_VALUE + "heat").equals(name)) return Integer.toString((int) this.heat);
+		if((PREFIX_VALUE + "power").equals(name)) return Long.toString(this.power);
+		if((PREFIX_VALUE + "molten").equals(name)) return Integer.toString(this.totalMolten());
+		if((PREFIX_VALUE + "slag").equals(name)) return Integer.toString(this.slagAmount);
+		if((PREFIX_VALUE + "redstone").equals(name)) return this.rsPowered ? "1" : "0";
+		return null;
 	}
 }

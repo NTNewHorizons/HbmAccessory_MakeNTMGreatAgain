@@ -1,5 +1,9 @@
 package com.makentmgreatagain.tileentity;
 
+import api.hbm.redstoneoverradio.IRORInteractive;
+import api.hbm.redstoneoverradio.IRORValueProvider;
+import com.makentmgreatagain.util.AddonRedstoneHelper;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -41,7 +45,10 @@ import net.minecraftforge.common.util.ForgeDirection;
  * </ul>
  */
 public class TileEntityDistillTower extends TileEntityMachineBase
-		implements IEnergyReceiverMK2, IFluidStandardTransceiverMK2, IBufPacketReceiver, IControlReceiver {
+		implements IEnergyReceiverMK2, IFluidStandardTransceiverMK2, IBufPacketReceiver, IControlReceiver, IRORValueProvider, IRORInteractive {
+
+	private int lastComparator = -1;
+	private boolean rsPowered = false;
 
 	public static final int SLOT_BATTERY = 0;
 	public static final int SLOT_FLUID_IN_CONTAINER = 1;
@@ -238,8 +245,21 @@ public class TileEntityDistillTower extends TileEntityMachineBase
 			vacuumEnabled = false;
 		}
 
+		this.rsPowered = AddonRedstoneHelper.isPowered(worldObj, xCoord, yCoord, zCoord, portPositions);
+
 		// 3. 精馏执行流程（WD 酿酒精馏 / CD 化工分馏统一走 1t 平滑微步引擎）
-		tickDistillProcess(!chemicalMode);
+		if(!this.rsPowered) {
+			tickDistillProcess(!chemicalMode);
+		} else {
+			this.working = false;
+			decayState();
+		}
+
+		int cmp = getComparatorValue();
+		if(cmp != this.lastComparator) {
+			this.lastComparator = cmp;
+			AddonRedstoneHelper.notifyPorts(worldObj, xCoord, yCoord, zCoord, this.getBlockType(), ports);
+		}
 
 		// 4. 节流 markDirty (每 20t 同步一次区块脏标记，避免 1t 连续精馏频繁触发比较器与磁盘标脏)
 		if(this.dirtyPending && worldObj.getTotalWorldTime() % 20 == 0) {
@@ -775,5 +795,54 @@ public class TileEntityDistillTower extends TileEntityMachineBase
 		for(int i = 0; i < tanks.length; i++) {
 			tanks[i].writeToNBT(nbt, "tank_" + i);
 		}
+	}
+
+	public int getComparatorValue() {
+		if(!this.assembled) return 0;
+		return AddonRedstoneHelper.calcComparator(tanks[0].getFill(), tanks[0].getMaxFill());
+	}
+
+	@Override
+	public String[] getFunctionInfo() {
+		return new String[] {
+			PREFIX_VALUE + "active",
+			PREFIX_VALUE + "assembled",
+			PREFIX_VALUE + "temp",
+			PREFIX_VALUE + "vacuum",
+			PREFIX_VALUE + "power",
+			PREFIX_VALUE + "in",
+			PREFIX_VALUE + "redstone",
+			PREFIX_FUNCTION + "setvacuum",
+			PREFIX_FUNCTION + "setmode"
+		};
+	}
+
+	@Override
+	public String provideRORValue(String name) {
+		if((PREFIX_VALUE + "active").equals(name)) return this.working ? "1" : "0";
+		if((PREFIX_VALUE + "assembled").equals(name)) return this.assembled ? "1" : "0";
+		if((PREFIX_VALUE + "temp").equals(name)) return Integer.toString(Math.round(this.temperature));
+		if((PREFIX_VALUE + "vacuum").equals(name)) return Integer.toString(Math.round(this.vacuumLevel));
+		if((PREFIX_VALUE + "power").equals(name)) return Long.toString(this.power);
+		if((PREFIX_VALUE + "in").equals(name)) return Integer.toString(tanks[0].getFill());
+		if((PREFIX_VALUE + "redstone").equals(name)) return this.rsPowered ? "1" : "0";
+		return null;
+	}
+
+	@Override
+	public String runRORFunction(String name, String[] params) {
+		if((PREFIX_FUNCTION + "setvacuum").equals(name) && params != null && params.length > 0) {
+			boolean target = IRORInteractive.parseBool(params[0]);
+			if(target && (this.stats == null || !this.stats.isVacuumReady())) return "0";
+			this.vacuumEnabled = target;
+			this.markDirty();
+			return this.vacuumEnabled ? "1" : "0";
+		}
+		if((PREFIX_FUNCTION + "setmode").equals(name) && params != null && params.length > 0) {
+			this.chemicalMode = IRORInteractive.parseBool(params[0]);
+			this.markDirty();
+			return this.chemicalMode ? "1" : "0";
+		}
+		return null;
 	}
 }

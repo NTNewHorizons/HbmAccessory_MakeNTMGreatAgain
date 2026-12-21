@@ -1,5 +1,8 @@
 package com.makentmgreatagain.tileentity;
 
+import api.hbm.redstoneoverradio.IRORValueProvider;
+import com.makentmgreatagain.util.AddonRedstoneHelper;
+
 import java.util.HashMap;
 import java.util.List;
 
@@ -43,7 +46,10 @@ import net.minecraftforge.common.util.ForgeDirection;
  * </ul>
  */
 public class TileEntityIndustrialFermenter extends TileEntityMachineBase
-		implements IEnergyReceiverMK2, IFluidStandardTransceiverMK2, IBufPacketReceiver, IUpgradeInfoProvider {
+		implements IEnergyReceiverMK2, IFluidStandardTransceiverMK2, IBufPacketReceiver, IUpgradeInfoProvider, IRORValueProvider {
+
+	private int lastComparator = -1;
+	private boolean rsPowered = false;
 
 	public static final int SLOT_BATTERY = 0;
 	public static final int SLOT_FLUID_ID = 1;
@@ -124,6 +130,7 @@ public class TileEntityIndustrialFermenter extends TileEntityMachineBase
 		PortDef[] ports = getPorts();
 		this.setupAllPorts(ports);
 		this.updatePortPIFIFO();
+		this.rsPowered = AddonRedstoneHelper.isPowered(worldObj, xCoord, yCoord, zCoord, ports);
 
 		// 3. 计算双升级芯片等级（红色速度 SPEED、绿色效率 EFFECT、黑色超速传动 OVERDRIVE，同类叠加封顶 Mk.III）
 		int speedTier = 0;
@@ -153,7 +160,10 @@ public class TileEntityIndustrialFermenter extends TileEntityMachineBase
 			this.activeRecipe = recipe;
 		}
 		int appliedEffectTier = (recipe != null && recipe.hasSolid()) ? effectTier : 0;
-		if(recipe != null && canOutput(recipe, appliedEffectTier)
+		if(this.rsPowered) {
+			this.isRunning = false;
+			this.currentPowerRate = 0L;
+		} else if(recipe != null && canOutput(recipe, appliedEffectTier)
 				&& com.makentmgreatagain.hook.EuropaMachineEnvHook.canOperatePrecisionOrChem(this)) {
 			// 黑色超速传动：耗时按 2^等级 缩短、耗电按 4^等级 放大（与大型离心机、大型催化化工厂同一套倍率）
 			double speedFactor = (1.0D + SPEED_BONUS[speedTier]) * Math.pow(2.0D, overTier);
@@ -194,6 +204,12 @@ public class TileEntityIndustrialFermenter extends TileEntityMachineBase
 		// 5. 同步给客户端（含 GUI 进度与 3D 视窗输出液色/液位）
 		if(worldObj.getTotalWorldTime() % 2 == 0) {
 			this.networkPackNT(128);
+		}
+
+		int cmp = getComparatorValue();
+		if(cmp != this.lastComparator) {
+			this.lastComparator = cmp;
+			AddonRedstoneHelper.notifyPorts(worldObj, xCoord, yCoord, zCoord, this.getBlockType(), ports);
 		}
 	}
 
@@ -402,5 +418,31 @@ public class TileEntityIndustrialFermenter extends TileEntityMachineBase
 	@SideOnly(Side.CLIENT)
 	public double getMaxRenderDistanceSquared() {
 		return 65536.0D;
+	}
+
+	public int getComparatorValue() {
+		if(this.progress > 0 && this.maxProgress > 0) {
+			return AddonRedstoneHelper.calcComparator(this.progress, this.maxProgress);
+		}
+		return AddonRedstoneHelper.calcComparator(this.power, MAX_POWER);
+	}
+
+	@Override
+	public String[] getFunctionInfo() {
+		return new String[] {
+			PREFIX_VALUE + "active",
+			PREFIX_VALUE + "progress",
+			PREFIX_VALUE + "power",
+			PREFIX_VALUE + "redstone"
+		};
+	}
+
+	@Override
+	public String provideRORValue(String name) {
+		if((PREFIX_VALUE + "active").equals(name)) return this.isRunning ? "1" : "0";
+		if((PREFIX_VALUE + "progress").equals(name)) return Integer.toString(this.maxProgress > 0 ? Math.min(100, (int) Math.round(this.progress * 100.0D / this.maxProgress)) : 0);
+		if((PREFIX_VALUE + "power").equals(name)) return Long.toString(this.power);
+		if((PREFIX_VALUE + "redstone").equals(name)) return this.rsPowered ? "1" : "0";
+		return null;
 	}
 }

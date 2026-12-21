@@ -1,5 +1,7 @@
 package com.makentmgreatagain.blocks;
 
+import com.makentmgreatagain.util.AddonRedstoneHelper;
+
 import com.hbm.blocks.BlockDummyable;
 import com.hbm.tileentity.TileEntityProxyCombo;
 import com.makentmgreatagain.MakeNTMGreatAgain;
@@ -88,5 +90,20 @@ public class BlockAcidOreWasher extends BlockDummyable {
 		} else {
 			return false;
 		}
+	}
+
+	@Override
+	public boolean hasComparatorInputOverride() {
+		return true;
+	}
+
+	@Override
+	public int getComparatorInputOverride(World world, int x, int y, int z, int side) {
+		return AddonRedstoneHelper.readDummyableComparator(world, x, y, z, TileEntityAcidOreWasher.class, new AddonRedstoneHelper.ComparatorReader() {
+			@Override
+			public int read(TileEntity core) {
+				return ((TileEntityAcidOreWasher) core).getComparatorValue();
+			}
+		});
 	}
 }

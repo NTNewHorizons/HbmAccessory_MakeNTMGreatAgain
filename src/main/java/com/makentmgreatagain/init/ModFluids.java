@@ -1467,6 +1467,20 @@ public final class ModFluids {
             .tankTexture("tank_PHOSPHORIC_ACID");
 
     /**
+     * 可燃冰混合物：由地下开采钻通入蒸汽热融地下可燃冰矿层抽出的低温甲烷水合物泥浆/气液混合体。
+     * <p>含水量较高，直接燃烧热值偏低（1.2万 TU / 1.2万 HE），推荐经分馏塔或化工厂加热解离出大量天然气与石油气。</p>
+     */
+    public static final FluidDef METHANE_HYDRATE_MIX = def("METHANE_HYDRATE_MIX", 2121, 0x9EE8F0, "methane_hydrate_mix")
+            .liquid()
+            .temp(-5)
+            .hazard(0, 3, 1, EnumSymbol.NONE)
+            .polluting(new FT_Polluting().burn(PollutionType.SOOT, Fluids.SOOT_GAS * 0.5F))
+            .fuel(12_000L, FuelGrade.LOW, 1.0D)
+            .canister(0x9EE8F0)
+            .gasTank(0x9EE8F0, 0xE6FAFF)
+            .tankTexture("tank_METHANE_HYDRATE_MIX");
+
+    /**
      * 最简示例（复制这一行改参数即可）：
      * 一种可燃烧的燃料，每桶 120,000 热量，燃烧值 300,000，MEDIUM 级。
      */

@@ -100,4 +100,15 @@ public class BlockAdvancedAutocrafter extends BlockContainer {
 		}
 		super.breakBlock(world, x, y, z, block, meta);
 	}
+
+	@Override
+	public boolean hasComparatorInputOverride() {
+		return true;
+	}
+
+	@Override
+	public int getComparatorInputOverride(World world, int x, int y, int z, int side) {
+		TileEntity te = world.getTileEntity(x, y, z);
+		return te instanceof TileEntityAdvancedAutocrafter ? ((TileEntityAdvancedAutocrafter) te).getComparatorValue() : 0;
+	}
 }

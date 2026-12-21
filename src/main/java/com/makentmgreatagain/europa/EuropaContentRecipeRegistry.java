@@ -318,6 +318,54 @@ public final class EuropaContentRecipeRegistry {
 		}
 	}
 
+	/**
+	 * 在 {@code SerializableRecipe.initialize()} 全表重建完成后调用（如客户端收到服务端配方同步包或 {@code /ntmreload}）。
+	 * 仅重置会被 HBM 清空的那 14 张机器表的追踪集合，不动工作台/熔炉表，避免重复注册。
+	 */
+	public static void reapplyAfterFullInitialize(boolean wantContent) {
+		ADDED_SHREDDER_KEYS.clear();
+		ADDED_CHEM_IDS.clear();
+		ADDED_PRECASS_IDS.clear();
+		ADDED_BLAST_IDS.clear();
+		ADDED_REFINERY_KEYS.clear();
+		ADDED_FRACTION_KEYS.clear();
+		ADDED_ELECTROLYSER_KEYS.clear();
+		ADDED_MIXER.clear();
+		ADDED_CENTRIFUGE_KEYS.clear();
+		removeTrackedLargeCentrifuge();
+		ADDED_PRESS_KEYS.clear();
+		ADDED_ARC_ENTRIES.clear();
+		ADDED_ARC_OCCUPIED_SOLID.clear();
+		ADDED_CRYSTALLIZER_KEYS.clear();
+		ADDED_PYRO.clear();
+		ADDED_ROTARY.clear();
+
+		if(wantContent) {
+			installShredderRecipes();
+			installChemRecipes();
+			installPrecAssRecipes();
+			installBlastFurnaceRecipes();
+			installRefineryRecipes();
+			installFractionRecipes();
+			installElectrolyserFluidRecipes();
+			installMixerRecipes();
+			installCentrifugeRecipes();
+			installPressRecipes();
+			installArcFurnaceRecipes();
+			installCrystallizerRecipes();
+			installPyroRecipes();
+			installRotaryRecipes();
+		} else {
+			for(String excl : EUROPA_LCF_EXCLUSIVES) {
+				LargeChemicalFactoryRecipes.unregisterExclusive(excl);
+			}
+		}
+
+		syncCustomAddonTables(wantContent);
+		try { LargeChemicalFactoryRecipes.invalidate(); } catch(Throwable ignored) {}
+		try { LargeCentrifugeRecipes.invalidateVanillaCache(); } catch(Throwable ignored) {}
+	}
+
 	// =========================================================================
 	// 1. 原版工作台（装备 / 机器 / 生物产物 / Eeloo 建材）
 	// =========================================================================

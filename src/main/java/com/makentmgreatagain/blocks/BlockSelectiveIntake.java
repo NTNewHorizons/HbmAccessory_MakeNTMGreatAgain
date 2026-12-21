@@ -147,6 +147,19 @@ public class BlockSelectiveIntake extends BlockDummyable implements ILookOverlay
 	}
 
 	@Override
+	public boolean hasComparatorInputOverride() {
+		return true;
+	}
+
+	@Override
+	public int getComparatorInputOverride(World world, int x, int y, int z, int side) {
+		return com.makentmgreatagain.util.AddonRedstoneHelper.readDummyableComparator(world, x, y, z, TileEntitySelectiveIntake.class,
+				new com.makentmgreatagain.util.AddonRedstoneHelper.ComparatorReader() {
+					@Override public int read(TileEntity core) { return ((TileEntitySelectiveIntake) core).getComparatorValue(); }
+				});
+	}
+
+	@Override
 	@SideOnly(Side.CLIENT)
 	@SuppressWarnings({ "rawtypes", "unchecked" })
 	public void addInformation(ItemStack stack, EntityPlayer player, List list, boolean ext) {

@@ -318,4 +318,15 @@ public class BlockDistillController extends BlockContainer implements ITooltipPr
 					+ StatCollector.translateToLocal("mnga.distill.tooltip.hold_shift"));
 		}
 	}
+
+	@Override
+	public boolean hasComparatorInputOverride() {
+		return true;
+	}
+
+	@Override
+	public int getComparatorInputOverride(World world, int x, int y, int z, int side) {
+		TileEntity te = world.getTileEntity(x, y, z);
+		return te instanceof TileEntityDistillTower ? ((TileEntityDistillTower) te).getComparatorValue() : 0;
+	}
 }

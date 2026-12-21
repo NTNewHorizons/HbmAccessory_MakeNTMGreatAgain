@@ -404,6 +404,8 @@ public class ModRecipes {
 		addDeepSeaFractionRecipe();
 		// 液化石油气分馏出丙烷与石油气
 		addPropaneFractionRecipe();
+		// 可燃冰混合物分馏分离（天然气 + 水）
+		addGasHydrateFractionRecipe();
 		// 欧罗巴酸雨两步分馏已移交 EuropaSaveRecipeController（航天版全局开放，非航天版仅欧罗巴存档启用）
 		// 铂熔体、金粉
 		addDeepSeaMetalElectrolyserRecipe();
@@ -945,7 +947,7 @@ public class ModRecipes {
 		FluidType hcl = HBMCompat.hcl();
 
 		// ---- A2 固化：铁系1000 → 铁晶体2（耗时耗电由机器固定，配方不可指定）----
-		if(ferro != Fluids.NONE) {
+		if(ferro != Fluids.NONE && !SolidificationRecipes.recipes.containsKey(ferro)) {
 			SolidificationRecipes.recipes.put(ferro,
 				new Pair<Integer, ItemStack>(1_000, new ItemStack(com.hbm.items.ModItems.crystal_iron, 2)));
 		}
@@ -962,13 +964,15 @@ public class ModRecipes {
 		if(slurry == Fluids.NONE) return;
 
 		// ---- 原浆替代一：流体电解（100t/批）：原浆1000 → SO₂200 + 盐酸200 + 铁粉4 + 阳极泥2 ----
-		ElectrolyserFluidRecipes.recipes.put(slurry,
-			new ElectrolyserFluidRecipes.ElectrolysisRecipe(1_000,
-				new FluidStack(so2, 200),
-				new FluidStack(hcl == Fluids.NONE ? Fluids.WATER : hcl, 200),
-				100,
-				new ItemStack(com.hbm.items.ModItems.powder_iron, 4),
-				new ItemStack(ModItems.anode_mud, 2)));
+		if(!ElectrolyserFluidRecipes.recipes.containsKey(slurry)) {
+			ElectrolyserFluidRecipes.recipes.put(slurry,
+				new ElectrolyserFluidRecipes.ElectrolysisRecipe(1_000,
+					new FluidStack(so2, 200),
+					new FluidStack(hcl == Fluids.NONE ? Fluids.WATER : hcl, 200),
+					100,
+					new ItemStack(com.hbm.items.ModItems.powder_iron, 4),
+					new ItemStack(ModItems.anode_mud, 2)));
+		}
 
 		// ---- 原浆替代二：混合浸出（100t/批）：原浆1000 + 盐酸500 → 钴料液600 ----
 		// 混合机只能输出流体（表键即产物 FluidType），所以没有「铁粉」副产。
@@ -1065,6 +1069,7 @@ public class ModRecipes {
 	 */
 	public static void addCoreLava528Annihilator() {
 		if(!GeneralConfig.enable528) return;
+		if(AnnihilatorRecipes.recipes.containsKey(ModItems.ingot_platinum)) return;
 		String pool = GenericRecipes.POOL_PREFIX_528 + "corelava";
 		AnnihilatorRecipes.recipes.put(ModItems.ingot_platinum,
 			new AnnihilatorRecipes.AnnihilatorRecipe(
@@ -1132,6 +1137,7 @@ public class ModRecipes {
 	 */
 	public static void addStellarator528Annihilator() {
 		if(!GeneralConfig.enable528) return;
+		if(AnnihilatorRecipes.recipes.containsKey(com.hbm.items.ModItems.cell_anti_schrabidium)) return;
 		String pool = GenericRecipes.POOL_PREFIX_528 + "stellarator";
 		AnnihilatorRecipes.recipes.put(com.hbm.items.ModItems.cell_anti_schrabidium,
 			new AnnihilatorRecipes.AnnihilatorRecipe(
@@ -1311,6 +1317,7 @@ public class ModRecipes {
 	/** 石墨粉 */
 	public static void addGraphiteShredderRecipe() {
 		ComparableStack in = new ComparableStack(new ItemStack(com.hbm.items.ModItems.ingot_graphite)).makeSingular();
+		if(ShredderRecipes.shredderRecipes.containsKey(in)) return;
 		ShredderRecipes.shredderRecipes.put(in, new ItemStack(ModItems.powder_graphite));
 		ShredderRecipes.neiShredderRecipes = null;   // 让 NEI 下次查询时重建映射
 
@@ -1320,18 +1327,21 @@ public class ModRecipes {
 	/** 盐粉 */
 	public static void addSaltSandShredderRecipe() {
 		ComparableStack in = new ComparableStack(ModBlocks.Block_Salt_Contain_Sand).makeSingular();
+		if(ShredderRecipes.shredderRecipes.containsKey(in)) return;
 		ShredderRecipes.shredderRecipes.put(in, new ItemStack(ModItems.powder_salt,2));
 		ShredderRecipes.neiShredderRecipes = null;
 	}
 	/** 盐粉 */
 	public static void addSaltRedSandShredderRecipe() {
 		ComparableStack in = new ComparableStack(ModBlocks.Block_Salt_Contain_Red_Sand).makeSingular();
+		if(ShredderRecipes.shredderRecipes.containsKey(in)) return;
 		ShredderRecipes.shredderRecipes.put(in, new ItemStack(ModItems.powder_salt,1));
 		ShredderRecipes.neiShredderRecipes = null;
 	}
 	/** 盐粉 */
 	public static void addSaltGravelShredderRecipe() {
 		ComparableStack in = new ComparableStack(ModBlocks.Block_Salt_Contain_Gravel).makeSingular();
+		if(ShredderRecipes.shredderRecipes.containsKey(in)) return;
 		ShredderRecipes.shredderRecipes.put(in, new ItemStack(ModItems.powder_salt,2));
 		ShredderRecipes.neiShredderRecipes = null;
 	}
@@ -1918,16 +1928,20 @@ public class ModRecipes {
 	
 	/** 盐粉 */
 	public static void addSaltFromSandRecipe() {
+		ComparableStack key = new ComparableStack(ModBlocks.Block_Salt_Contain_Sand);
+		if(CentrifugeRecipes.recipes.containsKey(key)) return;
 		CentrifugeRecipes.recipes.put(
-			new ComparableStack(ModBlocks.Block_Salt_Contain_Sand),
+			key,
 			new ItemStack[] {
 				new ItemStack(ModItems.powder_salt, 4) });
 	}
 
 	/** 盐粉、氧化铁粉 */
 	public static void addSaltFromRedSandRecipe() {
+		ComparableStack key = new ComparableStack(ModBlocks.Block_Salt_Contain_Red_Sand);
+		if(CentrifugeRecipes.recipes.containsKey(key)) return;
 		CentrifugeRecipes.recipes.put(
-			new ComparableStack(ModBlocks.Block_Salt_Contain_Red_Sand),
+			key,
 			new ItemStack[] {
 				new ItemStack(ModItems.powder_salt, 2) ,
 				new ItemStack(ModItems.powder_oxidate_iron, 1)
@@ -1947,8 +1961,10 @@ public class ModRecipes {
 
 	/** 盐粉 */
 	public static void addSaltFromGravelRecipe() {
+		ComparableStack key = new ComparableStack(ModBlocks.Block_Salt_Contain_Gravel);
+		if(CentrifugeRecipes.recipes.containsKey(key)) return;
 		CentrifugeRecipes.recipes.put(
-			new ComparableStack(ModBlocks.Block_Salt_Contain_Gravel),
+			key,
 			new ItemStack[] {
 				new ItemStack(ModItems.powder_salt, 4) });
 	}
@@ -5118,24 +5134,33 @@ public class ModRecipes {
 	/** 锆粉、铌粉、铂族精矿、铀粉、小撮钕粉、小撮镧粉、铒富集粉、灰尘、钴粉、铜粉 */
 	public static void addDeepSeaCentrifugeRecipes() {
 		// 锆粉、钽粉、铂族精矿、铀粉
-		CentrifugeRecipes.recipes.put(new ComparableStack(ModItems.heavy_sand_mix), new ItemStack[] {
-			new ItemStack(com.hbm.items.ModItems.powder_zirconium, 1),
-			new ItemStack(com.hbm.items.ModItems.powder_tantalium, 1),
-			new ItemStack(ModItems.pgm_concentrate, 1),
-			new ItemStack(com.hbm.items.ModItems.powder_uranium, 1) });
+		ComparableStack heavyKey = new ComparableStack(ModItems.heavy_sand_mix);
+		if(!CentrifugeRecipes.recipes.containsKey(heavyKey)) {
+			CentrifugeRecipes.recipes.put(heavyKey, new ItemStack[] {
+				new ItemStack(com.hbm.items.ModItems.powder_zirconium, 1),
+				new ItemStack(com.hbm.items.ModItems.powder_tantalium, 1),
+				new ItemStack(ModItems.pgm_concentrate, 1),
+				new ItemStack(com.hbm.items.ModItems.powder_uranium, 1) });
+		}
 
 		// 小撮钕粉、小撮镧粉、铒富集粉、灰尘
-		CentrifugeRecipes.recipes.put(new ComparableStack(ModItems.rare_earth_mix), new ItemStack[] {
-			new ItemStack(com.hbm.items.ModItems.powder_neodymium_tiny, 2),
-			new ItemStack(com.hbm.items.ModItems.powder_lanthanium_tiny, 1),
-			new ItemStack(ModItems.erbium_enriched_powder, 1),
-			new ItemStack(com.hbm.items.ModItems.dust, 1) });
+		ComparableStack reKey = new ComparableStack(ModItems.rare_earth_mix);
+		if(!CentrifugeRecipes.recipes.containsKey(reKey)) {
+			CentrifugeRecipes.recipes.put(reKey, new ItemStack[] {
+				new ItemStack(com.hbm.items.ModItems.powder_neodymium_tiny, 2),
+				new ItemStack(com.hbm.items.ModItems.powder_lanthanium_tiny, 1),
+				new ItemStack(ModItems.erbium_enriched_powder, 1),
+				new ItemStack(com.hbm.items.ModItems.dust, 1) });
+		}
 
 		// 钴粉、铜粉、灰尘
-		CentrifugeRecipes.recipes.put(new ComparableStack(ModItems.polymetallic_mix, 2), new ItemStack[] {
-			new ItemStack(com.hbm.items.ModItems.powder_cobalt, 2),
-			new ItemStack(com.hbm.items.ModItems.powder_copper, 1),
-			new ItemStack(com.hbm.items.ModItems.dust, 2) });
+		ComparableStack polyKey = new ComparableStack(ModItems.polymetallic_mix, 2);
+		if(!CentrifugeRecipes.recipes.containsKey(polyKey)) {
+			CentrifugeRecipes.recipes.put(polyKey, new ItemStack[] {
+				new ItemStack(com.hbm.items.ModItems.powder_cobalt, 2),
+				new ItemStack(com.hbm.items.ModItems.powder_copper, 1),
+				new ItemStack(com.hbm.items.ModItems.dust, 2) });
+		}
 
 		MakeNTMGreatAgain.LOG.info("Added deep-sea centrifuge recipes: heavy sand / rare earth / polymetallic mix");
 	}
@@ -5530,6 +5555,8 @@ public class ModRecipes {
 		step("zircaloyTiRotary",           ModRecipes::addZircaloyTiRotaryRecipes);
 		step("zircaloyTiAssembly",         ModRecipes::addZircaloyTiAssemblyRecipes);
 		step("addonBatteryChemical",       ModRecipes::addAddonBatteryChemRecipes);
+		step("gasHydrateFraction",         ModRecipes::addGasHydrateFractionRecipe);
+		step("gasHydrateChemical",         ModRecipes::addGasHydrateChemicalRecipe);
 		step("addonBatteryAssembly",       ModRecipes::addAddonBatteryAssemblyRecipes);
 		step("basaltShredder",             ModRecipes::addBasaltShredderRecipe);
 		step("basaltBauxiteCrystallizer",  ModRecipes::addBasaltBauxiteCrystallizerRecipes);
@@ -8316,14 +8343,28 @@ public class ModRecipes {
 	}
 
 	/**
-	 * 火山玄武岩粉碎：1× 玄武岩 → 4× 玄武岩粉（供酸化结晶器高产铝土矿，对齐原版石灰石粉碎倍率）。
+	 * 火山玄武岩及装饰变体粉碎：1× 玄武岩 / 平滑玄武岩 / 抛光玄武岩 / 玄武岩砖（含瓷砖变体） → 4× 玄武岩粉
+	 * （供酸化结晶器高产铝土矿，对齐原版石灰石粉碎倍率；各变体在工作台/熔炉间均为 1:1 互转，无刷料）。
 	 */
 	public static void addBasaltShredderRecipe() {
-		if(com.hbm.blocks.ModBlocks.basalt == null || ModItems.powder_basalt == null
-				|| ShredderRecipes.shredderRecipes == null) return;
-		ComparableStack key = new ComparableStack(com.hbm.blocks.ModBlocks.basalt);
-		if(!ShredderRecipes.shredderRecipes.containsKey(key)) {
-			ShredderRecipes.setRecipe(com.hbm.blocks.ModBlocks.basalt, new ItemStack(ModItems.powder_basalt, 4));
+		if(ModItems.powder_basalt == null || ShredderRecipes.shredderRecipes == null) return;
+		net.minecraft.block.Block[] variants = new net.minecraft.block.Block[] {
+			com.hbm.blocks.ModBlocks.basalt,
+			com.hbm.blocks.ModBlocks.basalt_smooth,
+			com.hbm.blocks.ModBlocks.basalt_polished,
+			com.hbm.blocks.ModBlocks.basalt_brick,
+			com.hbm.blocks.ModBlocks.basalt_tiles
+		};
+		boolean changed = false;
+		for(net.minecraft.block.Block b : variants) {
+			if(b == null) continue;
+			ComparableStack key = new ComparableStack(b);
+			if(!ShredderRecipes.shredderRecipes.containsKey(key)) {
+				ShredderRecipes.setRecipe(b, new ItemStack(ModItems.powder_basalt, 4));
+				changed = true;
+			}
+		}
+		if(changed) {
 			ShredderRecipes.neiShredderRecipes = null;
 		}
 	}
@@ -8548,5 +8589,39 @@ public class ModRecipes {
 				new ComparableStack(ModItems.copper_iron_matte, 2),
 				new OreDictStack(ANY_COKE.dust(), 2),
 				new ComparableStack(com.hbm.items.ModItems.powder_flux, 2));
+	}
+
+	/**
+	 * 可燃冰混合物分馏塔气液分离（100 mB 基准，NEI ×10 显示）：
+	 * 100 mB 可燃冰混合物 → 200 mB 天然气 + 35 mB 水（水合物降压膨化释放大量气体）。
+	 */
+	public static void addGasHydrateFractionRecipe() {
+		FluidType mix = addonFluid(ModFluids.METHANE_HYDRATE_MIX);
+		if(mix == Fluids.NONE || Fluids.GAS == null || Fluids.WATER == null) return;
+		if(FractionRecipes.fractions == null || FractionRecipes.fractions.containsKey(mix)) return;
+		FractionRecipes.fractions.put(mix, new Pair<FluidStack, FluidStack>(
+				new FluidStack(Fluids.GAS, 200),
+				new FluidStack(Fluids.WATER, 35)));
+	}
+
+	/**
+	 * 可燃冰混合物化工厂加热脱水分馏（大化工同步收录）：
+	 * 1000 mB 可燃冰混合物 + 200 mB 蒸汽 → 2400 mB 天然气 + 400 mB 石油气 + 300 mB 水。
+	 */
+	public static void addGasHydrateChemicalRecipe() {
+		FluidType mix = addonFluid(ModFluids.METHANE_HYDRATE_MIX);
+		if(mix == Fluids.NONE || ChemicalPlantRecipes.INSTANCE == null) return;
+		if(Fluids.GAS == null || Fluids.PETROLEUM == null || Fluids.WATER == null || Fluids.STEAM == null) return;
+		if(hasChemRecipe("makentmgreatagain.chem.gas_hydrate_separate")) return;
+		RecipeRegistrar.add(ChemicalPlantRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.chem.gas_hydrate_separate")
+				.setupNamed(80, 200L)
+				.setIcon(ItemFluidIcon.make(Fluids.GAS, 2_400))
+				.inputFluids(
+						new FluidStack(mix, 1_000),
+						new FluidStack(Fluids.STEAM, 200))
+				.outputFluids(
+						new FluidStack(Fluids.GAS, 2_400),
+						new FluidStack(Fluids.PETROLEUM, 400),
+						new FluidStack(Fluids.WATER, 300)));
 	}
 }

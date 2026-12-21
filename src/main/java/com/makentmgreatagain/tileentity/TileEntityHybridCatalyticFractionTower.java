@@ -1,5 +1,8 @@
 package com.makentmgreatagain.tileentity;
 
+import api.hbm.redstoneoverradio.IRORValueProvider;
+import com.makentmgreatagain.util.AddonRedstoneHelper;
+
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -62,7 +65,10 @@ import net.minecraftforge.common.util.ForgeDirection;
  * </pre>
  */
 public class TileEntityHybridCatalyticFractionTower extends TileEntityMachineBase
-		implements IBufPacketReceiver, IFluidStandardTransceiverMK2 {
+		implements IBufPacketReceiver, IFluidStandardTransceiverMK2, IRORValueProvider {
+
+	private int lastComparator = -1;
+	private boolean rsPowered = false;
 
 	/** 结构总高（格），叠放间隔也是它 */
 	public static final int HEIGHT = BlockHybridCatalyticFractionTower.HEIGHT;
@@ -169,15 +175,23 @@ public class TileEntityHybridCatalyticFractionTower extends TileEntityMachineBas
 		tanks[4].unloadTank(12, 13, slots);
 		tanks[5].unloadTank(14, 15, slots);
 
-		this.setupFluidPorts(getPorts());
+		PortDef[] ports = getPorts();
+		this.setupFluidPorts(ports);
 		this.updatePortFIFO();
+		this.rsPowered = AddonRedstoneHelper.isPowered(worldObj, xCoord, yCoord, zCoord, ports);
 
 		refreshOutputSlots();
 
-		if(worldObj.getTotalWorldTime() % 10 == 0
+		if(!this.rsPowered && worldObj.getTotalWorldTime() % 10 == 0
 				&& com.makentmgreatagain.hook.EuropaMachineEnvHook.canOperatePrecisionOrChem(this)) craft();
 
 		this.catalystType = resolveCatalystType();
+
+		int cmp = getComparatorValue();
+		if(cmp != this.lastComparator) {
+			this.lastComparator = cmp;
+			AddonRedstoneHelper.notifyPorts(worldObj, xCoord, yCoord, zCoord, this.getBlockType(), ports);
+		}
 
 		networkPackNT(50);
 	}
@@ -756,5 +770,36 @@ public class TileEntityHybridCatalyticFractionTower extends TileEntityMachineBas
 		}
 
 		return bb;
+	}
+
+	public int getComparatorValue() {
+		return AddonRedstoneHelper.calcComparator(tanks[0].getFill(), tanks[0].getMaxFill());
+	}
+
+	@Override
+	public String[] getFunctionInfo() {
+		return new String[] {
+			PREFIX_VALUE + "catalyst",
+			PREFIX_VALUE + "in0",
+			PREFIX_VALUE + "in1",
+			PREFIX_VALUE + "out0",
+			PREFIX_VALUE + "out1",
+			PREFIX_VALUE + "out2",
+			PREFIX_VALUE + "out3",
+			PREFIX_VALUE + "redstone"
+		};
+	}
+
+	@Override
+	public String provideRORValue(String name) {
+		if((PREFIX_VALUE + "catalyst").equals(name)) return Integer.toString(this.catalystType);
+		if((PREFIX_VALUE + "in0").equals(name)) return Integer.toString(tanks[0].getFill());
+		if((PREFIX_VALUE + "in1").equals(name)) return Integer.toString(tanks[1].getFill());
+		if((PREFIX_VALUE + "out0").equals(name)) return Integer.toString(tanks[2].getFill());
+		if((PREFIX_VALUE + "out1").equals(name)) return Integer.toString(tanks[3].getFill());
+		if((PREFIX_VALUE + "out2").equals(name)) return Integer.toString(tanks[4].getFill());
+		if((PREFIX_VALUE + "out3").equals(name)) return Integer.toString(tanks[5].getFill());
+		if((PREFIX_VALUE + "redstone").equals(name)) return this.rsPowered ? "1" : "0";
+		return null;
 	}
 }

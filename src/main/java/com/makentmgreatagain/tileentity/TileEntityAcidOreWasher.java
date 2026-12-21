@@ -1,5 +1,8 @@
 package com.makentmgreatagain.tileentity;
 
+import api.hbm.redstoneoverradio.IRORValueProvider;
+import com.makentmgreatagain.util.AddonRedstoneHelper;
+
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -52,7 +55,10 @@ import net.minecraftforge.common.util.ForgeDirection;
  * </ul>
  */
 public class TileEntityAcidOreWasher extends TileEntityMachineBase
-		implements IEnergyReceiverMK2, IFluidStandardTransceiverMK2, IUpgradeInfoProvider, IFluidCopiable {
+		implements IEnergyReceiverMK2, IFluidStandardTransceiverMK2, IUpgradeInfoProvider, IFluidCopiable, IRORValueProvider {
+
+	private int lastComparator = -1;
+	private boolean rsPowered = false;
 
 	public long power;
 	public static final long maxPower = 200_000L;
@@ -124,8 +130,10 @@ public class TileEntityAcidOreWasher extends TileEntityMachineBase
 		ForgeDirection dir = ForgeDirection.getOrientation(this.getBlockMetadata() - BlockDummyable.offset);
 
 		if(!worldObj.isRemote) {
-			this.setupAllPorts(getPorts());
+			PortDef[] ports = getPorts();
+			this.setupAllPorts(ports);
 			this.updatePortPIFIFO();
+			this.rsPowered = AddonRedstoneHelper.isPowered(worldObj, xCoord, yCoord, zCoord, ports);
 			this.power = Library.chargeTEFromItems(slots, 0, power, maxPower);
 
 			// 流体 ID 卡动态切换输入酸液，自动联动输出气体/废液槽类型（后续扩展任意流体开箱即用）
@@ -149,7 +157,7 @@ public class TileEntityAcidOreWasher extends TileEntityMachineBase
 
 			this.processing = false;
 
-			if(canProcess(active)) {
+			if(canProcess(active) && !this.rsPowered) {
 				this.power -= this.consumption;
 				float stepTicks = Math.max(20.0F, active.duration * (1.0F - speed * 0.25F));
 				this.progress += 1.0F / stepTicks;
@@ -182,8 +190,14 @@ public class TileEntityAcidOreWasher extends TileEntityMachineBase
 						worldObj.playSoundEffect(e.posX, e.posY, e.posZ, NTMSounds.VANILLA_GIB, 2.0F, 0.95F + worldObj.rand.nextFloat() * 0.2F);
 					}
 				}
-			} else {
+			} else if(!this.rsPowered) {
 				this.progress = 0.0F;
+			}
+
+			int cmp = getComparatorValue();
+			if(cmp != this.lastComparator) {
+				this.lastComparator = cmp;
+				AddonRedstoneHelper.notifyPorts(worldObj, xCoord, yCoord, zCoord, this.getBlockType(), ports);
 			}
 
 			this.networkPackNT(150);
@@ -518,5 +532,35 @@ public class TileEntityAcidOreWasher extends TileEntityMachineBase
 		upgrades.put(UpgradeType.SPEED, 3);
 		upgrades.put(UpgradeType.EFFECT, 3);
 		return upgrades;
+	}
+
+	public int getComparatorValue() {
+		if(this.progress > 0.0F) {
+			return AddonRedstoneHelper.calcComparator(this.progress);
+		}
+		return AddonRedstoneHelper.calcComparator(this.power, maxPower);
+	}
+
+	@Override
+	public String[] getFunctionInfo() {
+		return new String[] {
+			PREFIX_VALUE + "active",
+			PREFIX_VALUE + "progress",
+			PREFIX_VALUE + "power",
+			PREFIX_VALUE + "in",
+			PREFIX_VALUE + "out",
+			PREFIX_VALUE + "redstone"
+		};
+	}
+
+	@Override
+	public String provideRORValue(String name) {
+		if((PREFIX_VALUE + "active").equals(name)) return this.processing ? "1" : "0";
+		if((PREFIX_VALUE + "progress").equals(name)) return Integer.toString((int) Math.round(this.progress * 100.0F));
+		if((PREFIX_VALUE + "power").equals(name)) return Long.toString(this.power);
+		if((PREFIX_VALUE + "in").equals(name)) return Integer.toString(tanks[0].getFill());
+		if((PREFIX_VALUE + "out").equals(name)) return Integer.toString(tanks[1].getFill());
+		if((PREFIX_VALUE + "redstone").equals(name)) return this.rsPowered ? "1" : "0";
+		return null;
 	}
 }

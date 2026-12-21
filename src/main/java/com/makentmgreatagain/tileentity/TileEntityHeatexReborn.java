@@ -1,5 +1,8 @@
 package com.makentmgreatagain.tileentity;
 
+import api.hbm.redstoneoverradio.IRORValueProvider;
+import com.makentmgreatagain.util.AddonRedstoneHelper;
+
 import com.hbm.blocks.BlockDummyable;
 import com.hbm.interfaces.IControlReceiver;
 import com.hbm.inventory.fluid.FluidType;
@@ -46,7 +49,10 @@ import net.minecraftforge.common.util.ForgeDirection;
  * <p>所以必须有上限（见 {@link #MAX_HEAT}），满了就不再吃热流体（不浪费燃料）。
  * 当前取值等于 {@code Integer.MAX_VALUE}，即实际不封顶，理由与溢出风险见字段注释。</p>
  */
-public class TileEntityHeatexReborn extends TileEntityMachineBase implements IHeatSource, IFluidStandardTransceiverMK2, IControlReceiver {
+public class TileEntityHeatexReborn extends TileEntityMachineBase implements IHeatSource, IFluidStandardTransceiverMK2, IControlReceiver, IRORValueProvider {
+
+	private int lastComparator = -1;
+	private boolean rsPowered = false;
 
 	/** 换热回路储罐容量 */
 	public static final int CAPACITY = 64_000;
@@ -109,6 +115,7 @@ public class TileEntityHeatexReborn extends TileEntityMachineBase implements IHe
 		this.applySlotIdentifier();
 
 		this.setupFluidPorts();
+		this.rsPowered = AddonRedstoneHelper.isPowered(worldObj, xCoord, yCoord, zCoord, this.getPorts());
 
 		this.setupTanks();
 		this.setupHeating();
@@ -117,13 +124,19 @@ public class TileEntityHeatexReborn extends TileEntityMachineBase implements IHe
 
 		// 两套回路撞成同一流体时两组接收端口会并网，进料无法区分，换热也失去意义。
 		// 直接跳过两条回路（不提示）；热量衰减与对外供热照常，已有热量不会凭空消失。
-		if(!this.loopsConflict()) {
+		if(!this.rsPowered && !this.loopsConflict()) {
 			this.tryConvert();
 			this.tryHeat();
 		}
 
 		// 顶部热面过热：站上机器顶部的玩家会被点燃
 		if(this.heatEnergy > IGNITE_HEAT) this.igniteStandingPlayers();
+
+		int cmp = getComparatorValue();
+		if(cmp != this.lastComparator) {
+			this.lastComparator = cmp;
+			AddonRedstoneHelper.notifyPorts(worldObj, xCoord, yCoord, zCoord, this.getBlockType(), this.getPorts());
+		}
 
 		this.networkPackNT(25);
 	}
@@ -531,5 +544,32 @@ public class TileEntityHeatexReborn extends TileEntityMachineBase implements IHe
 	@Override
 	public double getMaxRenderDistanceSquared() {
 		return 65536.0D;
+	}
+
+	public int getComparatorValue() {
+		return AddonRedstoneHelper.calcComparator(this.heatEnergy, MAX_HEAT);
+	}
+
+	@Override
+	public String[] getFunctionInfo() {
+		return new String[] {
+			PREFIX_VALUE + "heat",
+			PREFIX_VALUE + "in0",
+			PREFIX_VALUE + "out0",
+			PREFIX_VALUE + "in1",
+			PREFIX_VALUE + "out1",
+			PREFIX_VALUE + "redstone"
+		};
+	}
+
+	@Override
+	public String provideRORValue(String name) {
+		if((PREFIX_VALUE + "heat").equals(name)) return Integer.toString(this.heatEnergy);
+		if((PREFIX_VALUE + "in0").equals(name)) return Integer.toString(tanks[0].getFill());
+		if((PREFIX_VALUE + "out0").equals(name)) return Integer.toString(tanks[1].getFill());
+		if((PREFIX_VALUE + "in1").equals(name)) return Integer.toString(tanks[2].getFill());
+		if((PREFIX_VALUE + "out1").equals(name)) return Integer.toString(tanks[3].getFill());
+		if((PREFIX_VALUE + "redstone").equals(name)) return this.rsPowered ? "1" : "0";
+		return null;
 	}
 }

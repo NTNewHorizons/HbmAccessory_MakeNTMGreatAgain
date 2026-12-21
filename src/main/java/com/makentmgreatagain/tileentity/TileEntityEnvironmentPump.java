@@ -16,6 +16,8 @@ import api.hbm.energymk2.IEnergyReceiverMK2;
 import api.hbm.fluidmk2.FluidNetMK2;
 import api.hbm.fluidmk2.IFluidReceiverMK2;
 import api.hbm.fluidmk2.IFluidStandardTransceiverMK2;
+import api.hbm.redstoneoverradio.IRORValueProvider;
+import com.makentmgreatagain.util.AddonRedstoneHelper;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import io.netty.buffer.ByteBuf;
@@ -36,7 +38,7 @@ import net.minecraft.util.AxisAlignedBB;
  * 长度一变端口就不再更新。
  */
 public class TileEntityEnvironmentPump extends TileEntityLoadedBase
-		implements IFluidStandardTransceiverMK2, IEnergyReceiverMK2 {
+		implements IFluidStandardTransceiverMK2, IEnergyReceiverMK2, IRORValueProvider {
 
 	public static final long MAX_POWER = 40_000_000L;
 	public static final int TANK_CAPACITY = 64_000;
@@ -62,6 +64,7 @@ public class TileEntityEnvironmentPump extends TileEntityLoadedBase
 	public int biomeCheckDelay;
 	public float rotor;
 	public float lastRotor;
+	private byte lastComparator = 0;
 
 	protected PortDef[] cachedPorts;
 
@@ -92,7 +95,8 @@ public class TileEntityEnvironmentPump extends TileEntityLoadedBase
 
 			this.isOn = false;
 
-			if(active != null && onGround && !draining) {
+			boolean rsPaused = AddonRedstoneHelper.isPowered(worldObj, xCoord, yCoord, zCoord, getPorts());
+			if(active != null && onGround && !draining && !rsPaused) {
 				long cost = getEffectivePower();
 
 				// 产出已被高度惩罚压到 0 时直接停机，免得白烧电
@@ -111,6 +115,11 @@ public class TileEntityEnvironmentPump extends TileEntityLoadedBase
 				}
 			}
 
+			byte comp = getComparatorValue();
+			if(comp != lastComparator) {
+				lastComparator = comp;
+				AddonRedstoneHelper.notifyPorts(worldObj, xCoord, yCoord, zCoord, getBlockType(), getPorts());
+			}
 			this.networkPackNT(150);
 
 		} else {
@@ -392,6 +401,31 @@ public class TileEntityEnvironmentPump extends TileEntityLoadedBase
 		nbt.setBoolean("draining", draining);
 		for(int i = 0; i < inputTanks.length; i++) inputTanks[i].writeToNBT(nbt, "in" + i);
 		for(int i = 0; i < outputTanks.length; i++) outputTanks[i].writeToNBT(nbt, "out" + i);
+	}
+
+	public byte getComparatorValue() {
+		return AddonRedstoneHelper.calcComparator(outputTanks[0].getFill(), outputTanks[0].getMaxFill());
+	}
+
+	@Override
+	public String[] getFunctionInfo() {
+		return new String[] {
+				PREFIX_VALUE + "active",
+				PREFIX_VALUE + "power",
+				PREFIX_VALUE + "out0",
+				PREFIX_VALUE + "out1",
+				PREFIX_VALUE + "redstone"
+		};
+	}
+
+	@Override
+	public String provideRORValue(String name) {
+		if((PREFIX_VALUE + "active").equals(name))   return "" + (isOn ? 1 : 0);
+		if((PREFIX_VALUE + "power").equals(name))    return "" + power;
+		if((PREFIX_VALUE + "out0").equals(name))     return "" + outputTanks[0].getFill();
+		if((PREFIX_VALUE + "out1").equals(name))     return "" + outputTanks[1].getFill();
+		if((PREFIX_VALUE + "redstone").equals(name)) return "" + (AddonRedstoneHelper.isPowered(worldObj, xCoord, yCoord, zCoord, getPorts()) ? 1 : 0);
+		return null;
 	}
 
 	// ---------------- 渲染 ----------------

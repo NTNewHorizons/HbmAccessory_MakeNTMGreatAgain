@@ -1,5 +1,8 @@
 package com.makentmgreatagain.tileentity;
 
+import api.hbm.redstoneoverradio.IRORValueProvider;
+import com.makentmgreatagain.util.AddonRedstoneHelper;
+
 import java.util.HashMap;
 import java.util.List;
 
@@ -69,7 +72,10 @@ import net.minecraftforge.common.util.ForgeDirection;
  * （随速度 / 超频升级上升、随节能升级下降）并转化为四氟甲烷排出。</p>
  */
 public class TileEntityLargeCatalyticChemicalFactory extends TileEntityMachineBase
-		implements IEnergyReceiverMK2, IFluidStandardTransceiverMK2, IControlReceiver, IUpgradeInfoProvider {
+		implements IEnergyReceiverMK2, IFluidStandardTransceiverMK2, IControlReceiver, IUpgradeInfoProvider, IRORValueProvider {
+
+	private int lastComparator = -1;
+	private boolean rsPowered = false;
 
 	public static final int SLOT_BATTERY = 0;
 	public static final int SLOT_UPGRADE = 1;
@@ -392,8 +398,10 @@ public class TileEntityLargeCatalyticChemicalFactory extends TileEntityMachineBa
 			return;
 		}
 
-		this.setupAllPorts(getPorts());
+		PortDef[] ports = getPorts();
+		this.setupAllPorts(ports);
 		this.updatePortsAdaptive();
+		this.rsPowered = AddonRedstoneHelper.isPowered(worldObj, xCoord, yCoord, zCoord, ports);
 
 		this.maxPower = 20_000_000;
 		this.power = Library.chargeTEFromItems(slots, SLOT_BATTERY, power, maxPower);
@@ -424,6 +432,10 @@ public class TileEntityLargeCatalyticChemicalFactory extends TileEntityMachineBa
 
 		if(!catalystReady) {
 			// 催化剂不满足：不加热、不耗电，下面统一清进度
+		} else if(this.rsPowered) {
+			// 红石信号暂停：暂停加热与推进，保留当前进度与余温
+			heatReady = false;
+			this.heat = Math.max(0F, this.heat - HEAT_DECAY);
 		} else if(this.targetHeat > 0) {
 			// 配方只需要这么多热量，多出来的部分直接钳掉
 			if(this.heat > this.targetHeat) this.heat = this.targetHeat;
@@ -454,11 +466,14 @@ public class TileEntityLargeCatalyticChemicalFactory extends TileEntityMachineBa
 			recycleMultiRecipeOutputs(recipe);
 		}
 
-		if(heatReady) {
+		if(heatReady && !this.rsPowered) {
 			// 不乘大型机那条 2 倍率：本体的 ChemicalFactory / AssemblyFactory 是 ×2 速 ×2 功耗，
 			// 这里按配方字面值跑，recipe.duration 与 recipe.power 写多少就是多少。
 			// （ModuleMachineBase#process 里是 progress += speed / duration、battery -= power * recipe.power）
 			this.module.update(speed, pow, canCool, slots[SLOT_BLUEPRINT]);
+		} else if(this.rsPowered) {
+			// 红石暂停：保留进度与罐型，仅停止当 tick 产出
+			module.didProcess = false;
 		} else {
 			// 暂停加工：保持罐型、清空进度，避免残留的运行状态
 			module.setupTanks(recipe);
@@ -488,6 +503,12 @@ public class TileEntityLargeCatalyticChemicalFactory extends TileEntityMachineBa
 		}
 
 		if(this.module.markDirty) this.markDirty();
+
+		int cmp = getComparatorValue();
+		if(cmp != this.lastComparator) {
+			this.lastComparator = cmp;
+			AddonRedstoneHelper.notifyPorts(worldObj, xCoord, yCoord, zCoord, this.getBlockType(), ports);
+		}
 
 		this.networkPackNT(50);
 	}
@@ -1280,5 +1301,40 @@ public class TileEntityLargeCatalyticChemicalFactory extends TileEntityMachineBa
 		upgrades.put(UpgradeType.POWER, 3);
 		upgrades.put(UpgradeType.OVERDRIVE, 3);
 		return upgrades;
+	}
+
+	public int getComparatorValue() {
+		if(this.module != null && this.module.progress > 0.0D) {
+			return AddonRedstoneHelper.calcComparator(this.module.progress);
+		}
+		return AddonRedstoneHelper.calcComparator(this.power, this.maxPower);
+	}
+
+	@Override
+	public String[] getFunctionInfo() {
+		return new String[] {
+			PREFIX_VALUE + "active",
+			PREFIX_VALUE + "progress",
+			PREFIX_VALUE + "power",
+			PREFIX_VALUE + "heat",
+			PREFIX_VALUE + "targetheat",
+			PREFIX_VALUE + "recipe",
+			PREFIX_VALUE + "redstone"
+		};
+	}
+
+	@Override
+	public String provideRORValue(String name) {
+		if((PREFIX_VALUE + "active").equals(name)) return this.didProcess ? "1" : "0";
+		if((PREFIX_VALUE + "progress").equals(name)) return Integer.toString((int) Math.round((this.module != null ? this.module.progress : 0.0D) * 100.0D));
+		if((PREFIX_VALUE + "power").equals(name)) return Long.toString(this.power);
+		if((PREFIX_VALUE + "heat").equals(name)) return Integer.toString((int) this.heat);
+		if((PREFIX_VALUE + "targetheat").equals(name)) return Integer.toString((int) this.targetHeat);
+		if((PREFIX_VALUE + "recipe").equals(name)) {
+			GenericRecipe r = this.module != null ? this.module.getRecipe() : null;
+			return r != null ? r.getInternalName() : "";
+		}
+		if((PREFIX_VALUE + "redstone").equals(name)) return this.rsPowered ? "1" : "0";
+		return null;
 	}
 }

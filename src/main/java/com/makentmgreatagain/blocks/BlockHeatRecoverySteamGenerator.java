@@ -1,5 +1,7 @@
 package com.makentmgreatagain.blocks;
 
+import com.makentmgreatagain.util.AddonRedstoneHelper;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -368,5 +370,20 @@ public class BlockHeatRecoverySteamGenerator extends BlockDummyable implements I
 				+ EnumChatFormatting.GRAY + " (+" + String.format(Locale.ROOT, "%,.0f", hrsg.lastSteamProduced) + "mB/t)");
 
 		ILookOverlay.printGeneric(event, I18nUtil.resolveKey(getUnlocalizedName() + ".name"), 0xffff00, 0x404000, text);
+	}
+
+	@Override
+	public boolean hasComparatorInputOverride() {
+		return true;
+	}
+
+	@Override
+	public int getComparatorInputOverride(World world, int x, int y, int z, int side) {
+		return AddonRedstoneHelper.readDummyableComparator(world, x, y, z, TileEntityHeatRecoverySteamGenerator.class, new AddonRedstoneHelper.ComparatorReader() {
+			@Override
+			public int read(TileEntity core) {
+				return ((TileEntityHeatRecoverySteamGenerator) core).getComparatorValue();
+			}
+		});
 	}
 }

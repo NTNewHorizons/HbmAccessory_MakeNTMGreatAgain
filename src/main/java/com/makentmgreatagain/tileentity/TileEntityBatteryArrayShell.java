@@ -1,5 +1,7 @@
 package com.makentmgreatagain.tileentity;
 
+import api.hbm.redstoneoverradio.IRORInteractive;
+import api.hbm.redstoneoverradio.IRORValueProvider;
 import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
 import net.minecraft.nbt.NBTTagCompound;
@@ -10,7 +12,8 @@ import net.minecraft.tileentity.TileEntity;
  *
  * <p>每 20 tick 自检：控制器未成型或已不存在→把自身还原成原零件（照 PWR）。</p>
  */
-public class TileEntityBatteryArrayShell extends TileEntity implements api.hbm.energymk2.IEnergyConnectorMK2 {
+public class TileEntityBatteryArrayShell extends TileEntity
+		implements api.hbm.energymk2.IEnergyConnectorMK2, IRORValueProvider, IRORInteractive {
 
 	public Block orig;
 	public int coreX, coreY, coreZ;
@@ -73,8 +76,41 @@ public class TileEntityBatteryArrayShell extends TileEntity implements api.hbm.e
 		nbt.setInteger("cZ", coreZ);
 	}
 
+	public TileEntityBatteryArray getCore() {
+		if(worldObj == null || !worldObj.blockExists(coreX, coreY, coreZ)) return null;
+		TileEntity core = worldObj.getTileEntity(coreX, coreY, coreZ);
+		if(core instanceof TileEntityBatteryArray && ((TileEntityBatteryArray) core).assembled) {
+			return (TileEntityBatteryArray) core;
+		}
+		return null;
+	}
+
+	@Override
+	public String[] getFunctionInfo() {
+		TileEntityBatteryArray core = getCore();
+		return core != null ? core.getFunctionInfo() : new String[0];
+	}
+
+	@Override
+	public String provideRORValue(String name) {
+		TileEntityBatteryArray core = getCore();
+		return core != null ? core.provideRORValue(name) : null;
+	}
+
+	@Override
+	public String runRORFunction(String name, String[] params) {
+		TileEntityBatteryArray core = getCore();
+		return core != null ? core.runRORFunction(name, params) : null;
+	}
+
 	@Override
 	public void markDirty() {
-		if(worldObj != null) worldObj.markTileEntityChunkModified(xCoord, yCoord, zCoord, this);
+		if(worldObj != null) {
+			worldObj.markTileEntityChunkModified(xCoord, yCoord, zCoord, this);
+			Block b = this.getBlockType();
+			if(b != null && b != Blocks.air) {
+				worldObj.func_147453_f(xCoord, yCoord, zCoord, b);
+			}
+		}
 	}
 }

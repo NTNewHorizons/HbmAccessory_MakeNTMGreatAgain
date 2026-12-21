@@ -1,5 +1,8 @@
 package com.makentmgreatagain.tileentity;
 
+import api.hbm.redstoneoverradio.IRORValueProvider;
+import com.makentmgreatagain.util.AddonRedstoneHelper;
+
 import com.hbm.blocks.BlockDummyable;
 import com.hbm.inventory.fluid.FluidType;
 import com.hbm.inventory.fluid.Fluids;
@@ -36,7 +39,9 @@ import net.minecraftforge.common.util.ForgeDirection;
  * </ul>
  */
 public class TileEntityHeatRecoverySteamGenerator extends TileEntityMachineBase
-		implements IFluidStandardTransceiverMK2, api.hbm.fluidmk2.IFluidConnectorMK2, IExhaustGasSink, IExhaustGasSource {
+		implements IFluidStandardTransceiverMK2, api.hbm.fluidmk2.IFluidConnectorMK2, IExhaustGasSink, IExhaustGasSource, IRORValueProvider {
+
+	private int lastComparator = -1;
 
 	/** 整数倍流体储罐容量（满载 ~9,547 mB/t 水 → ~95,468 mB/t 热蒸汽，提供约 6.7 s 稳态缓冲） */
 	public static final int WATER_CAPACITY = 1_280_000;
@@ -278,6 +283,11 @@ public class TileEntityHeatRecoverySteamGenerator extends TileEntityMachineBase
 		if((worldObj.getTotalWorldTime() & 1L) == 0L) {
 			this.networkPackNT(80);
 		}
+		int cmp = getComparatorValue();
+		if(cmp != this.lastComparator) {
+			this.lastComparator = cmp;
+			AddonRedstoneHelper.notifyPorts(worldObj, xCoord, yCoord, zCoord, this.getBlockType(), null);
+		}
 		if(worldObj.getTotalWorldTime() % 20 == 0) markDirty();
 	}
 
@@ -511,5 +521,26 @@ public class TileEntityHeatRecoverySteamGenerator extends TileEntityMachineBase
 	@Override
 	public AxisAlignedBB getRenderBoundingBox() {
 		return AxisAlignedBB.getBoundingBox(xCoord - 11, yCoord - 1, zCoord - 11, xCoord + 12, yCoord + 12, zCoord + 12);
+	}
+
+	public int getComparatorValue() {
+		return AddonRedstoneHelper.calcComparator(tanks[1].getFill(), tanks[1].getMaxFill());
+	}
+
+	@Override
+	public String[] getFunctionInfo() {
+		return new String[] {
+			PREFIX_VALUE + "water",
+			PREFIX_VALUE + "hotsteam",
+			PREFIX_VALUE + "flow"
+		};
+	}
+
+	@Override
+	public String provideRORValue(String name) {
+		if((PREFIX_VALUE + "water").equals(name)) return Integer.toString(tanks[0].getFill());
+		if((PREFIX_VALUE + "hotsteam").equals(name)) return Integer.toString(tanks[1].getFill());
+		if((PREFIX_VALUE + "flow").equals(name)) return Integer.toString((int) Math.round(this.coldExitFlowKgS));
+		return null;
 	}
 }

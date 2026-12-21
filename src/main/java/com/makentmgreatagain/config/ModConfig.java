@@ -49,6 +49,7 @@ public final class ModConfig {
     private static final String CAT_STRUCT_LAB = "07_structure_geocentric_lab";
     private static final String CAT_STRUCT_HIVE = "08_structure_alien_hive";
     private static final String CAT_STRUCT_SUNSET_SIX = "09_structure_sunset_six";
+    private static final String CAT_GAS_HYDRATE = "10_ore_gas_hydrate";
 
     /** structure_loot.cfg 分类 */
     private static final String CAT_DECAY = "decay";
@@ -61,7 +62,7 @@ public final class ModConfig {
      * 配置版本号。<b>改过任何一个 {@code DEF_*} 之后必须 +1</b>，
      * 否则老存档目录里的 worldgen.cfg 还会拿旧值，代码里改了也看不出效果。
      */
-    public static final int CONFIG_VERSION = 11;
+    public static final int CONFIG_VERSION = 13;
 
     // =====================================================================================
     //  默认值（唯一真源）
@@ -483,6 +484,23 @@ public final class ModConfig {
     /** 最小水深（格） */
     public static int deepSeaNoduleMinWaterDepth = DEF_NODULE_MIN_DEPTH;
 
+    // ---- 可燃冰矿层（单片约 9 区块、层高 Y=10~24，跨区块零级联生成） ----
+    public static final boolean DEF_GAS_HYDRATE_ENABLED        = true;
+    public static final int     DEF_GAS_HYDRATE_RICH_SPACING   = 90;
+    public static final int     DEF_GAS_HYDRATE_NORMAL_SPACING = 260;
+    public static final int     DEF_GAS_HYDRATE_RADIUS_MIN     = 24;
+    public static final int     DEF_GAS_HYDRATE_RADIUS_MAX     = 29;
+    public static final int     DEF_GAS_HYDRATE_MIN_Y          = 10;
+    public static final int     DEF_GAS_HYDRATE_MAX_Y          = 24;
+
+    public static boolean gasHydrateWorldgenEnabled = DEF_GAS_HYDRATE_ENABLED;
+    public static int gasHydrateRichSpacing = DEF_GAS_HYDRATE_RICH_SPACING;
+    public static int gasHydrateNormalSpacing = DEF_GAS_HYDRATE_NORMAL_SPACING;
+    public static int gasHydrateRadiusMin = DEF_GAS_HYDRATE_RADIUS_MIN;
+    public static int gasHydrateRadiusMax = DEF_GAS_HYDRATE_RADIUS_MAX;
+    public static int gasHydrateMinY = DEF_GAS_HYDRATE_MIN_Y;
+    public static int gasHydrateMaxY = DEF_GAS_HYDRATE_MAX_Y;
+
     private static Configuration config;
 
     /** worldgen.cfg 的路径，init 与 loadWorldgen 之间共享。 */
@@ -823,6 +841,22 @@ public final class ModConfig {
         structureSunsetSixMaxHeight = cfgInt(CAT_STRUCT_SUNSET_SIX, "structureSunsetSixMaxHeight", DEF_SUNSET_SIX_MAX_Y, 0, 250,
                 "底座高度上限。");
 
+        // ---------------- 10. 可燃冰矿层 ----------------
+        gasHydrateWorldgenEnabled = cfgBool(CAT_GAS_HYDRATE, "enableGasHydrateWorldgen", DEF_GAS_HYDRATE_ENABLED,
+                "是否在主世界与欧罗巴地下生成约 9 区块面积、层高 Y=10~24 的大型可燃冰矿床。");
+        gasHydrateRichSpacing = cfgInt(CAT_GAS_HYDRATE, "gasHydrateRichSpacing", DEF_GAS_HYDRATE_RICH_SPACING, 0, 2000,
+                "深海/寒冷/冰雪群系平均每 N 区块生成一个可燃冰矿床（0=禁用，默认 90）。");
+        gasHydrateNormalSpacing = cfgInt(CAT_GAS_HYDRATE, "gasHydrateNormalSpacing", DEF_GAS_HYDRATE_NORMAL_SPACING, 0, 5000,
+                "普通群系平均每 N 区块生成一个可燃冰矿床（0=禁用，默认 260）。");
+        gasHydrateRadiusMin = cfgInt(CAT_GAS_HYDRATE, "gasHydrateRadiusMin", DEF_GAS_HYDRATE_RADIUS_MIN, 8, 34,
+                "可燃冰矿床水平半径下限（格，默认 24；半径 24~29 对应面积约 9 区块）。");
+        gasHydrateRadiusMax = cfgInt(CAT_GAS_HYDRATE, "gasHydrateRadiusMax", DEF_GAS_HYDRATE_RADIUS_MAX, 8, 34,
+                "可燃冰矿床水平半径上限（格，默认 29）。");
+        gasHydrateMinY = cfgInt(CAT_GAS_HYDRATE, "gasHydrateMinY", DEF_GAS_HYDRATE_MIN_Y, 1, 120,
+                "可燃冰矿床层高下限（Y 坐标，默认 10）。");
+        gasHydrateMaxY = cfgInt(CAT_GAS_HYDRATE, "gasHydrateMaxY", DEF_GAS_HYDRATE_MAX_Y, 1, 125,
+                "可燃冰矿床层高上限（Y 坐标，默认 24）。");
+
         // ---------------- 区间自愈 ----------------
         if(patchRadiusMax < patchRadiusMin) patchRadiusMax = patchRadiusMin;
         if(saltVeinThicknessMax < saltVeinThicknessMin) saltVeinThicknessMax = saltVeinThicknessMin;
@@ -840,6 +874,8 @@ public final class ModConfig {
         if(dunaScheeliteMaxY < dunaScheeliteMinY) dunaScheeliteMaxY = dunaScheeliteMinY;
         if(deepSeaNodulePatchesMax < deepSeaNodulePatchesMin) deepSeaNodulePatchesMax = deepSeaNodulePatchesMin;
         if(deepSeaNoduleRadiusMax < deepSeaNoduleRadiusMin) deepSeaNoduleRadiusMax = deepSeaNoduleRadiusMin;
+        if(gasHydrateRadiusMax < gasHydrateRadiusMin) gasHydrateRadiusMax = gasHydrateRadiusMin;
+        if(gasHydrateMaxY < gasHydrateMinY) gasHydrateMaxY = gasHydrateMinY;
         if(structureMaxHeight < structureMinHeight) structureMaxHeight = structureMinHeight;
         if(structureAlienHiveMaxHeight < structureAlienHiveMinHeight) {
             structureAlienHiveMaxHeight = structureAlienHiveMinHeight;

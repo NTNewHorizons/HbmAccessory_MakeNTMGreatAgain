@@ -187,6 +187,9 @@ public class ClientProxy extends CommonProxy {
         // 大型火力发电站燃料简介：16 种燃料物品提示行「热值: XXX」
         MinecraftForge.EVENT_BUS.register(new com.makentmgreatagain.client.ThermalFuelTooltip());
 
+        // 石油探测仪：追加可燃冰矿层探测说明
+        MinecraftForge.EVENT_BUS.register(new com.makentmgreatagain.client.OilDetectorTooltip());
+
         // 高强度碳化钨锭：物品栏图标放大 20%（替换 GUI/HUD 渲染实例，失败回退原尺寸）
         com.makentmgreatagain.client.BigIconRender.install();
 
@@ -1325,5 +1328,11 @@ public class ClientProxy extends CommonProxy {
                 MakeNTMGreatAgain.LOG.warn("[NEI] 刷新动态配方快照失败", t);
             }
         }
+    }
+
+    @Override
+    public boolean isIntegratedServerRunning() {
+        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getMinecraft();
+        return mc != null && mc.isIntegratedServerRunning();
     }
 }

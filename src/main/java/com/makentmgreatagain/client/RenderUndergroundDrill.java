@@ -15,35 +15,69 @@ import net.minecraftforge.client.IItemRenderer;
 import net.minecraftforge.client.model.IModelCustom;
 
 /**
- * 地下开采钻 V2 渲染器（HBM 现代重工业阶梯式外露结构 + 128×128 紧凑原版贴图图集）：
+ * 地下开采钻（Steam Pump V2）3D 渲染器：
  * <ul>
- *   <li>{@code Base}：无突出护杠倒角底座、4 个原版 {@code cm_port_steel} 接口、前门架钻塔、卧式带肋圆柱动力/加力燃烧主筒、
- *       敞开式银灰气液分离罐 + 哑光带箍灰钢管线、低矮嵌入式散热风井与后置立式加力消音排气管；</li>
- *   <li>{@code IntakeFan}：内置三叶银色散热风扇（绕 (0, 1.368, -4.71) Y 轴 6× 高速旋转）；</li>
- *   <li>{@code DrillBit}：井口中心螺旋钻杆（绕 (0, y, -0.12) Y 轴 3× 高速钻进旋转）；</li>
- *   <li>{@code Flywheel} → {@code ConnectingRod} → {@code BellCrank} → {@code DragLinks} → {@code DrillCarriage}：
- *       精确解析刚性四连杆机构，右侧六辐大舵轮直接通过水平连杆与 L 形双侧杠杆摇臂驱动前塔压力滑车与双垂直镀铬压力杆上下往复压进。</li>
+ *   <li>静态机身与 5 接口底座：{@code ConcreteBase} / {@code SteamPort} / {@code LiquidPort} / {@code SidePort_A} /
+ *       {@code SidePort_B} / {@code RearPort} / {@code WellCell} / {@code PumpStand} / {@code Crown} / {@code Wellhead} /
+ *       {@code TankBridge} / {@code MiddleBay} / {@code LiquidReceiver} / {@code ReceiverFeed} / {@code CylinderStand} /
+ *       {@code SteamCylinder} / {@code RearBearing} / {@code SteamBend} / {@code SteamRiser} / {@code InletGauge} /
+ *       {@code SteamFoot}，以及双面透明镂空手轮 {@code ReceiverValve}；</li>
+ *   <li>蒸汽曲柄滑块机构：{@code Crosshead} 沿 Z 轴在气缸内往复推动 {@code SteamRod}，驱动 {@code Flywheel}（红飞轮与曲轴）
+ *       绕 {@code (0, 2.125, -2.0625)} X 轴平滑旋转；</li>
+ *   <li>刚性四连杆压进机构：{@code Flywheel} 外侧曲柄销通过 {@code ConnectingRod} 驱动 {@code BellCrank} 绕
+ *       {@code (0, 3.125, -0.8125)} 摆动，经双侧 {@code DragLinks} 带动前塔 {@code DrillCarriage} 与中心
+ *       {@code PumpRod} 上下往复钻采（所有铰链点均按 OBJ 导出静止姿态精确解析求解，零脱节/零漂移）。</li>
  * </ul>
  */
 public class RenderUndergroundDrill extends TileEntitySpecialRenderer implements IItemRendererProvider {
 
-	// 严格对应 underground_drill.obj 导出坐标的刚性四连杆常量
-	private static final double FW_Y = 1.54D;
-	private static final double FW_Z = -2.85D;
-	private static final double CRANK_R = 0.34D;
+	/** 需要单独做运动学变换或双面镂空渲染的分组（其余 21 个静态实心分组通过 renderAllExcept 一次绘制）。 */
+	private static final String[] SPECIAL_PARTS = new String[] {
+		"ReceiverValve",
+		"Flywheel",
+		"Crosshead",
+		"SteamRod",
+		"BellCrank",
+		"ConnectingRod",
+		"DragLinks",
+		"DrillCarriage",
+		"PumpRod"
+	};
 
-	private static final double BC_Y = 2.52D;
-	private static final double BC_Z = -0.96D;
-	private static final double BC_L_DOWN = 0.98D;
-	private static final double BC_L_FWD = 0.84D;
-	private static final double ROD_LEN = 1.89D;
+	// ===== 严格对应 steam_pump_v2.obj 静止导出姿态的刚性运动学常量 =====
+	// 1. 飞轮曲轴中心与曲柄半径 (R = 5/16)
+	private static final double FW_Y = 2.125D;
+	private static final double FW_Z = -2.0625D;
+	private static final double CRANK_R = 0.3125D;
 
-	private static final double HEAD_Z = -0.12D;
-	private static final double LINK_LEN = 0.32D;
-	private static final double HEAD_NEUTRAL_Y = BC_Y + LINK_LEN; // 2.84
+	// OBJ 导出静止帧中内外共用曲柄销坐标 P0（此时 BellCrank 恰好位于 alpha = 0 垂直/水平中立位）
+	private static final double P0_Z = -2.0234375D; // FW_Z + 5/128
+	private static final double P0_Y = FW_Y + Math.sqrt(CRANK_R * CRANK_R - (P0_Z - FW_Z) * (P0_Z - FW_Z));
+	private static final double THETA0 = Math.atan2(P0_Y - FW_Y, P0_Z - FW_Z);
 
-	private static final double FAN_Y = 1.368D;
-	private static final double FAN_Z = -4.71D;
+	// 2. 蒸汽活塞十字头 & 蒸汽连杆 (L = 3/4)
+	private static final double STEAM_ROD_LEN = 0.75D;
+	private static final double CZ0 = P0_Z - Math.sqrt(STEAM_ROD_LEN * STEAM_ROD_LEN - (P0_Y - FW_Y) * (P0_Y - FW_Y));
+	private static final double STEAM_ROD_ANG0 = Math.atan2(FW_Y - P0_Y, CZ0 - P0_Z);
+
+	// 3. 曲柄连杆 (L = 5/4) → L 形摇臂 BellCrank
+	private static final double BC_Y = 3.125D;
+	private static final double BC_Z = -0.8125D;
+	private static final double BC_L_DOWN = 1.0D;
+	private static final double BC_L_FWD = 0.8125D;
+	private static final double ROD_LEN = 1.25D;
+
+	private static final double Q0_Y = BC_Y - BC_L_DOWN; // 2.125
+	private static final double Q0_Z = BC_Z;             // -0.8125
+	private static final double R0_Y = BC_Y;             // 3.125
+	private static final double R0_Z = BC_Z + BC_L_FWD;  // 0.0
+	private static final double ROD_ANG0 = Math.atan2(Q0_Y - P0_Y, Q0_Z - P0_Z);
+
+	// 4. 双侧吊杆 DragLinks (L = 5/16) → 滑车 DrillCarriage & 泵杆 PumpRod
+	private static final double HEAD_Z = 0.0D;
+	private static final double LINK_LEN = 0.3125D;
+	private static final double H0_Y = R0_Y + LINK_LEN;  // 3.4375
+	private static final double LINK_ANG0 = Math.PI * 0.5D;
 
 	@Override
 	public void renderTileEntityAt(TileEntity tileEntity, double x, double y, double z, float f) {
@@ -67,15 +101,21 @@ public class RenderUndergroundDrill extends TileEntitySpecialRenderer implements
 	}
 
 	private void renderDrill(float rotation) {
-		double rad = Math.toRadians(rotation);
+		double phi = Math.toRadians(rotation);
 		IModelCustom model = AddonModels.undergroundDrillModel();
 
-		// === 精确圆-圆交点解析求解刚性四连杆（零拉伸、零漂移、零脱节）===
-		// 1. 舵轮偏心曲柄销 P(py, pz)
-		double py = FW_Y + CRANK_R * Math.sin(rad);
-		double pz = FW_Z + CRANK_R * Math.cos(rad);
+		// === 1. 曲轴与内外共用曲柄销 P(py, pz)（正绕 +X 旋转：右侧视逆时针，+Y 转向 +Z）===
+		double theta = THETA0 - phi;
+		double py = FW_Y + CRANK_R * Math.sin(theta);
+		double pz = FW_Z + CRANK_R * Math.cos(theta);
 
-		// 2. 求解摇臂下输入销 Q(qy, qz)：|Q - B| = BC_L_DOWN 且 |Q - P| = ROD_LEN
+		// === 2. 蒸汽活塞十字头滑块 C(FW_Y, cz) 与蒸汽连杆角 ===
+		double steamDy = py - FW_Y;
+		double steamDzSq = STEAM_ROD_LEN * STEAM_ROD_LEN - steamDy * steamDy;
+		double cz = pz - (steamDzSq > 0.0D ? Math.sqrt(steamDzSq) : 0.0D);
+		double steamAng = Math.atan2(FW_Y - py, cz - pz);
+
+		// === 3. 刚性四连杆圆-圆交点解析求解 BellCrank 下输入销 Q(qy, qz) ===
 		double dz = pz - BC_Z;
 		double dy = py - BC_Y;
 		double dist = Math.hypot(dz, dy);
@@ -85,9 +125,9 @@ public class RenderUndergroundDrill extends TileEntitySpecialRenderer implements
 		double h = hSq > 0.0D ? Math.sqrt(hSq) : 0.0D;
 		double mz = BC_Z + a * (dz / dist);
 		double my = BC_Y + a * (dy / dist);
-		double c1z = mz + h * (-dy / dist);
+		double c1z = mz - h * (dy / dist);
 		double c1y = my + h * (dz / dist);
-		double c2z = mz - h * (-dy / dist);
+		double c2z = mz + h * (dy / dist);
 		double c2y = my - h * (dz / dist);
 		double qz, qy;
 		if(c1y < c2y) {
@@ -98,75 +138,84 @@ public class RenderUndergroundDrill extends TileEntitySpecialRenderer implements
 			qy = c2y;
 		}
 
-		// 3. L 形摇臂摆角 alpha 与前举升臂端点 R(ry, rz)
+		// === 4. BellCrank 摆角 alpha、前举升销 R(ry, rz) 与滑车耳轴高度 H(hy, HEAD_Z) ===
 		double alpha = Math.atan2(qz - BC_Z, -(qy - BC_Y));
 		double rz = BC_Z + BC_L_FWD * Math.cos(alpha);
 		double ry = BC_Y + BC_L_FWD * Math.sin(alpha);
 
-		// 4. 压力滑车耳轴高度 H(hy, HEAD_Z) 与各刚体欧拉角（严格匹配 OpenGL 右手定则）
 		double dzLink = HEAD_Z - rz;
 		double dyLinkSq = LINK_LEN * LINK_LEN - dzLink * dzLink;
-		double hy = ry + (dyLinkSq > 1.0E-4D ? Math.sqrt(dyLinkSq) : 0.01D);
+		double hy = ry + (dyLinkSq > 1.0E-6D ? Math.sqrt(dyLinkSq) : 0.0D);
 
-		double rodDeg = Math.toDegrees(Math.atan2(qy - py, qz - pz));
-		double alphaDeg = Math.toDegrees(alpha);
-		double dragDeg = Math.toDegrees(Math.atan2(HEAD_Z - rz, hy - ry));
+		double rodAng = Math.atan2(qy - py, qz - pz);
+		double linkAng = Math.atan2(hy - ry, HEAD_Z - rz);
 
 		GL11.glShadeModel(GL11.GL_SMOOTH);
 		GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
 		bindTexture(AddonModels.underground_drill_tex);
 
-		// 1. 静态机身（全部严格外向 CCW 面片，保持背面剔除干净渲染）
-		model.renderPart("Base");
+		// 1. 静态机身（21 个闭合实心分组，开启背面剔除一次绘制）
+		model.renderAllExcept(SPECIAL_PARTS);
 
-		// 2. 尾部低矮嵌入式三叶散热风扇（单面薄扇叶临时关闭背面剔除）
+		// 2. 顶部红色阀门手轮（单面镂空贴图四边面，开启 Alpha 测试并临时关闭背面剔除，上下视角均清晰可见）
+		GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT);
 		GL11.glDisable(GL11.GL_CULL_FACE);
-		GL11.glPushMatrix();
-		GL11.glTranslated(0.0D, FAN_Y, FAN_Z);
-		GL11.glRotatef(-rotation * 6.0F, 0F, 1F, 0F);
-		model.renderPart("IntakeFan");
-		GL11.glPopMatrix();
-		GL11.glEnable(GL11.GL_CULL_FACE);
+		GL11.glEnable(GL11.GL_ALPHA_TEST);
+		GL11.glAlphaFunc(GL11.GL_GREATER, 0.1F);
+		model.renderPart("ReceiverValve");
+		GL11.glPopAttrib();
 
-		// 3. 井口中心螺旋钻杆（绕 (0, y, -0.12) 3× 高速钻进旋转）
-		GL11.glPushMatrix();
-		GL11.glTranslated(0.0D, 0.0D, HEAD_Z);
-		GL11.glRotatef(rotation * 3.0F, 0F, 1F, 0F);
-		model.renderPart("DrillBit");
-		GL11.glPopMatrix();
-
-		// 4. 右侧六辐重型舵轮（绕 (0, 1.46, -2.85) X 轴旋转）
+		// 3. 红色六辐飞轮 + 曲轴 + 内外曲柄销（绕 (0, FW_Y, FW_Z) 正向旋转）
 		GL11.glPushMatrix();
 		GL11.glTranslated(0.0D, FW_Y, FW_Z);
-		GL11.glRotated(-rotation, 1.0D, 0.0D, 0.0D);
+		GL11.glRotated(rotation, 1.0D, 0.0D, 0.0D);
+		GL11.glTranslated(0.0D, -FW_Y, -FW_Z);
 		model.renderPart("Flywheel");
 		GL11.glPopMatrix();
 
-		// 5. 水平刚性钢制连杆（双端严格铰接曲柄销 P 与摇臂下销 Q）
+		// 4. 蒸汽气缸十字头与活塞杆（沿 Z 轴水平往复滑动）
 		GL11.glPushMatrix();
-		GL11.glTranslated(0.0D, py, pz);
-		GL11.glRotated(-rodDeg, 1.0D, 0.0D, 0.0D);
-		model.renderPart("ConnectingRod");
+		GL11.glTranslated(0.0D, 0.0D, cz - CZ0);
+		model.renderPart("Crosshead");
 		GL11.glPopMatrix();
 
-		// 6. L 形重型杠杆摇臂与贯通左右双举升臂（绕 (0, 2.44, -0.96) 平滑摆动）
+		// 5. 蒸汽连杆（严格铰接内曲柄销 P 与十字头销 C）
+		GL11.glPushMatrix();
+		GL11.glTranslated(0.0D, py, pz);
+		GL11.glRotated(Math.toDegrees(STEAM_ROD_ANG0 - steamAng), 1.0D, 0.0D, 0.0D);
+		GL11.glTranslated(0.0D, -P0_Y, -P0_Z);
+		model.renderPart("SteamRod");
+		GL11.glPopMatrix();
+
+		// 6. L 形摇臂 BellCrank（绕 (0, BC_Y, BC_Z) 随四连杆平滑摆动）
 		GL11.glPushMatrix();
 		GL11.glTranslated(0.0D, BC_Y, BC_Z);
-		GL11.glRotated(-alphaDeg, 1.0D, 0.0D, 0.0D);
+		GL11.glRotated(-Math.toDegrees(alpha), 1.0D, 0.0D, 0.0D);
+		GL11.glTranslated(0.0D, -BC_Y, -BC_Z);
 		model.renderPart("BellCrank");
 		GL11.glPopMatrix();
 
-		// 7. 双侧垂直卡箍吊杆（严格衔接举升臂端点 R 与压力滑车耳轴 H）
+		// 7. 外部长连杆 ConnectingRod（严格铰接外曲柄销 P 与摇臂下输入销 Q）
+		GL11.glPushMatrix();
+		GL11.glTranslated(0.0D, py, pz);
+		GL11.glRotated(Math.toDegrees(ROD_ANG0 - rodAng), 1.0D, 0.0D, 0.0D);
+		GL11.glTranslated(0.0D, -P0_Y, -P0_Z);
+		model.renderPart("ConnectingRod");
+		GL11.glPopMatrix();
+
+		// 8. 双侧垂直吊杆 DragLinks（严格铰接摇臂前销 R 与滑车耳轴 H）
 		GL11.glPushMatrix();
 		GL11.glTranslated(0.0D, ry, rz);
-		GL11.glRotated(dragDeg, 1.0D, 0.0D, 0.0D);
+		GL11.glRotated(Math.toDegrees(LINK_ANG0 - linkAng), 1.0D, 0.0D, 0.0D);
+		GL11.glTranslated(0.0D, -R0_Y, -R0_Z);
 		model.renderPart("DragLinks");
 		GL11.glPopMatrix();
 
-		// 8. 压力滑车 + 双垂直镀铬压力杆（随四连杆上下往复压进）
+		// 9. 前塔压力滑车 DrillCarriage + 中心镀铬泵杆 PumpRod（同步上下往复压进）
 		GL11.glPushMatrix();
-		GL11.glTranslated(0.0D, hy - HEAD_NEUTRAL_Y, 0.0D);
+		GL11.glTranslated(0.0D, hy - H0_Y, 0.0D);
 		model.renderPart("DrillCarriage");
+		model.renderPart("PumpRod");
 		GL11.glPopMatrix();
 
 		GL11.glShadeModel(GL11.GL_FLAT);
@@ -183,15 +232,15 @@ public class RenderUndergroundDrill extends TileEntitySpecialRenderer implements
 		return new ItemRenderBase() {
 			@Override
 			public void renderInventory() {
-				GL11.glTranslated(0, -2.0, 0);
+				GL11.glTranslated(0, -4.05, 0);
 				GL11.glRotated(90, 0, 1, 0);
-				GL11.glScaled(3.6, 3.6, 3.6);
+				GL11.glScaled(5.0, 5.0, 5.0);
 			}
 
 			@Override
 			public void renderCommon() {
-				GL11.glScaled(0.46, 0.46, 0.46);
-				GL11.glTranslatef(0, 0, 2.5F);
+				GL11.glScaled(0.44, 0.44, 0.44);
+				GL11.glTranslatef(0, 0, 2.0F);
 				renderDrill(35.0F);
 			}
 		};

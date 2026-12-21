@@ -1,5 +1,8 @@
 package com.makentmgreatagain.tileentity;
 
+import api.hbm.redstoneoverradio.IRORValueProvider;
+import com.makentmgreatagain.util.AddonRedstoneHelper;
+
 import com.hbm.inventory.fluid.Fluids;
 import com.hbm.inventory.fluid.tank.FluidTank;
 import com.hbm.lib.Library;
@@ -30,7 +33,10 @@ import net.minecraftforge.common.util.ForgeDirection;
  * <p>网络：原版旧电力/流体网络在当前本体已移除，改用 mk2 端口
  * （六面各一个「电力+流体入+流体出」通用口），行为等价。</p>
  */
-public class TileEntityElectricBoiler extends TileEntityMachineBase implements IEnergyReceiverMK2, IFluidStandardTransceiverMK2 {
+public class TileEntityElectricBoiler extends TileEntityMachineBase implements IEnergyReceiverMK2, IFluidStandardTransceiverMK2, IRORValueProvider {
+
+	private int lastComparator = -1;
+	private boolean rsPowered = false;
 
 	public static final long MAX_POWER = 10_000L;
 	public static final int MAX_HEAT = 80_000;
@@ -68,11 +74,13 @@ public class TileEntityElectricBoiler extends TileEntityMachineBase implements I
 
 		if(worldObj.isRemote) return;
 
-		this.setupAllPorts(this.getPorts());
+		PortDef[] ports = this.getPorts();
+		this.setupAllPorts(ports);
 		this.updateAllPorts();
 		this.receivePower();
 		this.receiveFluid(new FluidTank[] { this.tanks[0] });
 		this.provideFluid(new FluidTank[] { this.tanks[1] });
+		this.rsPowered = AddonRedstoneHelper.isPowered(worldObj, xCoord, yCoord, zCoord, ports);
 
 		this.power = Library.chargeTEFromItems(this.slots, SLOT_BATTERY, this.power, MAX_POWER);
 
@@ -87,7 +95,7 @@ public class TileEntityElectricBoiler extends TileEntityMachineBase implements I
 
 		if(this.heat > MIN_HEAT) this.heat -= 30;
 
-		if(this.power >= 150L) {
+		if(!this.rsPowered && this.power >= 150L) {
 			this.power -= 150L;
 			this.heat = (int) (this.heat + Math.min(this.power / 10000.0D * 300.0D, 150.0D));
 		} else {
@@ -120,6 +128,12 @@ public class TileEntityElectricBoiler extends TileEntityMachineBase implements I
 		}
 
 		if(this.heat < MIN_HEAT) this.heat = MIN_HEAT;
+
+		int cmp = getComparatorValue();
+		if(cmp != this.lastComparator) {
+			this.lastComparator = cmp;
+			AddonRedstoneHelper.notifyPorts(worldObj, xCoord, yCoord, zCoord, this.getBlockType(), ports);
+		}
 
 		this.networkPackNT(50);
 		if(mark) this.markDirty();
@@ -218,5 +232,30 @@ public class TileEntityElectricBoiler extends TileEntityMachineBase implements I
 		this.heat = buf.readInt();
 		this.tanks[0].deserialize(buf);
 		this.tanks[1].deserialize(buf);
+	}
+
+	public int getComparatorValue() {
+		return AddonRedstoneHelper.calcComparator(this.heat - MIN_HEAT, MAX_HEAT - MIN_HEAT);
+	}
+
+	@Override
+	public String[] getFunctionInfo() {
+		return new String[] {
+			PREFIX_VALUE + "heat",
+			PREFIX_VALUE + "power",
+			PREFIX_VALUE + "in",
+			PREFIX_VALUE + "out",
+			PREFIX_VALUE + "redstone"
+		};
+	}
+
+	@Override
+	public String provideRORValue(String name) {
+		if((PREFIX_VALUE + "heat").equals(name)) return Integer.toString(this.heat);
+		if((PREFIX_VALUE + "power").equals(name)) return Long.toString(this.power);
+		if((PREFIX_VALUE + "in").equals(name)) return Integer.toString(this.tanks[0].getFill());
+		if((PREFIX_VALUE + "out").equals(name)) return Integer.toString(this.tanks[1].getFill());
+		if((PREFIX_VALUE + "redstone").equals(name)) return this.rsPowered ? "1" : "0";
+		return null;
 	}
 }

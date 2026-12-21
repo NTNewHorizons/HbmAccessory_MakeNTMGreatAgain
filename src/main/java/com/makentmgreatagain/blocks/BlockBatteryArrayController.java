@@ -282,6 +282,19 @@ public class BlockBatteryArrayController extends BlockContainer {
 	}
 
 	@Override
+	public boolean hasComparatorInputOverride() {
+		return true;
+	}
+
+	@Override
+	public int getComparatorInputOverride(World world, int x, int y, int z, int side) {
+		TileEntity te = world.getTileEntity(x, y, z);
+		if(!(te instanceof TileEntityBatteryArray)) return 0;
+		TileEntityBatteryArray core = (TileEntityBatteryArray) te;
+		return core.assembled ? core.getComparatorPower() : 0;
+	}
+
+	@Override
 	public void breakBlock(World world, int x, int y, int z, Block block, int meta) {
 		TileEntity t = world.getTileEntity(x, y, z);
 		if(t instanceof TileEntityBatteryArray) ((TileEntityBatteryArray) t).disassemble();

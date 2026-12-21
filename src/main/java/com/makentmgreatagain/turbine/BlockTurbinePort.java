@@ -151,6 +151,19 @@ public class BlockTurbinePort extends BlockContainer
 	}
 
 	@Override
+	public boolean hasComparatorInputOverride() {
+		return true;
+	}
+
+	@Override
+	public int getComparatorInputOverride(World world, int x, int y, int z, int side) {
+		TileEntity te = world.getTileEntity(x, y, z);
+		if(!(te instanceof TileEntityModularTurbinePort)) return 0;
+		TileEntityModularTurbineCore core = ((TileEntityModularTurbinePort) te).getTurbineCore();
+		return core != null ? core.getComparatorValue() : 0;
+	}
+
+	@Override
 	@SideOnly(Side.CLIENT)
 	public void printHook(Pre event, World world, int x, int y, int z) {
 		TileEntity te = world.getTileEntity(x, y, z);

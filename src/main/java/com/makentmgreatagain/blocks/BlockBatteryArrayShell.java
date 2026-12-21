@@ -139,6 +139,20 @@ public class BlockBatteryArrayShell extends BlockContainer implements IBlockCT, 
 	}
 
 	@Override
+	public boolean hasComparatorInputOverride() {
+		return true;
+	}
+
+	@Override
+	public int getComparatorInputOverride(World world, int x, int y, int z, int side) {
+		if(world.getBlockMetadata(x, y, z) != 1) return 0;
+		TileEntity t = world.getTileEntity(x, y, z);
+		if(!(t instanceof TileEntityBatteryArrayShell)) return 0;
+		TileEntityBatteryArray core = ((TileEntityBatteryArrayShell) t).getCore();
+		return core != null ? core.getComparatorPower() : 0;
+	}
+
+	@Override
 	public void breakBlock(World world, int x, int y, int z, Block block, int meta) {
 		TileEntity t = world.getTileEntity(x, y, z);
 		if(t instanceof TileEntityBatteryArrayShell) {

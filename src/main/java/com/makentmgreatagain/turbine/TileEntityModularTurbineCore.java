@@ -1,5 +1,7 @@
 package com.makentmgreatagain.turbine;
 
+import com.makentmgreatagain.util.AddonRedstoneHelper;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -44,7 +46,7 @@ import net.minecraftforge.common.util.ForgeDirection;
  * </ul>
  */
 public class TileEntityModularTurbineCore extends TileEntityLoadedBase
-		implements IEnergyProviderMK2, IFluidStandardTransceiverMK2 {
+		implements IEnergyProviderMK2, IFluidStandardTransceiverMK2, api.hbm.redstoneoverradio.IRORValueProvider {
 
 	/** 客户端缓存活跃核心集合（无客户端类依赖，专用服务端安全），使纯方块无需创建 TileEntity 也能 O(1) 弹出统一 HUD。 */
 	public static final Set<TileEntityModularTurbineCore> CLIENT_CORES =
@@ -301,7 +303,8 @@ public class TileEntityModularTurbineCore extends TileEntityLoadedBase
 				int ops = Math.min(inputOps, outputOps);
 				long generated = 0L;
 
-				if(ops > 0) {
+				boolean rsPaused = com.makentmgreatagain.util.AddonRedstoneHelper.isPowered(worldObj, xCoord, yCoord, zCoord);
+				if(ops > 0 && !rsPaused) {
 					this.lastSteamUsed = ops * trait.amountReq;
 					this.lastExhaustOut = ops * trait.amountProduced;
 					this.tanks[0].setFill(this.tanks[0].getFill() - this.lastSteamUsed);
@@ -330,6 +333,14 @@ public class TileEntityModularTurbineCore extends TileEntityLoadedBase
 				}
 				this.lastOutputHe = this.powerBuffer;
 			}
+		}
+
+		byte cmp = getComparatorValue();
+		if(cmp != this.lastComparator) {
+			this.lastComparator = cmp;
+			AddonRedstoneHelper.notifyPorts(worldObj, xCoord, yCoord, zCoord, getBlockType(), this.cachedInPorts.toArray(new PortDef[0]));
+			AddonRedstoneHelper.notifyPorts(worldObj, xCoord, yCoord, zCoord, null, this.cachedOutPorts.toArray(new PortDef[0]));
+			AddonRedstoneHelper.notifyPorts(worldObj, xCoord, yCoord, zCoord, null, this.cachedPowerPorts.toArray(new PortDef[0]));
 		}
 
 		if(++this.lastSyncTick >= 10) {
@@ -1112,6 +1123,37 @@ public class TileEntityModularTurbineCore extends TileEntityLoadedBase
 					this.maxX + 1.0D, this.maxY + 1.0D, this.maxZ + 1.0D);
 		}
 		return super.getRenderBoundingBox();
+	}
+
+	private byte lastComparator = -1;
+
+	public byte getComparatorValue() {
+		return com.makentmgreatagain.util.AddonRedstoneHelper.calcComparator(this.tanks[0].getFill(), this.tanks[0].getMaxFill());
+	}
+
+	@Override
+	public String[] getFunctionInfo() {
+		return new String[] {
+				PREFIX_VALUE + "formed",
+				PREFIX_VALUE + "rpm",
+				PREFIX_VALUE + "efficiency",
+				PREFIX_VALUE + "output",
+				PREFIX_VALUE + "steam",
+				PREFIX_VALUE + "exhaust",
+				PREFIX_VALUE + "redstone"
+		};
+	}
+
+	@Override
+	public String provideRORValue(String name) {
+		if((PREFIX_VALUE + "formed").equals(name))     return "" + (this.formed ? 1 : 0);
+		if((PREFIX_VALUE + "rpm").equals(name))        return "" + Math.round(this.spin * 100.0D);
+		if((PREFIX_VALUE + "efficiency").equals(name)) return "" + Math.round(this.efficiency * 100.0D);
+		if((PREFIX_VALUE + "output").equals(name))     return "" + this.lastOutputHe;
+		if((PREFIX_VALUE + "steam").equals(name))      return "" + this.tanks[0].getFill();
+		if((PREFIX_VALUE + "exhaust").equals(name))    return "" + this.tanks[1].getFill();
+		if((PREFIX_VALUE + "redstone").equals(name))   return "" + (com.makentmgreatagain.util.AddonRedstoneHelper.isPowered(worldObj, xCoord, yCoord, zCoord) ? 1 : 0);
+		return null;
 	}
 
 	@Override

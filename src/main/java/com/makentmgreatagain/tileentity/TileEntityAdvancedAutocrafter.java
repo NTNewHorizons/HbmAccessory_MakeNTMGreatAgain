@@ -1,5 +1,8 @@
 package com.makentmgreatagain.tileentity;
 
+import api.hbm.redstoneoverradio.IRORValueProvider;
+import com.makentmgreatagain.util.AddonRedstoneHelper;
+
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -38,7 +41,10 @@ import net.minecraftforge.oredict.ShapelessOreRecipe;
  *   <li>11：电池充电槽</li>
  * </ul>
  */
-public class TileEntityAdvancedAutocrafter extends TileEntityMachineBase implements IEnergyReceiverMK2, IControlReceiver {
+public class TileEntityAdvancedAutocrafter extends TileEntityMachineBase implements IEnergyReceiverMK2, IControlReceiver, IRORValueProvider {
+
+	private int lastComparator = -1;
+	private boolean rsPowered = false;
 
 	public static final int SLOT_SAMPLE = 0;
 	public static final int SLOT_INPUT_START = 1;
@@ -124,8 +130,10 @@ public class TileEntityAdvancedAutocrafter extends TileEntityMachineBase impleme
 		ensureRecipesUpToDate();
 
 		if(!worldObj.isRemote) {
-			this.setupPowerPorts(getPorts());
+			PortDef[] ports = getPorts();
+			this.setupPowerPorts(ports);
 			this.updatePortPIFIFO();
+			this.rsPowered = AddonRedstoneHelper.isPowered(worldObj, xCoord, yCoord, zCoord, ports);
 
 			this.power = Library.chargeTEFromItems(slots, SLOT_BATTERY, power, MAX_POWER);
 
@@ -134,10 +142,18 @@ public class TileEntityAdvancedAutocrafter extends TileEntityMachineBase impleme
 				balanceInputSlots();
 			}
 
-			tickCounter++;
-			if(tickCounter >= getWorkInterval()) {
-				tickCounter = 0;
-				runCraftBatch();
+			if(!this.rsPowered) {
+				tickCounter++;
+				if(tickCounter >= getWorkInterval()) {
+					tickCounter = 0;
+					runCraftBatch();
+				}
+			}
+
+			int cmp = getComparatorValue();
+			if(cmp != this.lastComparator) {
+				this.lastComparator = cmp;
+				AddonRedstoneHelper.notifyPorts(worldObj, xCoord, yCoord, zCoord, this.getBlockType(), ports);
 			}
 
 			this.networkPackNT(25);
@@ -738,5 +754,26 @@ public class TileEntityAdvancedAutocrafter extends TileEntityMachineBase impleme
 		}
 		@Override public ItemStack decrStackSize(int slot, int count) { return null; }
 		@Override public ItemStack getStackInSlotOnClosing(int slot) { return null; }
+	}
+
+	public int getComparatorValue() {
+		return AddonRedstoneHelper.calcComparator(this.power, MAX_POWER);
+	}
+
+	@Override
+	public String[] getFunctionInfo() {
+		return new String[] {
+			PREFIX_VALUE + "power",
+			PREFIX_VALUE + "output",
+			PREFIX_VALUE + "redstone"
+		};
+	}
+
+	@Override
+	public String provideRORValue(String name) {
+		if((PREFIX_VALUE + "power").equals(name)) return Long.toString(this.power);
+		if((PREFIX_VALUE + "output").equals(name)) return Integer.toString(slots[SLOT_OUTPUT] != null ? slots[SLOT_OUTPUT].stackSize : 0);
+		if((PREFIX_VALUE + "redstone").equals(name)) return this.rsPowered ? "1" : "0";
+		return null;
 	}
 }

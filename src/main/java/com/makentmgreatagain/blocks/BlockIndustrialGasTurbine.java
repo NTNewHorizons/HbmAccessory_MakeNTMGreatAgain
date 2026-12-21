@@ -200,6 +200,19 @@ public class BlockIndustrialGasTurbine extends BlockDummyable implements com.hbm
 		}
 	}
 
+	@Override
+	public boolean hasComparatorInputOverride() {
+		return true;
+	}
+
+	@Override
+	public int getComparatorInputOverride(World world, int x, int y, int z, int side) {
+		return com.makentmgreatagain.util.AddonRedstoneHelper.readDummyableComparator(world, x, y, z, TileEntityIndustrialGasTurbine.class,
+				new com.makentmgreatagain.util.AddonRedstoneHelper.ComparatorReader() {
+					@Override public int read(TileEntity core) { return ((TileEntityIndustrialGasTurbine) core).getComparatorValue(); }
+				});
+	}
+
 	private void placePort(World world, int px, int py, int pz, int cx, int cy, int cz) {
 		this.makeExtra(world, px, py, pz);
 		TileEntity te = world.getTileEntity(px, py, pz);

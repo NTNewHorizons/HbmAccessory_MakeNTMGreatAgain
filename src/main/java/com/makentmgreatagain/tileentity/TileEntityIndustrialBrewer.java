@@ -1,5 +1,8 @@
 package com.makentmgreatagain.tileentity;
 
+import api.hbm.redstoneoverradio.IRORValueProvider;
+import com.makentmgreatagain.util.AddonRedstoneHelper;
+
 import java.util.List;
 import java.util.Random;
 
@@ -54,7 +57,10 @@ import net.minecraftforge.common.util.ForgeDirection;
  * </ul>
  */
 public class TileEntityIndustrialBrewer extends TileEntityMachineBase
-		implements IEnergyReceiverMK2, IFluidStandardTransceiverMK2, IBufPacketReceiver {
+		implements IEnergyReceiverMK2, IFluidStandardTransceiverMK2, IBufPacketReceiver, IRORValueProvider {
+
+	private int lastComparator = -1;
+	private boolean rsPowered = false;
 
 	public static final int SLOT_BATTERY = 0;
 	public static final int SLOT_FLUID_ID = 1;
@@ -261,8 +267,10 @@ public class TileEntityIndustrialBrewer extends TileEntityMachineBase
 		}
 
 		// 2. 6 个地面齐平接口电力接收与流体收发（UNINOS TilePort）
-		this.setupAllPorts(getPorts());
+		PortDef[] ports = getPorts();
+		this.setupAllPorts(ports);
 		this.updatePortPIFIFO();
+		this.rsPowered = AddonRedstoneHelper.isPowered(worldObj, xCoord, yCoord, zCoord, ports);
 
 		// 若酿造过程中更换了基底流体、输入原料、陈酿器皿或工艺挡位，立刻重置酿造进度（炉温不动）
 		String currentSig = computeBrewSignature();
@@ -272,7 +280,7 @@ public class TileEntityIndustrialBrewer extends TileEntityMachineBase
 		activeBrewSignature = currentSig;
 
 		// 2. 自动预热升温（升温速率放慢一倍：+0.375°C/tick）→ 到达目标温度后再开始酿造
-		if(canBrewNow()) {
+		if(canBrewNow() && !this.rsPowered) {
 			power -= POWER_PER_TICK;
 			double tgt = getTargetTempC();
 			double diff = tgt - currentTempC;
@@ -314,10 +322,16 @@ public class TileEntityIndustrialBrewer extends TileEntityMachineBase
 		} else {
 			heating = false;
 			brewing = false;
-			if(progress > 0) progress = Math.max(0, progress - 2);
+			if(progress > 0 && !this.rsPowered) progress = Math.max(0, progress - 2);
 			if(currentTempC > 20.0D) {
 				currentTempC = Math.max(20.0D, currentTempC - 0.18D);
 			}
+		}
+
+		int cmp = getComparatorValue();
+		if(cmp != this.lastComparator) {
+			this.lastComparator = cmp;
+			AddonRedstoneHelper.notifyPorts(worldObj, xCoord, yCoord, zCoord, this.getBlockType(), ports);
 		}
 
 		this.networkPackNT(64);
@@ -705,5 +719,35 @@ public class TileEntityIndustrialBrewer extends TileEntityMachineBase
 	@SideOnly(Side.CLIENT)
 	public double getMaxRenderDistanceSquared() {
 		return 65536.0D;
+	}
+
+	public int getComparatorValue() {
+		if(this.progress > 0 && this.maxProgress > 0) {
+			return AddonRedstoneHelper.calcComparator(this.progress, this.maxProgress);
+		}
+		return AddonRedstoneHelper.calcComparator(this.power, MAX_POWER);
+	}
+
+	@Override
+	public String[] getFunctionInfo() {
+		return new String[] {
+			PREFIX_VALUE + "active",
+			PREFIX_VALUE + "heating",
+			PREFIX_VALUE + "progress",
+			PREFIX_VALUE + "temp",
+			PREFIX_VALUE + "power",
+			PREFIX_VALUE + "redstone"
+		};
+	}
+
+	@Override
+	public String provideRORValue(String name) {
+		if((PREFIX_VALUE + "active").equals(name)) return this.brewing ? "1" : "0";
+		if((PREFIX_VALUE + "heating").equals(name)) return this.heating ? "1" : "0";
+		if((PREFIX_VALUE + "progress").equals(name)) return Integer.toString(this.maxProgress > 0 ? Math.min(100, (int) Math.round(this.progress * 100.0D / this.maxProgress)) : 0);
+		if((PREFIX_VALUE + "temp").equals(name)) return Integer.toString((int) Math.round(this.currentTempC));
+		if((PREFIX_VALUE + "power").equals(name)) return Long.toString(this.power);
+		if((PREFIX_VALUE + "redstone").equals(name)) return this.rsPowered ? "1" : "0";
+		return null;
 	}
 }

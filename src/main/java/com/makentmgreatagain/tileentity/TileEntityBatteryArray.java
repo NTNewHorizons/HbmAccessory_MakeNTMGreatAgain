@@ -19,6 +19,9 @@ import com.makentmgreatagain.init.ModBlocks;
 import api.hbm.energymk2.IBatteryItem;
 import api.hbm.energymk2.Nodespace;
 import api.hbm.energymk2.PowerNetMK2;
+import api.hbm.redstoneoverradio.IRORInteractive;
+import api.hbm.redstoneoverradio.IRORValueProvider;
+import com.hbm.util.EnumUtil;
 import net.minecraft.block.Block;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
@@ -44,7 +47,7 @@ import net.minecraftforge.common.util.ForgeDirection;
  * <p>成型时记录端口位置，{@code setupPowerPorts} + 收/发电，纯电力接口，
  * 不接流体。端口方块被替换成成型壳后，电力仍由本控制器经端口位置转发。</p>
  */
-public class TileEntityBatteryArray extends TileEntityBatteryBase {
+public class TileEntityBatteryArray extends TileEntityBatteryBase implements IRORValueProvider, IRORInteractive {
 
 	public boolean assembled;
 	public long power;
@@ -335,8 +338,15 @@ public class TileEntityBatteryArray extends TileEntityBatteryBase {
 	@Override
 	public long getProviderSpeed() {
 		int mode = getRelevantMode(true);
-		if(mode != mode_output && mode != mode_buffer) return 0;
-		return dischargeRate;
+		if(mode == mode_output) return dischargeRate;
+		if(mode == mode_buffer) {
+			// 缓冲模式下严格对齐原版 MachineBattery 的 1:3 放充比（max/600 : max/200），
+			// 避免高放电倍率电容导致 PowerNetMK2 在同优先级缓冲网络里把矩阵抽空给原版电池。
+			// 需要吃满电容放电倍率时，切到「仅输出」(mode_output) 即可。
+			if(chargeRate > 0) return Math.min(dischargeRate, Math.max(1L, chargeRate / 3L));
+			return dischargeRate;
+		}
+		return 0;
 	}
 
 	@Override
@@ -448,6 +458,77 @@ public class TileEntityBatteryArray extends TileEntityBatteryBase {
 	public long getStructMax() { return maxPower; }
 	public long getStructCharge() { return chargeRate; }
 	public long getStructDischarge() { return dischargeRate; }
+
+	// ---- HBM 无线红石（ROR）读写：命令名与参数格式完全对齐原版 TileEntityMachineBattery ----
+
+	@Override
+	public String[] getFunctionInfo() {
+		return new String[] {
+				PREFIX_VALUE + "fill",
+				PREFIX_VALUE + "fillpercent",
+				PREFIX_VALUE + "delta",
+				PREFIX_VALUE + "max",
+				PREFIX_VALUE + "mode",
+				PREFIX_FUNCTION + "setmode" + NAME_SEPARATOR + "mode (0-3)",
+				PREFIX_FUNCTION + "setmode" + NAME_SEPARATOR + "mode" + PARAM_SEPARATOR + "fallback (0-3)",
+				PREFIX_FUNCTION + "setredmode" + NAME_SEPARATOR + "mode (0-3)",
+				PREFIX_FUNCTION + "setredmode" + NAME_SEPARATOR + "mode" + PARAM_SEPARATOR + "fallback (0-3)",
+				PREFIX_FUNCTION + "setpriority" + NAME_SEPARATOR + "priority (0-2)"
+		};
+	}
+
+	@Override
+	public String provideRORValue(String name) {
+		if((PREFIX_VALUE + "fill").equals(name))        return "" + power;
+		if((PREFIX_VALUE + "fillpercent").equals(name)) return "" + (maxPower > 0 ? Math.min(100L, Math.max(0L, (power * 100L) / maxPower)) : 0L);
+		if((PREFIX_VALUE + "delta").equals(name))       return "" + delta;
+		if((PREFIX_VALUE + "max").equals(name))         return "" + maxPower;
+		if((PREFIX_VALUE + "mode").equals(name))        return "" + getRelevantMode(true);
+		return null;
+	}
+
+	@Override
+	public String runRORFunction(String name, String[] params) {
+		if((PREFIX_FUNCTION + "setmode").equals(name) && params.length > 0) {
+			int mode = IRORInteractive.parseInt(params[0], 0, 3);
+			if(mode != this.redLow) {
+				this.redLow = (short) mode;
+				applyModeChange();
+			} else if(params.length > 1) {
+				this.redLow = (short) IRORInteractive.parseInt(params[1], 0, 3);
+				applyModeChange();
+			}
+			return null;
+		}
+		if((PREFIX_FUNCTION + "setredmode").equals(name) && params.length > 0) {
+			int mode = IRORInteractive.parseInt(params[0], 0, 3);
+			if(mode != this.redHigh) {
+				this.redHigh = (short) mode;
+				applyModeChange();
+			} else if(params.length > 1) {
+				this.redHigh = (short) IRORInteractive.parseInt(params[1], 0, 3);
+				applyModeChange();
+			}
+			return null;
+		}
+		if((PREFIX_FUNCTION + "setpriority").equals(name) && params.length > 0) {
+			int p = IRORInteractive.parseInt(params[0], 0, 2) + 1;
+			this.priority = EnumUtil.grabEnumSafely(ConnectionPriority.class, p);
+			this.markDirty();
+			if(worldObj != null && !worldObj.isRemote) this.networkPackNT(100);
+			return null;
+		}
+		return null;
+	}
+
+	private void applyModeChange() {
+		if(worldObj != null && !worldObj.isRemote) {
+			short mode = getRelevantMode(false);
+			if(assembled) updateIsolatedPowerPorts(mode);
+			this.markDirty();
+			this.networkPackNT(100);
+		}
+	}
 
 	@Override
 	public net.minecraft.inventory.Container provideContainer(int ID, net.minecraft.entity.player.EntityPlayer player, net.minecraft.world.World world, int x, int y, int z) {

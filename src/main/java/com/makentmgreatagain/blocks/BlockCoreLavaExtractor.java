@@ -79,6 +79,19 @@ public class BlockCoreLavaExtractor extends BlockDummyable {
 		}
 	}
 
+	@Override
+	public boolean hasComparatorInputOverride() {
+		return true;
+	}
+
+	@Override
+	public int getComparatorInputOverride(World world, int x, int y, int z, int side) {
+		return com.makentmgreatagain.util.AddonRedstoneHelper.readDummyableComparator(world, x, y, z, TileEntityCoreLavaExtractor.class,
+				new com.makentmgreatagain.util.AddonRedstoneHelper.ComparatorReader() {
+					@Override public int read(TileEntity core) { return ((TileEntityCoreLavaExtractor) core).getComparatorValue(); }
+				});
+	}
+
 	/** 右键开操作界面（核心格定位后转发 GUI_CORE_LAVA_EXTRACTOR） */
 	@Override
 	public boolean onBlockActivated(World world, int x, int y, int z, EntityPlayer player, int side, float hitX, float hitY, float hitZ) {

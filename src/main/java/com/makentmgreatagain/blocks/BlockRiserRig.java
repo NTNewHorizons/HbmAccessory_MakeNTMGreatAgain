@@ -190,6 +190,19 @@ public class BlockRiserRig extends BlockDummyable implements ITooltipProvider {
 	}
 
 	@Override
+	public boolean hasComparatorInputOverride() {
+		return true;
+	}
+
+	@Override
+	public int getComparatorInputOverride(World world, int x, int y, int z, int side) {
+		return com.makentmgreatagain.util.AddonRedstoneHelper.readDummyableComparator(world, x, y, z, TileEntityRiserRig.class,
+				new com.makentmgreatagain.util.AddonRedstoneHelper.ComparatorReader() {
+					@Override public int read(TileEntity core) { return ((TileEntityRiserRig) core).getComparatorValue(); }
+				});
+	}
+
+	@Override
 	@SuppressWarnings("unchecked")
 	public void addInformation(ItemStack stack, EntityPlayer player, List list, boolean ext) {
 		this.addStandardInfo(stack, player, list, ext);

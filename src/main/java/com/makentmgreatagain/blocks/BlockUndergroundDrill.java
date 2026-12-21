@@ -25,16 +25,16 @@ import net.minecraft.world.World;
 import net.minecraftforge.common.util.ForgeDirection;
 
 /**
- * 地下开采钻（一体化 3×6×6 重型工业钻采多方块）：
+ * 地下开采钻（一体化 3×5×6 蒸汽活塞连杆重型钻采多方块）：
  * <ul>
- *   <li>完整 3×3×6 连续底盘与机架：{@code X ∈ [-1, +1], Y ∈ [0, 2], Z ∈ [-5, 0]}；</li>
- *   <li>前段 3×3×2 门架钻塔顶部：{@code X ∈ [-1, +1], Y ∈ [3, 5], Z ∈ [-1, 0]}；</li>
- *   <li>两侧共 4 个齐平能源/流体接口：{@code (±1, 0, -2)} 与 {@code (±1, 0, -4)}。</li>
+ *   <li>完整 3×5×5 主体底盘、气液罐与蒸汽动力段：{@code X ∈ [-1, +1], Y ∈ [0, 4], Z ∈ [-4, 0]}；</li>
+ *   <li>前段 3×1×2 钻塔天车顶部：{@code X ∈ [-1, +1], Y = 5, Z ∈ [-1, 0]}；</li>
+ *   <li>底座共 5 个齐平能源/流体接口：{@code (±1, 0, -1)}、{@code (±1, 0, -3)} 与后置 {@code (0, 0, -4)}。</li>
  * </ul>
  */
 public class BlockUndergroundDrill extends BlockDummyable implements IPersistentInfoProvider {
 
-	private static final int[] MAST_TOP_DIM = new int[] { 5, -3, 1, 1, 0, 1 };
+	private static final int[] MAST_TOP_DIM = new int[] { 5, -5, 1, 1, 0, 1 };
 
 	public BlockUndergroundDrill() {
 		super(Material.iron);
@@ -49,8 +49,8 @@ public class BlockUndergroundDrill extends BlockDummyable implements IPersistent
 
 	@Override
 	public int[] getDimensions() {
-		// U=2 (Y=0..2), D=0, N=1, S=1 (X=-1..+1), W=0, E=5 (Z=-5..0) -> 完整 3×3×6 矩形底盘与机身
-		return new int[] { 2, 0, 1, 1, 0, 5 };
+		// U=4 (Y=0..4), D=0, N=1, S=1 (X=-1..+1), W=0, E=4 (Z=-4..0) -> 完整 3×5×5 主体底盘与机组
+		return new int[] { 4, 0, 1, 1, 0, 4 };
 	}
 
 	@Override
@@ -75,10 +75,11 @@ public class BlockUndergroundDrill extends BlockDummyable implements IPersistent
 	@Override
 	public int[][] getAllPorts(ForgeDirection dir) {
 		return rotatePorts(new int[][] {
-			{-2, 0, 1, ForgeDirection.SOUTH.ordinal()},
-			{-4, 0, 1, ForgeDirection.SOUTH.ordinal()},
-			{-2, 0, -1, ForgeDirection.NORTH.ordinal()},
-			{-4, 0, -1, ForgeDirection.NORTH.ordinal()}
+			{-1, 0, 1, ForgeDirection.SOUTH.ordinal()},
+			{-3, 0, 1, ForgeDirection.SOUTH.ordinal()},
+			{-1, 0, -1, ForgeDirection.NORTH.ordinal()},
+			{-3, 0, -1, ForgeDirection.NORTH.ordinal()},
+			{-4, 0, 0, ForgeDirection.WEST.ordinal()}
 		}, dir);
 	}
 
@@ -90,6 +91,19 @@ public class BlockUndergroundDrill extends BlockDummyable implements IPersistent
 		for(int[] offset : getAllPorts(dir)) {
 			this.makeExtra(world, x + offset[0], y + offset[1], z + offset[2]);
 		}
+	}
+
+	@Override
+	public boolean hasComparatorInputOverride() {
+		return true;
+	}
+
+	@Override
+	public int getComparatorInputOverride(World world, int x, int y, int z, int side) {
+		return com.makentmgreatagain.util.AddonRedstoneHelper.readDummyableComparator(world, x, y, z, TileEntityUndergroundDrill.class,
+				new com.makentmgreatagain.util.AddonRedstoneHelper.ComparatorReader() {
+					@Override public int read(TileEntity core) { return ((TileEntityUndergroundDrill) core).getComparatorValue(); }
+				});
 	}
 
 	@Override
@@ -114,10 +128,12 @@ public class BlockUndergroundDrill extends BlockDummyable implements IPersistent
 	@Override
 	public void addInformation(ItemStack stack, NBTTagCompound persistentTag, EntityPlayer player, List list, boolean ext) {
 		list.add(EnumChatFormatting.GREEN + BobMathUtil.getShortNumber(persistentTag.getLong("power")) + "HE");
-		for(int i = 0; i < 2; i++) {
+		for(int i = 0; i < 3; i++) {
 			FluidTank tank = new FluidTank(Fluids.NONE, 0);
 			tank.readFromNBT(persistentTag, "t" + i);
-			list.add(EnumChatFormatting.YELLOW + "" + tank.getFill() + "/" + tank.getMaxFill() + "mB " + tank.getTankType().getLocalizedName());
+			if(tank.getTankType() != Fluids.NONE) {
+				list.add(EnumChatFormatting.YELLOW + "" + tank.getFill() + "/" + tank.getMaxFill() + "mB " + tank.getTankType().getLocalizedName());
+			}
 		}
 	}
 }

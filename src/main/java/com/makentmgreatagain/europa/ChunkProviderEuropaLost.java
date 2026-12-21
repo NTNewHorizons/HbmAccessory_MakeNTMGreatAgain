@@ -1057,6 +1057,10 @@ public class ChunkProviderEuropaLost implements IChunkProvider {
 			}
 		}
 
+		// 跨区块零级联雕刻约 9 区块面积、层高 Y=10~24 的 Eeloo 可燃冰矿床（仅替换 Eeloo 岩石）
+		com.makentmgreatagain.world.MapGenGasHydrate.carveChunkEuropa(
+				this.seed, chunkX, chunkZ, blocks, ModBlocks.ore_gas_hydrate_eeloo, eelooRock);
+
 		Chunk chunk = new Chunk(this.worldObj, blocks, metas, chunkX, chunkZ);
 		byte[] biomes = chunk.getBiomeArray();
 		System.arraycopy(biomeIds, 0, biomes, 0, Math.min(biomes.length, biomeIds.length));
@@ -1264,6 +1268,7 @@ public class ChunkProviderEuropaLost implements IChunkProvider {
 			}
 			// 2c) 卤硝岩（参照 OreLayer3D 3D Perlin 噪声生成大片层状蒸发岩矿床，仅替换 Eeloo 岩石）
 			populateHaloniterStrata(baseX, baseZ, eelooRock);
+			// 注：Eeloo 可燃冰矿床（~9 区块、Y=10~24）已前置至 provideChunk 跨区块零级联雕刻
 
 			// 3. 深海结核簇（海域、浮冰架下方或混沌裂渊蓝洞底部 Y <= 34 的海床表层）
 			if((centerTerrain == TERRAIN_OCEAN || centerTerrain == TERRAIN_ICE || centerTerrain == TERRAIN_SINKHOLE)
@@ -1697,7 +1702,11 @@ public class ChunkProviderEuropaLost implements IChunkProvider {
 				|| b == ModBlocks.ore_scheelite
 				|| b == ModBlocks.ore_blue_asbestos
 				|| b == ModBlocks.ore_pyrochlore
-				|| b == ModBlocks.haloniter_rock) {
+				|| b == ModBlocks.haloniter_rock
+				|| b == ModBlocks.ore_gas_hydrate_eeloo
+				|| b == ModBlocks.ore_gas_hydrate_eeloo_empty
+				|| b == ModBlocks.ore_gas_hydrate
+				|| b == ModBlocks.ore_gas_hydrate_empty) {
 			return true;
 		}
 		if(b instanceof BlockOre) return true;

@@ -210,6 +210,32 @@ public final class EuropaSaveRecipeController {
 		invalidateDerivedAndNEI();
 	}
 
+	/**
+	 * {@code SerializableRecipe.initialize()} 全表重建完成后（客户端同步包 / {@code /ntmreload}）
+	 * 按当前 Tier 2 / Tier 3 开关重挂被清空的 HBM 机器表动态配方，不触碰工作台隐藏列表。
+	 */
+	public static synchronized void reapplyAfterFullInitialize() {
+		if(!initialized) return;
+
+		boolean wantContent = EuropaSpaceCompat.isSpaceModLoaded() || active;
+		contentActive = wantContent;
+
+		EuropaContentRecipeRegistry.reapplyAfterFullInitialize(wantContent);
+		contentInstalled = wantContent;
+
+		SHREDDER_BACKUP.clear();
+		ADDED_CHEM_IDS.clear();
+		ADDED_MIXER.clear();
+		if(active) {
+			installStartShredderRecipes();
+			installStartChemRecipes();
+			installStartMixerRecipes();
+		}
+		startInstalled = active;
+
+		invalidateDerivedAndNEI();
+	}
+
 	private static void invalidateDerivedAndNEI() {
 		try { LargeChemicalFactoryRecipes.invalidate(); } catch(Throwable ignored) {}
 		try { LargeCentrifugeRecipes.invalidateVanillaCache(); } catch(Throwable ignored) {}

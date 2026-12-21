@@ -57,9 +57,12 @@ import net.minecraftforge.common.util.ForgeDirection;
  * 全机排气按实际燃烧结算。AUTO 读取独立双向接口蓄电单元的剩余比例。
  * </pre>
  */
+import com.makentmgreatagain.util.AddonRedstoneHelper;
+import api.hbm.redstoneoverradio.IRORInteractive;
+import api.hbm.redstoneoverradio.IRORValueProvider;
 public class TileEntityIndustrialGasTurbine extends TileEntityMachineBase
 		implements IFluidStandardTransceiverMK2, api.hbm.fluidmk2.IFluidConnectorMK2, IEnergyReceiverMK2, IEnergyConnectorMK2,
-		com.hbm.tileentity.IUpgradeInfoProvider, IExhaustGasSource {
+		com.hbm.tileentity.IUpgradeInfoProvider, IExhaustGasSource, IRORValueProvider, IRORInteractive {
 
 	/** 内部启动蓄电上限：500M HE（仅输入，专供预热消耗） */
 	public static final long MAX_POWER = 500_000_000L;
@@ -1037,8 +1040,10 @@ public class TileEntityIndustrialGasTurbine extends TileEntityMachineBase
 		double effectiveHePerMb = energyPerMb() * fuelGradeEff();
 		double ratedFuelMb = ratedFuelFlowMb(ab);
 
-		// 断燃料/预热断电/关开关：若已有预热则进入不可中断的 15 秒泄压阶段，全部数值线性平滑衰减至 0
-		if(isActiveRunning() && com.makentmgreatagain.hook.EuropaMachineEnvHook.consumeCombustionOxygen(this, true)) {
+		// 断燃料/预热断电/关开关/红石置高：若已有预热则进入不可中断的 15 秒泄压阶段，全部数值线性平滑衰减至 0
+		if(isActiveRunning()
+				&& !AddonRedstoneHelper.isPowered(worldObj, xCoord, yCoord, zCoord, getPorts())
+				&& com.makentmgreatagain.hook.EuropaMachineEnvHook.consumeCombustionOxygen(this, true)) {
 
 			boolean stabilized = preheat >= MAX_PREHEAT;
 			double ratedRpm = getMaxRpm();
@@ -1240,6 +1245,11 @@ public class TileEntityIndustrialGasTurbine extends TileEntityMachineBase
 		updateIntakeFlow();
 
 		// 周期同步到客户端（识别码/罐型/电量/开关/挡位/仪表读数），markDirty 只存档不发包
+		byte cmp = getComparatorValue();
+		if(cmp != this.lastComparator) {
+			this.lastComparator = cmp;
+			AddonRedstoneHelper.notifyPorts(worldObj, xCoord, yCoord, zCoord, getBlockType(), getPorts());
+		}
 		this.networkPackNT(64);
 		if(worldObj.getTotalWorldTime() % 20 == 0) markDirty();
 	}
@@ -2320,6 +2330,64 @@ public class TileEntityIndustrialGasTurbine extends TileEntityMachineBase
 	@Override
 	public void onDataPacket(NetworkManager net, S35PacketUpdateTileEntity packet) {
 		this.readFromNBT(packet.func_148857_g());
+	}
+
+	private byte lastComparator = -1;
+
+	public byte getComparatorValue() {
+		return AddonRedstoneHelper.calcComparator(tanks[1].getFill(), tanks[1].getMaxFill());
+	}
+
+	@Override
+	public String[] getFunctionInfo() {
+		return new String[] {
+				PREFIX_VALUE + "running",
+				PREFIX_VALUE + "throttle",
+				PREFIX_VALUE + "rpm",
+				PREFIX_VALUE + "power",
+				PREFIX_VALUE + "output",
+				PREFIX_VALUE + "fuel",
+				PREFIX_VALUE + "lube",
+				PREFIX_VALUE + "temp",
+				PREFIX_VALUE + "redstone",
+				PREFIX_FUNCTION + "seton" + NAME_SEPARATOR + "0/1",
+				PREFIX_FUNCTION + "toggle",
+				PREFIX_FUNCTION + "setthrottle" + NAME_SEPARATOR + "0-100",
+				PREFIX_FUNCTION + "setauto" + NAME_SEPARATOR + "0/1"
+		};
+	}
+
+	@Override
+	public String provideRORValue(String name) {
+		if((PREFIX_VALUE + "running").equals(name))  return "" + (running ? 1 : 0);
+		if((PREFIX_VALUE + "throttle").equals(name)) return "" + throttle;
+		if((PREFIX_VALUE + "rpm").equals(name))      return "" + Math.round(shaftRpm);
+		if((PREFIX_VALUE + "power").equals(name))    return "" + power;
+		if((PREFIX_VALUE + "output").equals(name))   return "" + lastProduction;
+		if((PREFIX_VALUE + "fuel").equals(name))     return "" + tanks[1].getFill();
+		if((PREFIX_VALUE + "lube").equals(name))     return "" + tanks[0].getFill();
+		if((PREFIX_VALUE + "temp").equals(name))     return "" + Math.round(temperature);
+		if((PREFIX_VALUE + "redstone").equals(name)) return "" + (AddonRedstoneHelper.isPowered(worldObj, xCoord, yCoord, zCoord, getPorts()) ? 1 : 0);
+		return null;
+	}
+
+	@Override
+	public String runRORFunction(String name, String[] params) {
+		Boolean target = AddonRedstoneHelper.parseToggleOrSet(name, params, this.running, PREFIX_FUNCTION);
+		if(target != null) {
+			trySetRunning(target.booleanValue());
+			return null;
+		}
+		if((PREFIX_FUNCTION + "setthrottle").equals(name) && params.length > 0) {
+			setThrottle(IRORInteractive.parseInt(params[0], 0, 100));
+			return null;
+		}
+		if((PREFIX_FUNCTION + "setauto").equals(name) && params.length > 0) {
+			this.autoThrottle = IRORInteractive.parseBool(params[0]);
+			this.markDirty();
+			return null;
+		}
+		return null;
 	}
 
 	@Override

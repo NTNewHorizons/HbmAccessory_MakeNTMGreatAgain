@@ -475,4 +475,9 @@ public class CommonProxy {
 	/** 刷新客户端 NEI 配方快照缓存（专用服务端空实现，避免加载任何 NEI 客户端类）。 */
 	public void refreshNEIRecipes() {
 	}
+
+	/** 当前是否为集成服务端（单人/局域网房主）；专用服务端恒为 false。 */
+	public boolean isIntegratedServerRunning() {
+		return false;
+	}
 }

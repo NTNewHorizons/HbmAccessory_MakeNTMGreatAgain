@@ -47,7 +47,8 @@ import cpw.mods.fml.relauncher.SideOnly;
  */
 public class TileEntityLargeThermalPowerStation extends com.hbm.tileentity.TileEntityMachinePolluting
 		implements IEnergyProviderMK2, IEnergyConnectorMK2, IFluidStandardReceiverMK2,
-		com.hbm.tileentity.IUpgradeInfoProvider {
+		com.hbm.tileentity.IUpgradeInfoProvider,
+		api.hbm.redstoneoverradio.IRORValueProvider, api.hbm.redstoneoverradio.IRORInteractive {
 
     public static final int SLOT_FUEL = 0, SLOT_ASH = 1, SLOT_BUCKET_IN = 2, SLOT_BUCKET_OUT = 3;
     public static final int SLOT_FLUID_ID = 4, SLOT_UPGRADE_1 = 5, SLOT_UPGRADE_2 = 6, SLOT_BATTERY = 7;
@@ -73,6 +74,7 @@ public class TileEntityLargeThermalPowerStation extends com.hbm.tileentity.TileE
     /** 上 tick 实际发电/热值消耗，供 GUI 读数角标 */
     public long lastProduction;
     public int lastConsumption;
+    private byte lastComparator = 0;
     /** 灰烬小数累加器：速度升级耗热>3 时按比例攒灰烬 */
     private double ashAcc;
     /** 流体消耗小数累加器：比例量不足1mB的部分攒到下一tick */
@@ -184,7 +186,8 @@ public class TileEntityLargeThermalPowerStation extends com.hbm.tileentity.TileE
         lastProduction = 0;
         lastConsumption = 0;
         int burn = heatPerTick();
-        if(enabled && heat >= burn && com.makentmgreatagain.hook.EuropaMachineEnvHook.consumeCombustionOxygen(this, true)) {
+        boolean rsPaused = com.makentmgreatagain.util.AddonRedstoneHelper.isPowered(worldObj, xCoord, yCoord, zCoord, getPowerPorts());
+        if(enabled && !rsPaused && heat >= burn && com.makentmgreatagain.hook.EuropaMachineEnvHook.consumeCombustionOxygen(this, true)) {
             heat -= burn;
             lastConsumption = burn;
             long prod = POWER_BASE;
@@ -239,6 +242,12 @@ public class TileEntityLargeThermalPowerStation extends com.hbm.tileentity.TileE
 
         // 电池充电
         power = Library.chargeItemsFromTE(slots, SLOT_BATTERY, power, MAX_POWER);
+
+        byte comp = getComparatorValue();
+        if(comp != lastComparator) {
+            lastComparator = comp;
+            com.makentmgreatagain.util.AddonRedstoneHelper.notifyPorts(worldObj, xCoord, yCoord, zCoord, getBlockType(), getPowerPorts());
+        }
 
         // 周期同步（热值/电量/灰烬/开关/罐），范围 64 覆盖机身最远端口
         this.networkPackNT(64);
@@ -636,6 +645,44 @@ public class TileEntityLargeThermalPowerStation extends com.hbm.tileentity.TileE
 
     @Override public void onDataPacket(NetworkManager net, S35PacketUpdateTileEntity packet) {
         readFromNBT(packet.func_148857_g());
+    }
+
+    public byte getComparatorValue() {
+        return com.makentmgreatagain.util.AddonRedstoneHelper.calcComparator(power, MAX_POWER);
+    }
+
+    @Override
+    public String[] getFunctionInfo() {
+        return new String[] {
+                PREFIX_VALUE + "running",
+                PREFIX_VALUE + "power",
+                PREFIX_VALUE + "heat",
+                PREFIX_VALUE + "output",
+                PREFIX_VALUE + "redstone",
+                PREFIX_FUNCTION + "seton" + NAME_SEPARATOR + "0/1",
+                PREFIX_FUNCTION + "toggle"
+        };
+    }
+
+    @Override
+    public String provideRORValue(String name) {
+        if((PREFIX_VALUE + "running").equals(name))  return "" + (enabled ? 1 : 0);
+        if((PREFIX_VALUE + "power").equals(name))    return "" + power;
+        if((PREFIX_VALUE + "heat").equals(name))     return "" + heat;
+        if((PREFIX_VALUE + "output").equals(name))   return "" + lastProduction;
+        if((PREFIX_VALUE + "redstone").equals(name)) return "" + (com.makentmgreatagain.util.AddonRedstoneHelper.isPowered(worldObj, xCoord, yCoord, zCoord, getPowerPorts()) ? 1 : 0);
+        return null;
+    }
+
+    @Override
+    public String runRORFunction(String name, String[] params) {
+        Boolean target = com.makentmgreatagain.util.AddonRedstoneHelper.parseToggleOrSet(name, params, this.enabled, PREFIX_FUNCTION);
+        if(target != null) {
+            this.enabled = target.booleanValue();
+            this.markDirty();
+            this.networkPackNT(64);
+        }
+        return null;
     }
 
     @Override @SideOnly(Side.CLIENT)

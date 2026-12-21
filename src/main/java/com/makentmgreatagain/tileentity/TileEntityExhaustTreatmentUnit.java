@@ -1,5 +1,8 @@
 package com.makentmgreatagain.tileentity;
 
+import api.hbm.redstoneoverradio.IRORValueProvider;
+import com.makentmgreatagain.util.AddonRedstoneHelper;
+
 import com.hbm.blocks.BlockDummyable;
 import com.hbm.handler.pollution.PollutionHandler;
 import com.hbm.handler.pollution.PollutionHandler.PollutionType;
@@ -45,7 +48,9 @@ import net.minecraftforge.common.util.ForgeDirection;
  * </ul>
  */
 public class TileEntityExhaustTreatmentUnit extends TileEntityMachineBase
-		implements IFluidStandardTransceiverMK2, IFluidConnectorMK2, IExhaustGasSink, IExhaustGasSource {
+		implements IFluidStandardTransceiverMK2, IFluidConnectorMK2, IExhaustGasSink, IExhaustGasSource, IRORValueProvider {
+
+	private int lastComparator = -1;
 
 	public static final int TANK_CAPACITY = 256_000;
 	/** 满载 624 kg/s 烟气对应的最大洗涤液消耗速率（mB/t） */
@@ -401,6 +406,11 @@ public class TileEntityExhaustTreatmentUnit extends TileEntityMachineBase
 		if((worldObj.getTotalWorldTime() & 1L) == 0L) {
 			this.networkPackNT(80);
 		}
+		int cmp = getComparatorValue();
+		if(cmp != this.lastComparator) {
+			this.lastComparator = cmp;
+			AddonRedstoneHelper.notifyPorts(worldObj, xCoord, yCoord, zCoord, this.getBlockType(), null);
+		}
 		if(worldObj.getTotalWorldTime() % 20 == 0) markDirty();
 	}
 
@@ -565,5 +575,26 @@ public class TileEntityExhaustTreatmentUnit extends TileEntityMachineBase
 	@Override
 	public AxisAlignedBB getRenderBoundingBox() {
 		return AxisAlignedBB.getBoundingBox(xCoord - 8, yCoord - 1, zCoord - 8, xCoord + 9, yCoord + 13, zCoord + 9);
+	}
+
+	public int getComparatorValue() {
+		return AddonRedstoneHelper.calcComparator(tanks[0].getFill(), tanks[0].getMaxFill());
+	}
+
+	@Override
+	public String[] getFunctionInfo() {
+		return new String[] {
+			PREFIX_VALUE + "in",
+			PREFIX_VALUE + "out",
+			PREFIX_VALUE + "flow"
+		};
+	}
+
+	@Override
+	public String provideRORValue(String name) {
+		if((PREFIX_VALUE + "in").equals(name)) return Integer.toString(tanks[0].getFill());
+		if((PREFIX_VALUE + "out").equals(name)) return Integer.toString(tanks[1].getFill());
+		if((PREFIX_VALUE + "flow").equals(name)) return Integer.toString((int) Math.round(this.exitFlowKgS));
+		return null;
 	}
 }

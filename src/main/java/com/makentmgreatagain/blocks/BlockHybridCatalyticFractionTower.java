@@ -1,5 +1,7 @@
 package com.makentmgreatagain.blocks;
 
+import com.makentmgreatagain.util.AddonRedstoneHelper;
+
 import com.hbm.blocks.BlockDummyable;
 import com.makentmgreatagain.MakeNTMGreatAgain;
 import com.makentmgreatagain.init.ModAchievements;
@@ -244,5 +246,20 @@ public class BlockHybridCatalyticFractionTower extends BlockDummyable {
 				MakeNTMGreatAgain.GUI_HYBRID_CATALYTIC_FRACTION_TOWER, world, pos[0], pos[1], pos[2]);
 
 		return true;
+	}
+
+	@Override
+	public boolean hasComparatorInputOverride() {
+		return true;
+	}
+
+	@Override
+	public int getComparatorInputOverride(World world, int x, int y, int z, int side) {
+		return AddonRedstoneHelper.readDummyableComparator(world, x, y, z, TileEntityHybridCatalyticFractionTower.class, new AddonRedstoneHelper.ComparatorReader() {
+			@Override
+			public int read(TileEntity core) {
+				return ((TileEntityHybridCatalyticFractionTower) core).getComparatorValue();
+			}
+		});
 	}
 }

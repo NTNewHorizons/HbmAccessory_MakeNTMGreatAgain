@@ -1,5 +1,8 @@
 package com.makentmgreatagain.tileentity;
 
+import api.hbm.redstoneoverradio.IRORValueProvider;
+import com.makentmgreatagain.util.AddonRedstoneHelper;
+
 import com.hbm.blocks.BlockDummyable;
 import com.hbm.inventory.fluid.FluidType;
 import com.hbm.inventory.fluid.Fluids;
@@ -49,7 +52,10 @@ import net.minecraftforge.common.util.ForgeDirection;
  * <h3>容量与速度</h3>
  * <p>四个罐各 32,000 mB；单 tick 最多处理 16,000 mB（按被冷却流体计）。</p>
  */
-public class TileEntityFluidCooler extends TileEntityMachineBase implements IFluidStandardTransceiverMK2 {
+public class TileEntityFluidCooler extends TileEntityMachineBase implements IFluidStandardTransceiverMK2, IRORValueProvider {
+
+	private int lastComparator = -1;
+	private boolean rsPowered = false;
 
 	/** 四个储罐统一容量 */
 	public static final int TANK_CAPACITY = 32_000;
@@ -113,10 +119,23 @@ public class TileEntityFluidCooler extends TileEntityMachineBase implements IFlu
 		this.applySlotIdentifiers();
 		this.setupTankTypes();
 
-		this.setupAllPorts(getPorts());
+		PortDef[] ports = getPorts();
+		this.setupAllPorts(ports);
 		this.updatePortPIFIFO();
+		this.rsPowered = AddonRedstoneHelper.isPowered(worldObj, xCoord, yCoord, zCoord, ports);
 
-		this.exchange();
+		if(!this.rsPowered) {
+			this.exchange();
+		} else {
+			this.isOn = false;
+			this.lastRate = 0;
+		}
+
+		int cmp = getComparatorValue();
+		if(cmp != this.lastComparator) {
+			this.lastComparator = cmp;
+			AddonRedstoneHelper.notifyPorts(worldObj, xCoord, yCoord, zCoord, this.getBlockType(), ports);
+		}
 
 		// networkPackNT 的参数是同步半径（格）不是间隔：5 会让离核心稍远的玩家收不到包，
 		// GUI 液面不刷新。按本模组多方块惯例给 64
@@ -417,5 +436,34 @@ public class TileEntityFluidCooler extends TileEntityMachineBase implements IFlu
 	@Override
 	public double getMaxRenderDistanceSquared() {
 		return 65536.0D;
+	}
+
+	public int getComparatorValue() {
+		return AddonRedstoneHelper.calcComparator(tanks[1].getFill(), tanks[1].getMaxFill());
+	}
+
+	@Override
+	public String[] getFunctionInfo() {
+		return new String[] {
+			PREFIX_VALUE + "active",
+			PREFIX_VALUE + "rate",
+			PREFIX_VALUE + "coolant",
+			PREFIX_VALUE + "in",
+			PREFIX_VALUE + "out",
+			PREFIX_VALUE + "coolantout",
+			PREFIX_VALUE + "redstone"
+		};
+	}
+
+	@Override
+	public String provideRORValue(String name) {
+		if((PREFIX_VALUE + "active").equals(name)) return this.isOn ? "1" : "0";
+		if((PREFIX_VALUE + "rate").equals(name)) return Integer.toString(this.lastRate);
+		if((PREFIX_VALUE + "coolant").equals(name)) return Integer.toString(tanks[0].getFill());
+		if((PREFIX_VALUE + "in").equals(name)) return Integer.toString(tanks[1].getFill());
+		if((PREFIX_VALUE + "out").equals(name)) return Integer.toString(tanks[2].getFill());
+		if((PREFIX_VALUE + "coolantout").equals(name)) return Integer.toString(tanks[3].getFill());
+		if((PREFIX_VALUE + "redstone").equals(name)) return this.rsPowered ? "1" : "0";
+		return null;
 	}
 }

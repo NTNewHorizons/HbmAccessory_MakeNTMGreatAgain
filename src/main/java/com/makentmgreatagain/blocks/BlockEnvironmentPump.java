@@ -237,6 +237,19 @@ public class BlockEnvironmentPump extends BlockDummyable implements ITooltipProv
 		return s.endsWith(".0") ? s.substring(0, s.length() - 2) : s;
 	}
 
+	@Override
+	public boolean hasComparatorInputOverride() {
+		return true;
+	}
+
+	@Override
+	public int getComparatorInputOverride(World world, int x, int y, int z, int side) {
+		return com.makentmgreatagain.util.AddonRedstoneHelper.readDummyableComparator(world, x, y, z, TileEntityEnvironmentPump.class,
+				new com.makentmgreatagain.util.AddonRedstoneHelper.ComparatorReader() {
+					@Override public int read(TileEntity core) { return ((TileEntityEnvironmentPump) core).getComparatorValue(); }
+				});
+	}
+
 	private static String roman(int tier) {
 		switch(tier) {
 		case 1: return "I";

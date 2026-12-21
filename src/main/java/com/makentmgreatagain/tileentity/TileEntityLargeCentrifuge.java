@@ -1,5 +1,8 @@
 package com.makentmgreatagain.tileentity;
 
+import api.hbm.redstoneoverradio.IRORValueProvider;
+import com.makentmgreatagain.util.AddonRedstoneHelper;
+
 import java.util.HashMap;
 import java.util.List;
 
@@ -60,7 +63,10 @@ import net.minecraftforge.common.util.ForgeDirection;
  *
  * <p>冷却剂：冷四氟甲烷进入机器后变成四氟甲烷，运行时按升级后的速率消耗。</p>
  */
-public class TileEntityLargeCentrifuge extends TileEntityLoadedBase implements IEnergyReceiverMK2, IBufPacketReceiver, IFluidStandardTransceiverMK2, ISidedInventory, IUpgradeInfoProvider, IControlReceiver {
+public class TileEntityLargeCentrifuge extends TileEntityLoadedBase implements IEnergyReceiverMK2, IBufPacketReceiver, IFluidStandardTransceiverMK2, ISidedInventory, IUpgradeInfoProvider, IControlReceiver, IRORValueProvider {
+
+	private int lastComparator = -1;
+	private boolean rsPowered = false;
 
 	public static final int SLOT_CAN_IN = 0;
 	public static final int SLOT_CAN_OUT = 1;
@@ -138,8 +144,10 @@ public class TileEntityLargeCentrifuge extends TileEntityLoadedBase implements I
 		presetInputPressure();
 
 		// 与本体重型机器一致：给 12 个接口建 UNINOS 节点，电力/流体管网才能真正接上
-		this.setupAllPorts(getPorts());
+		PortDef[] ports = getPorts();
+		this.setupAllPorts(ports);
 		this.updatePortPIFIFO();
+		this.rsPowered = AddonRedstoneHelper.isPowered(worldObj, xCoord, yCoord, zCoord, ports);
 
 		// 冷却剂必须在场；运行途中耗尽就直接取消当前这批处理。
 		// 消耗固定按滑块档位算且为原来的 2 倍：只要开着这个档位，就一直按该档位扣，与原料够不够无关
@@ -152,10 +160,10 @@ public class TileEntityLargeCentrifuge extends TileEntityLoadedBase implements I
 			cancelProcessing();
 		}
 
-		// 每条线只有在电力够的时候才会推进，完成后按实际运行的线数扣电/冷却剂
+		// 每条线只有在电力够且未被红石暂停时才会推进，完成后按实际运行的线数扣电/冷却剂
 		// 物品阶段：A、B 两个槽共用一条进度，一次离心同时处理两边的配方
-		boolean ranItems = hasCoolant && tickItemStage();
-		boolean ranF = hasCoolant && tickFluidLine();
+		boolean ranItems = hasCoolant && !this.rsPowered && tickItemStage();
+		boolean ranF = hasCoolant && !this.rsPowered && tickFluidLine();
 
 		long cost = 0L;
 		int coolant = 0;
@@ -178,6 +186,12 @@ public class TileEntityLargeCentrifuge extends TileEntityLoadedBase implements I
 
 		// GUI 的电力条、进度动画和罐量全靠这条包同步
 		this.networkPackNT(50);
+
+		int cmp = getComparatorValue();
+		if(cmp != this.lastComparator) {
+			this.lastComparator = cmp;
+			AddonRedstoneHelper.notifyPorts(worldObj, xCoord, yCoord, zCoord, this.getBlockType(), ports);
+		}
 	}
 
 	@SideOnly(Side.CLIENT)
@@ -1455,6 +1469,36 @@ public class TileEntityLargeCentrifuge extends TileEntityLoadedBase implements I
 		if(slot >= SLOT_OUT && slot < SLOT_OUT + 8) return true;
 		if(slot >= SLOT_FILLED && slot < SLOT_FILLED + 4) return true;
 		return false;
+	}
+
+	public int getComparatorValue() {
+		int p = Math.max(this.progressA, this.progressF);
+		if(p > 0) {
+			return AddonRedstoneHelper.calcComparator(p, Math.max(1, getDuration()));
+		}
+		return AddonRedstoneHelper.calcComparator(this.power, MAX_POWER);
+	}
+
+	@Override
+	public String[] getFunctionInfo() {
+		return new String[] {
+			PREFIX_VALUE + "active",
+			PREFIX_VALUE + "progress",
+			PREFIX_VALUE + "power",
+			PREFIX_VALUE + "redstone"
+		};
+	}
+
+	@Override
+	public String provideRORValue(String name) {
+		if((PREFIX_VALUE + "active").equals(name)) return this.isOn ? "1" : "0";
+		if((PREFIX_VALUE + "progress").equals(name)) {
+			int p = Math.max(this.progressA, this.progressF);
+			return Integer.toString(Math.min(100, (int) Math.round(p * 100.0D / Math.max(1, getDuration()))));
+		}
+		if((PREFIX_VALUE + "power").equals(name)) return Long.toString(this.power);
+		if((PREFIX_VALUE + "redstone").equals(name)) return this.rsPowered ? "1" : "0";
+		return null;
 	}
 }
 

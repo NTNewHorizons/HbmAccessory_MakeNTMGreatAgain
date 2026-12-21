@@ -73,7 +73,8 @@ import net.minecraftforge.oredict.OreDictionary;
  * （本机的「消耗」指每下落一格管道消耗的高性能溶剂。）</p>
  */
 public class TileEntityRiserRig extends TileEntityLoadedBase
-		implements IEnergyReceiverMK2, IFluidStandardTransceiverMK2, IInventory, ISidedInventory, IControlReceiver, IUpgradeInfoProvider {
+		implements IEnergyReceiverMK2, IFluidStandardTransceiverMK2, IInventory, ISidedInventory, IControlReceiver, IUpgradeInfoProvider,
+		api.hbm.redstoneoverradio.IRORValueProvider, api.hbm.redstoneoverradio.IRORInteractive {
 
 	/** 单个流体缓冲罐容量 */
 	public static final int TANK_CAPACITY = 64_000;
@@ -226,8 +227,9 @@ public class TileEntityRiserRig extends TileEntityLoadedBase
 		// 同步给 GUI：产物是否已经没地方放
 		this.outputFull = !this.hasOutputSpace();
 
-		// 采掘常开：每 tick 固定耗电，电不够就停摆（管道与溶剂都不再推进）
-		if(this.enableMining) {
+		// 采掘常开：每 tick 固定耗电，电不够或红石置高就停摆（管道与溶剂都不再推进）
+		boolean rsPaused = com.makentmgreatagain.util.AddonRedstoneHelper.isPowered(worldObj, xCoord, yCoord, zCoord, this.getPorts());
+		if(this.enableMining && !rsPaused) {
 			long need = this.getPowerConsumption();
 			if(this.power >= need) {
 				this.power -= need;
@@ -240,6 +242,11 @@ public class TileEntityRiserRig extends TileEntityLoadedBase
 		}
 
 		// 40 tick 同步一次：快到能看清开采进度（每 400 tick 采一次），又不至于每 tick 灌包
+		byte cmp = getComparatorValue();
+		if(cmp != this.lastComparator) {
+			this.lastComparator = cmp;
+			com.makentmgreatagain.util.AddonRedstoneHelper.notifyPorts(worldObj, xCoord, yCoord, zCoord, getBlockType(), this.getPorts());
+		}
 		this.networkPackNT(40);
 	}
 
@@ -1121,6 +1128,53 @@ public class TileEntityRiserRig extends TileEntityLoadedBase
 		}
 
 		return bb;
+	}
+
+	private byte lastComparator = -1;
+
+	public byte getComparatorValue() {
+		long best = 0L, max = 1L;
+		if(this.outputTanks != null) {
+			for(FluidTank t : this.outputTanks) {
+				if(t != null && t.getMaxFill() > 0 && t.getFill() * max >= best * t.getMaxFill()) {
+					best = t.getFill();
+					max = t.getMaxFill();
+				}
+			}
+		}
+		return com.makentmgreatagain.util.AddonRedstoneHelper.calcComparator(best, max);
+	}
+
+	@Override
+	public String[] getFunctionInfo() {
+		return new String[] {
+				PREFIX_VALUE + "mining",
+				PREFIX_VALUE + "power",
+				PREFIX_VALUE + "full",
+				PREFIX_VALUE + "redstone",
+				PREFIX_FUNCTION + "seton" + NAME_SEPARATOR + "0/1",
+				PREFIX_FUNCTION + "toggle"
+		};
+	}
+
+	@Override
+	public String provideRORValue(String name) {
+		if((PREFIX_VALUE + "mining").equals(name))   return "" + (this.enableMining ? 1 : 0);
+		if((PREFIX_VALUE + "power").equals(name))    return "" + this.power;
+		if((PREFIX_VALUE + "full").equals(name))     return "" + (this.outputFull ? 1 : 0);
+		if((PREFIX_VALUE + "redstone").equals(name)) return "" + (com.makentmgreatagain.util.AddonRedstoneHelper.isPowered(worldObj, xCoord, yCoord, zCoord, this.getPorts()) ? 1 : 0);
+		return null;
+	}
+
+	@Override
+	public String runRORFunction(String name, String[] params) {
+		Boolean target = com.makentmgreatagain.util.AddonRedstoneHelper.parseToggleOrSet(name, params, this.enableMining, PREFIX_FUNCTION);
+		if(target != null) {
+			this.enableMining = target.booleanValue();
+			this.markDirty();
+			this.networkPackNT(40);
+		}
+		return null;
 	}
 
 	@Override

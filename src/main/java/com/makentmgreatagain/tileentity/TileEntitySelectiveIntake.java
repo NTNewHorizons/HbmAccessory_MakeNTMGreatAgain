@@ -34,7 +34,8 @@ import net.minecraftforge.common.util.ForgeDirection;
  *   <li>原版 HBM 非欧罗巴维度仅抽取默认 {@code Fluids.AIR}。</li>
  * </ul>
  */
-public class TileEntitySelectiveIntake extends TileEntityLoadedBase implements IEnergyReceiverMK2, IFluidStandardSenderMK2 {
+public class TileEntitySelectiveIntake extends TileEntityLoadedBase
+		implements IEnergyReceiverMK2, IFluidStandardSenderMK2, api.hbm.redstoneoverradio.IRORValueProvider {
 
 	public static final byte BLOCKED_NONE      = 0;
 	public static final byte BLOCKED_CORROSIVE = 1;
@@ -103,7 +104,8 @@ public class TileEntitySelectiveIntake extends TileEntityLoadedBase implements I
 			}
 
 			long cost = this.getMaxPower() / 20L;
-			if(this.power >= cost) {
+			boolean rsPaused = com.makentmgreatagain.util.AddonRedstoneHelper.isPowered(worldObj, xCoord, yCoord, zCoord, getPorts());
+			if(this.power >= cost && !rsPaused) {
 				this.blockedReason = tryExtractAndFill();
 				this.power -= cost;
 			} else {
@@ -117,6 +119,11 @@ public class TileEntitySelectiveIntake extends TileEntityLoadedBase implements I
 				}
 			}
 
+			byte cmp = getComparatorValue();
+			if(cmp != this.lastComparator) {
+				this.lastComparator = cmp;
+				com.makentmgreatagain.util.AddonRedstoneHelper.notifyPorts(worldObj, xCoord, yCoord, zCoord, getBlockType(), getPorts());
+			}
 			this.networkPackNT(50);
 		} else {
 			this.prevFan = this.fan;
@@ -340,6 +347,34 @@ public class TileEntitySelectiveIntake extends TileEntityLoadedBase implements I
 					zCoord + 2);
 		}
 		return this.bb;
+	}
+
+	private byte lastComparator = -1;
+
+	public byte getComparatorValue() {
+		return this.compair != null
+				? com.makentmgreatagain.util.AddonRedstoneHelper.calcComparator(this.compair.getFill(), this.compair.getMaxFill()) : 0;
+	}
+
+	@Override
+	public String[] getFunctionInfo() {
+		return new String[] {
+				PREFIX_VALUE + "power",
+				PREFIX_VALUE + "fill",
+				PREFIX_VALUE + "max",
+				PREFIX_VALUE + "blocked",
+				PREFIX_VALUE + "redstone"
+		};
+	}
+
+	@Override
+	public String provideRORValue(String name) {
+		if((PREFIX_VALUE + "power").equals(name))    return "" + this.power;
+		if((PREFIX_VALUE + "fill").equals(name))     return "" + (this.compair != null ? this.compair.getFill() : 0);
+		if((PREFIX_VALUE + "max").equals(name))      return "" + (this.compair != null ? this.compair.getMaxFill() : 0);
+		if((PREFIX_VALUE + "blocked").equals(name))  return "" + this.blockedReason;
+		if((PREFIX_VALUE + "redstone").equals(name)) return "" + (com.makentmgreatagain.util.AddonRedstoneHelper.isPowered(worldObj, xCoord, yCoord, zCoord, getPorts()) ? 1 : 0);
+		return null;
 	}
 
 	@Override

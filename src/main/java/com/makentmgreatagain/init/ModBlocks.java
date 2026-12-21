@@ -53,6 +53,7 @@ import com.makentmgreatagain.blocks.BlockStorageMetal;
 import com.makentmgreatagain.blocks.BlockAddonBattery;
 import com.makentmgreatagain.blocks.BlockAddonCapacitor;
 import com.makentmgreatagain.blocks.BatteryCellSpec;
+import com.makentmgreatagain.blocks.BlockGasHydrateDeposit;
 import com.makentmgreatagain.tileentity.TileEntityAlloyShredder;
 import com.makentmgreatagain.tileentity.TileEntityFluidCooler;
 import com.makentmgreatagain.tileentity.TileEntityMachineDrain;
@@ -260,6 +261,14 @@ public class ModBlocks {
 	public static Block deep_sea_nodule;
 	/** 空深海结核混合物（采空后留下） */
 	public static Block empty_deep_sea_nodule;
+	/** 可燃冰矿层（主世界深海/寒冷群系及深层地层生成，由地下开采钻通入蒸汽开采） */
+	public static Block ore_gas_hydrate;
+	/** 枯竭可燃冰矿层（采空后留下，可连通邻接矿体继续抽取） */
+	public static Block ore_gas_hydrate_empty;
+	/** Eeloo 可燃冰矿层（欧罗巴/Eeloo 地下岩层变体） */
+	public static Block ore_gas_hydrate_eeloo;
+	/** 枯竭 Eeloo 可燃冰矿层 */
+	public static Block ore_gas_hydrate_eeloo_empty;
 	/** 含盐方块 */
 	public static Block Block_Salt_Contain_Sand;
 	public static Block Block_Salt_Contain_Red_Sand;
@@ -717,6 +726,31 @@ public class ModBlocks {
 		GameRegistry.registerBlock(empty_deep_sea_nodule, "empty_deep_sea_nodule");
 		// 自定义矿辞，避免 HBM 机器把它当普通矿吃掉；后续采集机直接判方块
 		net.minecraftforge.oredict.OreDictionary.registerOre("oreDeepSeaNodule", deep_sea_nodule);
+
+		// 可燃冰矿层 & 枯竭矿层（主世界 + Eeloo 变体；由地下开采钻通入蒸汽热融抽采）
+		ore_gas_hydrate = new BlockGasHydrateDeposit(false, false)
+			.setBlockName("ore_gas_hydrate")
+			.setBlockTextureName("makentmgreatagain:ore_gas_hydrate")
+			.setCreativeTab(ModCreativeTabs.TAB_BLOCKS);
+		GameRegistry.registerBlock(ore_gas_hydrate, "ore_gas_hydrate");
+
+		ore_gas_hydrate_empty = new BlockGasHydrateDeposit(true, false)
+			.setBlockName("ore_gas_hydrate_empty")
+			.setBlockTextureName("makentmgreatagain:ore_gas_hydrate_empty")
+			.setCreativeTab(ModCreativeTabs.TAB_BLOCKS);
+		GameRegistry.registerBlock(ore_gas_hydrate_empty, "ore_gas_hydrate_empty");
+
+		ore_gas_hydrate_eeloo = new BlockGasHydrateDeposit(false, true)
+			.setBlockName("ore_gas_hydrate_eeloo")
+			.setBlockTextureName("makentmgreatagain:ore_gas_hydrate_eeloo")
+			.setCreativeTab(ModCreativeTabs.TAB_BLOCKS);
+		GameRegistry.registerBlock(ore_gas_hydrate_eeloo, "ore_gas_hydrate_eeloo");
+
+		ore_gas_hydrate_eeloo_empty = new BlockGasHydrateDeposit(true, true)
+			.setBlockName("ore_gas_hydrate_eeloo_empty")
+			.setBlockTextureName("makentmgreatagain:ore_gas_hydrate_eeloo_empty")
+			.setCreativeTab(ModCreativeTabs.TAB_BLOCKS);
+		GameRegistry.registerBlock(ore_gas_hydrate_eeloo_empty, "ore_gas_hydrate_eeloo_empty");
 
 		// 含盐沙子
 		Block_Salt_Contain_Sand = ((Block) new BlockSaltContainSand())
