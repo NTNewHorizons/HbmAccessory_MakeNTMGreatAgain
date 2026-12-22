@@ -102,10 +102,9 @@ public class NukeRunPacket {
 				public void run() {
 					World world = player.worldObj;
 					if(world == null) return;
-					TileEntity te = world.getTileEntity(msg.x, msg.y, msg.z);
-					if(te instanceof TileEntityNuclearExplosionGenerator
-							&& MachinePacketSecurity.canOperate(player, te)) {
-						TileEntityNuclearExplosionGenerator nuke = (TileEntityNuclearExplosionGenerator) te;
+					TileEntityNuclearExplosionGenerator nuke = MachinePacketSecurity.getOperableTileEntity(
+							player, world, msg.x, msg.y, msg.z, TileEntityNuclearExplosionGenerator.class);
+					if(nuke != null) {
 						if(msg.shift) nuke.toggleAuto();
 						else nuke.onRunKey();
 					}

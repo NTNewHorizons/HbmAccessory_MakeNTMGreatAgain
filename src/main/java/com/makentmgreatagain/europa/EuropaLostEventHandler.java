@@ -1515,12 +1515,20 @@ public class EuropaLostEventHandler {
 		}
 	}
 
-	/** 客户端退出单人存档或断开多人服务器时，立即卸载欧罗巴专属配方并还原本地配置与配方，防止污染主菜单与其他普通存档。 */
+	/** 客户端退出单人存档或断开多人服务器时，投递到客户端主线程卸载欧罗巴专属配方并还原本地配置，防止 Netty IO 线程竞态与跨档污染。 */
 	@SubscribeEvent
 	public void onClientDisconnect(cpw.mods.fml.common.network.FMLNetworkEvent.ClientDisconnectionFromServerEvent event) {
-		EuropaSaveRecipeController.setActive(false);
 		EuropaLostMode.clearClientSyncedState();
-		com.makentmgreatagain.hook.RecipeSyncFallbackHook.clearRemoteAuthority();
+		if(com.makentmgreatagain.MakeNTMGreatAgain.proxy != null) {
+			com.makentmgreatagain.MakeNTMGreatAgain.proxy.scheduleClientTask(new Runnable() {
+				@Override
+				public void run() {
+					EuropaSaveRecipeController.setActive(false);
+					EuropaLostMode.clearClientSyncedState();
+					com.makentmgreatagain.hook.RecipeSyncFallbackHook.clearRemoteAuthority();
+				}
+			});
+		}
 	}
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
@@ -1679,6 +1687,9 @@ public class EuropaLostEventHandler {
 		}
 		GUARDED_WORLDS.clear();
 		ChunkProviderEuropaLost.clearAllVolcanoHeartCache();
+		EuropaStormManager.clearAllServerState();
+		com.makentmgreatagain.europa.entity.EuropaFishSpawner.clearAllServerState();
+		com.makentmgreatagain.hook.EuropaMachineEnvHook.clearAllServerState();
 	}
 
 	/** 仅移除指定维度下的待执行室外环境任务，保留其他维度的任务队列。 */
@@ -1703,6 +1714,8 @@ public class EuropaLostEventHandler {
 			clearPendingEnvForDimension(dimId);
 			GUARDED_WORLDS.remove(event.world);
 			ChunkProviderEuropaLost.clearVolcanoHeartCache(event.world);
+			EuropaStormManager.clearDimension(dimId);
+			com.makentmgreatagain.tileentity.XenTransceiverNetwork.clearWorld(event.world);
 		}
 	}
 
@@ -1896,23 +1909,27 @@ public class EuropaLostEventHandler {
 				event.setCanceled(true);
 				return;
 			}
-			// 欧罗巴室外低氧有毒大气中禁止点燃明火（正压洁净室内允许点火）
-			int ix = event.x, iy = event.y, iz = event.z;
-			switch(event.face) {
-			case 0: iy--; break;
-			case 1: iy++; break;
-			case 2: iz--; break;
-			case 3: iz++; break;
-			case 4: ix--; break;
-			case 5: ix++; break;
-			default: break;
-			}
-			if(!canPlantSurviveAt(event.world, ix, iy, iz)) {
-				event.useItem = Event.Result.DENY;
-				event.useBlock = Event.Result.DENY;
-				event.setCanceled(true);
-				if(!event.world.isRemote) {
+			// 欧罗巴室外低氧有毒大气中禁止点燃明火（正压洁净室内允许点火）：
+			// 洁净室数据仅保存在服务端，此处必须仅在服务端做权威判定，避免多人客户端因本地无洁净室缓存而误拦洁净室内点火
+			if(!event.world.isRemote) {
+				int ix = event.x, iy = event.y, iz = event.z;
+				switch(event.face) {
+				case 0: iy--; break;
+				case 1: iy++; break;
+				case 2: iz--; break;
+				case 3: iz++; break;
+				case 4: ix--; break;
+				case 5: ix++; break;
+				default: break;
+				}
+				if(!canPlantSurviveAt(event.world, ix, iy, iz)) {
+					event.useItem = Event.Result.DENY;
+					event.useBlock = Event.Result.DENY;
+					event.setCanceled(true);
 					event.world.playSoundEffect(ix + 0.5D, iy + 0.5D, iz + 0.5D, "random.click", 0.5F, 0.70F);
+					if(event.entityPlayer.inventoryContainer != null) {
+						event.entityPlayer.inventoryContainer.detectAndSendChanges();
+					}
 				}
 			}
 		}

@@ -225,10 +225,10 @@ public class ItemEdibleCore extends ItemFood {
 			player.velocityChanged = true;
 		}
 
-		if(this.particle != null) {
-			world.spawnParticle(this.particle,
+		if(this.particle != null && world instanceof net.minecraft.world.WorldServer) {
+			((net.minecraft.world.WorldServer) world).func_147487_a(this.particle,
 				player.posX, player.posY + 1.2D, player.posZ,
-				0D, 0.1D, 0D);
+				6, 0.25D, 0.25D, 0.25D, 0.05D);
 		}
 	}
 

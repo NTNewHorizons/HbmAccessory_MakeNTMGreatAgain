@@ -540,6 +540,7 @@ public class ItemIndustrialBottle extends Item {
 		}
 	}
 
+	@SideOnly(Side.CLIENT)
 	@SuppressWarnings({ "rawtypes", "unchecked" })
 	private static void addWrappedHistory(List list, List<String> items) {
 		String prefix = I18n.format("mnga.brew.label.history_prefix");

@@ -15,6 +15,7 @@ import static com.hbm.inventory.OreDictManager.AL;
 import static com.hbm.inventory.OreDictManager.ANY_RESISTANTALLOY;
 import static com.hbm.inventory.OreDictManager.CU;
 import static com.hbm.inventory.OreDictManager.DESH;
+import static com.hbm.inventory.OreDictManager.DURA;
 import static com.hbm.inventory.OreDictManager.FERRO;
 import static com.hbm.inventory.OreDictManager.RUBBER;
 import static com.hbm.inventory.OreDictManager.STEEL;
@@ -416,6 +417,11 @@ public class ModRecipes {
 		// 流体传送器 / 物品传送器（工作台有序合成）
 		addXenTransceiverRecipes();
 		addAtomicDeliveryCraftingRecipes();
+		// 岩层探测仪（对标石油探测仪工作台有序合成）
+		addStrataDetectorRecipe();
+		// 可燃雪球 / 可燃雪块工作台互转与搅拌机配方
+		addFlammableSnowCraftingRecipes();
+		addFlammableSnowMixerRecipe();
 
 		// 附属 12 种 RTG 靶丸无序合成（对标原版 MineralRecipes）+ 12 种枯竭靶丸工作台直接拆解
 		addAddonRTGPelletCraftingRecipes();
@@ -5557,10 +5563,14 @@ public class ModRecipes {
 		step("addonBatteryChemical",       ModRecipes::addAddonBatteryChemRecipes);
 		step("gasHydrateFraction",         ModRecipes::addGasHydrateFractionRecipe);
 		step("gasHydrateChemical",         ModRecipes::addGasHydrateChemicalRecipe);
+		step("flammableSnowMixer",         ModRecipes::addFlammableSnowMixerRecipe);
+		step("flammableSnowChemical",      ModRecipes::addFlammableSnowChemicalRecipe);
+		step("flammableSnowPyro",          ModRecipes::addFlammableSnowPyroRecipe);
 		step("addonBatteryAssembly",       ModRecipes::addAddonBatteryAssemblyRecipes);
 		step("basaltShredder",             ModRecipes::addBasaltShredderRecipe);
 		step("basaltBauxiteCrystallizer",  ModRecipes::addBasaltBauxiteCrystallizerRecipes);
 		step("acidOreWasherAssembly",      ModRecipes::addAcidOreWasherAssemblyRecipe);
+		step("undergroundDrillAssembly",   ModRecipes::addUndergroundDrillAssemblyRecipe);
 
 		MakeNTMGreatAgain.LOG.info("postInit 兜底注入完成（若 config/hbmRecipes 存在玩家版配置，本次注入即为生效来源）");
 	}
@@ -6353,6 +6363,17 @@ public class ModRecipes {
 		GameRegistry.addRecipe(new ShapelessOreRecipe(new ItemStack(ModItems.atomic_linker),
 			new ItemStack(com.hbm.items.ModItems.circuit, 1, EnumCircuitType.BASIC.ordinal()),
 			com.hbm.items.ModItems.screwdriver_desh));
+	}
+
+	/** 岩层探测仪工作台有序合成（对标原版石油探测仪：2× 金细线 + 2× 钛锭 + 1× 模拟电路板 + 3× 钢板）。 */
+	private static void addStrataDetectorRecipe() {
+		if(ModItems.strata_detector == null) return;
+		GameRegistry.addRecipe(new ShapedOreRecipe(new ItemStack(ModItems.strata_detector, 1),
+			"W T", "WCT", "PPP",
+			'W', GOLD.wireFine(),
+			'T', TI.ingot(),
+			'C', new ItemStack(com.hbm.items.ModItems.circuit, 1, EnumCircuitType.ANALOG.ordinal()),
+			'P', STEEL.plate()));
 	}
 
 	/* =====================================================================================
@@ -8234,7 +8255,6 @@ public class ModRecipes {
 	 * 锆钛耐蚀合金装配机配方（电弧电极 + 高性价比热工/耐高温耗材路线）：
 	 * <ul>
 	 *   <li>锆钛耐蚀电弧电极（1000 耐久）：2× 锆钛铸板 + 2× 锆钛管 + 4× 石墨粉；</li>
-	 *   <li>压水堆散热片高产版 ×6：2× 锆钛铸板 + 4× 铜铸板（替代昂贵土星合金铸板）；</li>
 	 *   <li>压水堆热交换器高产版 ×6：2× 锆钛管 + 2× 铜铸板 + 1× 电动马达；</li>
 	 *   <li>耐火砖批量产线 ×24：1× 锆钛板 + 8× 黏土球 + 4× 石棉粉 + 4× 任意焦炭/煤炭粉。</li>
 	 * </ul>
@@ -8254,18 +8274,6 @@ public class ModRecipes {
 									new ComparableStack(ModItems.plate_cast_zircaloy_ti, 2),
 									new ComparableStack(ModItems.pipe_zircaloy_ti, 2),
 									new ComparableStack(ModItems.powder_graphite, 4)));
-		}
-
-		if(ModItems.plate_cast_zircaloy_ti != null && com.hbm.blocks.ModBlocks.pwr_heatsink != null
-				&& !hasGenericRecipe(AssemblyMachineRecipes.INSTANCE, "makentmgreatagain.assembly.zircaloyPwrHeatsink")) {
-			RecipeRegistrar.add(AssemblyMachineRecipes.INSTANCE,
-					new GenericRecipe("makentmgreatagain.assembly.zircaloyPwrHeatsink")
-							.setupNamed(180, 600L)
-							.setIcon(Item.getItemFromBlock(com.hbm.blocks.ModBlocks.pwr_heatsink))
-							.outputItems(new ItemStack(com.hbm.blocks.ModBlocks.pwr_heatsink, 6))
-							.inputItems(
-									new ComparableStack(ModItems.plate_cast_zircaloy_ti, 2),
-									new OreDictStack(CU.plateCast(), 4)));
 		}
 
 		if(ModItems.pipe_zircaloy_ti != null && com.hbm.blocks.ModBlocks.pwr_heatex != null
@@ -8358,9 +8366,10 @@ public class ModRecipes {
 		boolean changed = false;
 		for(net.minecraft.block.Block b : variants) {
 			if(b == null) continue;
-			ComparableStack key = new ComparableStack(b);
-			if(!ShredderRecipes.shredderRecipes.containsKey(key)) {
-				ShredderRecipes.setRecipe(b, new ItemStack(ModItems.powder_basalt, 4));
+			ComparableStack key = new ComparableStack(b).makeSingular();
+			ItemStack existing = ShredderRecipes.shredderRecipes.get(key);
+			if(existing == null || existing.getItem() != ModItems.powder_basalt || existing.stackSize != 4) {
+				ShredderRecipes.shredderRecipes.put(key, new ItemStack(ModItems.powder_basalt, 4));
 				changed = true;
 			}
 		}
@@ -8443,6 +8452,41 @@ public class ModRecipes {
 					new OreDictStack(RUBBER.ingot(), 4),
 					new ComparableStack(com.hbm.items.ModItems.motor_desh, 6),
 					new ComparableStack(com.hbm.items.ModItems.item_expensive, 1, EnumExpensiveType.CIRCUIT),
+					new ComparableStack(com.hbm.items.ModItems.item_expensive, 3, EnumExpensiveType.STEEL_PLATING));
+		}
+
+		RecipeRegistrar.add(AssemblyMachineRecipes.INSTANCE, recipe);
+	}
+
+	/**
+	 * 地下开采钻装配机配方（双模式）：
+	 * <ul>
+	 *   <li>普通模式：1× Desh马达 + 1× 铍制飞轮 + 8× 锆钛合金焊接板 + 8× 高速钢管 + 16× 铸造钨板；</li>
+	 *   <li>昂贵模式：2× Desh马达 + 1× 铍制飞轮 + 8× 锆钛合金焊接板 + 8× 高速钢管 + 16× 铸造钨板 + 3× 铆接固定钢板。</li>
+	 * </ul>
+	 */
+	public static void addUndergroundDrillAssemblyRecipe() {
+		if(AssemblyMachineRecipes.INSTANCE == null || ModBlocks.underground_drill == null
+				|| ModItems.plate_welded_zircaloy_ti == null) return;
+		String key = "makentmgreatagain.ass.underground_drill";
+		if(hasGenericRecipe(AssemblyMachineRecipes.INSTANCE, key)) return;
+		GenericRecipe recipe = new GenericRecipe(key)
+				.setup(400, 100L)
+				.outputItems(new ItemStack(ModBlocks.underground_drill, 1))
+				.inputItems(
+						new ComparableStack(com.hbm.items.ModItems.motor_desh, 1),
+						new ComparableStack(com.hbm.items.ModItems.flywheel_beryllium, 1),
+						new ComparableStack(ModItems.plate_welded_zircaloy_ti, 8),
+						new OreDictStack(DURA.pipe(), 8),
+						new OreDictStack(W.plateCast(), 16));
+
+		if(GeneralConfig.enableExpensiveMode) {
+			recipe.inputItems(
+					new ComparableStack(com.hbm.items.ModItems.motor_desh, 2),
+					new ComparableStack(com.hbm.items.ModItems.flywheel_beryllium, 1),
+					new ComparableStack(ModItems.plate_welded_zircaloy_ti, 8),
+					new OreDictStack(DURA.pipe(), 8),
+					new OreDictStack(W.plateCast(), 16),
 					new ComparableStack(com.hbm.items.ModItems.item_expensive, 3, EnumExpensiveType.STEEL_PLATING));
 		}
 
@@ -8623,5 +8667,48 @@ public class ModRecipes {
 						new FluidStack(Fluids.GAS, 2_400),
 						new FluidStack(Fluids.PETROLEUM, 400),
 						new FluidStack(Fluids.WATER, 300)));
+	}
+
+	/** 可燃雪球 ↔ 可燃雪块 工作台合成（4× 可燃雪球 = 1× 可燃雪块；1× 可燃雪块可拆回 4× 可燃雪球）。 */
+	private static void addFlammableSnowCraftingRecipes() {
+		if(ModItems.flammable_snowball == null || ModBlocks.flammable_snow_block == null) return;
+		GameRegistry.addRecipe(new ShapedOreRecipe(new ItemStack(ModBlocks.flammable_snow_block, 1),
+				"SS", "SS",
+				'S', ModItems.flammable_snowball));
+		GameRegistry.addRecipe(new ShapelessOreRecipe(new ItemStack(ModItems.flammable_snowball, 4),
+				new ItemStack(ModBlocks.flammable_snow_block, 1)));
+	}
+
+	/** 搅拌机：1× 可燃雪块 + 200 mB 蒸汽 → 1000 mB 天然气。 */
+	public static void addFlammableSnowMixerRecipe() {
+		if(ModBlocks.flammable_snow_block == null || Fluids.STEAM == null || Fluids.GAS == null) return;
+		AddonMixerRecipe recipe = new AddonMixerRecipe(1_000, 60);
+		recipe.input1 = new FluidStack(Fluids.STEAM, 200);
+		recipe.solidInput = new ComparableStack(ModBlocks.flammable_snow_block, 1);
+		appendMixerRecipe(Fluids.GAS, recipe);
+	}
+
+	/** 化工厂 / 大型化工厂：1× 可燃雪块 + 200 mB 蒸汽 → 1000 mB 天然气。 */
+	public static void addFlammableSnowChemicalRecipe() {
+		if(ModBlocks.flammable_snow_block == null || ChemicalPlantRecipes.INSTANCE == null) return;
+		if(Fluids.STEAM == null || Fluids.GAS == null) return;
+		if(hasChemRecipe("makentmgreatagain.chem.flammable_snow_gas")) return;
+		RecipeRegistrar.add(ChemicalPlantRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.chem.flammable_snow_gas")
+				.setupNamed(60, 100L)
+				.setIcon(ItemFluidIcon.make(Fluids.GAS, 1_000))
+				.inputItems(new ComparableStack(ModBlocks.flammable_snow_block, 1))
+				.inputFluids(new FluidStack(Fluids.STEAM, 200))
+				.outputFluids(new FluidStack(Fluids.GAS, 1_000)));
+	}
+
+	/** 热解炉：1× 可燃雪块 → 1000 mB 天然气。 */
+	public static void addFlammableSnowPyroRecipe() {
+		if(ModBlocks.flammable_snow_block == null || Fluids.GAS == null || PyroOvenRecipes.recipes == null) return;
+		Item snowItem = Item.getItemFromBlock(ModBlocks.flammable_snow_block);
+		if(snowItem == null || hasPyroRecipeForItemAndFluid(snowItem, null)) return;
+		PyroOvenRecipes.PyroOvenRecipe r = new PyroOvenRecipes.PyroOvenRecipe(80);
+		com.makentmgreatagain.compat.HBMVersionCompat.pyroIn(r, new ComparableStack(ModBlocks.flammable_snow_block, 1));
+		r.out(new FluidStack(Fluids.GAS, 1_000));
+		PyroOvenRecipes.recipes.add(r);
 	}
 }

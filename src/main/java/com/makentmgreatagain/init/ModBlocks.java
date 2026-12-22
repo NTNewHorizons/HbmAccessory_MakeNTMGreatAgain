@@ -53,6 +53,8 @@ import com.makentmgreatagain.blocks.BlockStorageMetal;
 import com.makentmgreatagain.blocks.BlockAddonBattery;
 import com.makentmgreatagain.blocks.BlockAddonCapacitor;
 import com.makentmgreatagain.blocks.BatteryCellSpec;
+import com.makentmgreatagain.blocks.BlockEelooPorous;
+import com.makentmgreatagain.blocks.BlockFlammableSnow;
 import com.makentmgreatagain.blocks.BlockGasHydrateDeposit;
 import com.makentmgreatagain.tileentity.TileEntityAlloyShredder;
 import com.makentmgreatagain.tileentity.TileEntityFluidCooler;
@@ -269,6 +271,10 @@ public class ModBlocks {
 	public static Block ore_gas_hydrate_eeloo;
 	/** 枯竭 Eeloo 可燃冰矿层 */
 	public static Block ore_gas_hydrate_eeloo_empty;
+	/** Eeloo 多孔岩（欧罗巴地下卤硝岩 / 石墨页岩等原位注液采空后的残留岩体） */
+	public static Block eeloo_porous_rock;
+	/** 可燃雪块（4× 可燃雪球合成，可作燃料、机加工制天然气，放地上遇热源融化释放 1000 mB 天然气） */
+	public static Block flammable_snow_block;
 	/** 含盐方块 */
 	public static Block Block_Salt_Contain_Sand;
 	public static Block Block_Salt_Contain_Red_Sand;
@@ -751,6 +757,18 @@ public class ModBlocks {
 			.setBlockTextureName("makentmgreatagain:ore_gas_hydrate_eeloo_empty")
 			.setCreativeTab(ModCreativeTabs.TAB_BLOCKS);
 		GameRegistry.registerBlock(ore_gas_hydrate_eeloo_empty, "ore_gas_hydrate_eeloo_empty");
+
+		eeloo_porous_rock = new BlockEelooPorous()
+			.setBlockName("eeloo_porous_rock")
+			.setBlockTextureName("makentmgreatagain:eeloo_porous_rock")
+			.setCreativeTab(ModCreativeTabs.TAB_BLOCKS);
+		GameRegistry.registerBlock(eeloo_porous_rock, "eeloo_porous_rock");
+
+		flammable_snow_block = new BlockFlammableSnow()
+			.setBlockName("flammable_snow_block")
+			.setBlockTextureName("makentmgreatagain:flammable_snow_block")
+			.setCreativeTab(ModCreativeTabs.TAB_BLOCKS);
+		GameRegistry.registerBlock(flammable_snow_block, "flammable_snow_block");
 
 		// 含盐沙子
 		Block_Salt_Contain_Sand = ((Block) new BlockSaltContainSand())

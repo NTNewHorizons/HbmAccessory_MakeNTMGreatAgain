@@ -149,6 +149,9 @@ public class ClientProxy extends CommonProxy {
     public void init(FMLInitializationEvent event) {
         super.init(event);
 
+        // 客户端网络包主线程任务泵：把 Netty IO 线程收到的 S→C 状态/配方/特效更新搬回客户端主线程串行执行
+        FMLCommonHandler.instance().bus().register(new ClientMainThreadTaskPump());
+
         // 悬浮背包：模式切换按键（默认左 Ctrl）注册 + 客户端按下事件
         com.makentmgreatagain.client.HoverJetpackKeys.register();
         cpw.mods.fml.common.FMLCommonHandler.instance().bus().register(new com.makentmgreatagain.client.HoverJetpackKeys());
@@ -165,8 +168,8 @@ public class ClientProxy extends CommonProxy {
         MinecraftForge.EVENT_BUS.register(europaClient);
         FMLCommonHandler.instance().bus().register(europaClient);
 
-        // 核爆屏幕抖动：相机设置事件里加随机偏移
-        MinecraftForge.EVENT_BUS.register(new com.makentmgreatagain.render.ClientScreenShake());
+        // 核爆屏幕抖动：监听 FML 的 ClientTickEvent，必须注册到 FML 总线
+        FMLCommonHandler.instance().bus().register(new com.makentmgreatagain.render.ClientScreenShake());
 
         // 投送探头目标格标红闪烁高亮 + 绑定器调试模式穿墙折线 + 预览模式准星 HUD
         MinecraftForge.EVENT_BUS.register(new com.makentmgreatagain.client.ProbeHighlightRenderer());
@@ -186,9 +189,6 @@ public class ClientProxy extends CommonProxy {
 
         // 大型火力发电站燃料简介：16 种燃料物品提示行「热值: XXX」
         MinecraftForge.EVENT_BUS.register(new com.makentmgreatagain.client.ThermalFuelTooltip());
-
-        // 石油探测仪：追加可燃冰矿层探测说明
-        MinecraftForge.EVENT_BUS.register(new com.makentmgreatagain.client.OilDetectorTooltip());
 
         // 高强度碳化钨锭：物品栏图标放大 20%（替换 GUI/HUD 渲染实例，失败回退原尺寸）
         com.makentmgreatagain.client.BigIconRender.install();
@@ -215,6 +215,9 @@ public class ClientProxy extends CommonProxy {
         cpw.mods.fml.client.registry.RenderingRegistry.registerEntityRenderingHandler(
                 com.makentmgreatagain.entity.EntityFertilizerBomb.class,
                 new com.makentmgreatagain.client.RenderFertilizerBomb());
+        cpw.mods.fml.client.registry.RenderingRegistry.registerEntityRenderingHandler(
+                com.makentmgreatagain.entity.EntityFlammableSnowball.class,
+                new net.minecraft.client.renderer.entity.RenderSnowball(ModItems.flammable_snowball));
         cpw.mods.fml.client.registry.RenderingRegistry.registerEntityRenderingHandler(
                 com.makentmgreatagain.entity.EntityFertilizerMist.class,
                 new net.minecraft.client.renderer.entity.Render() {
@@ -1326,6 +1329,39 @@ public class ClientProxy extends CommonProxy {
                         .invoke(null);
             } catch(Throwable t) {
                 MakeNTMGreatAgain.LOG.warn("[NEI] 刷新动态配方快照失败", t);
+            }
+        }
+    }
+
+    private static final int MAX_PENDING_CLIENT_TASKS = 1024;
+    private static final java.util.concurrent.ConcurrentLinkedQueue<Runnable> CLIENT_MAIN_TASKS =
+            new java.util.concurrent.ConcurrentLinkedQueue<Runnable>();
+    private static final java.util.concurrent.atomic.AtomicInteger CLIENT_MAIN_TASK_COUNT =
+            new java.util.concurrent.atomic.AtomicInteger(0);
+
+    @Override
+    public void scheduleClientTask(Runnable task) {
+        if(task == null) return;
+        if(CLIENT_MAIN_TASK_COUNT.incrementAndGet() > MAX_PENDING_CLIENT_TASKS) {
+            CLIENT_MAIN_TASK_COUNT.decrementAndGet();
+            return;
+        }
+        CLIENT_MAIN_TASKS.offer(task);
+    }
+
+    /** 客户端主线程任务泵（无论在游戏内还是退回主菜单，ClientTick START 均每 tick 触发）。 */
+    public static final class ClientMainThreadTaskPump {
+        @cpw.mods.fml.common.eventhandler.SubscribeEvent
+        public void onClientTick(cpw.mods.fml.common.gameevent.TickEvent.ClientTickEvent event) {
+            if(event.phase != cpw.mods.fml.common.gameevent.TickEvent.Phase.START) return;
+            Runnable task;
+            while((task = CLIENT_MAIN_TASKS.poll()) != null) {
+                CLIENT_MAIN_TASK_COUNT.decrementAndGet();
+                try {
+                    task.run();
+                } catch(Throwable t) {
+                    MakeNTMGreatAgain.LOG.error("[ClientTaskPump] 执行客户端主线程队列任务失败", t);
+                }
             }
         }
     }

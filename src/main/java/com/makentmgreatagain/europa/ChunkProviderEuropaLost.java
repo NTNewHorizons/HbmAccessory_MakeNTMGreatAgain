@@ -1057,9 +1057,8 @@ public class ChunkProviderEuropaLost implements IChunkProvider {
 			}
 		}
 
-		// 跨区块零级联雕刻约 9 区块面积、层高 Y=10~24 的 Eeloo 可燃冰矿床（仅替换 Eeloo 岩石）
-		com.makentmgreatagain.world.MapGenGasHydrate.carveChunkEuropa(
-				this.seed, chunkX, chunkZ, blocks, ModBlocks.ore_gas_hydrate_eeloo, eelooRock);
+		// 仅在欧罗巴冰川（浮冰山 TERRAIN_ICE）与冰岩断层冰锥带（TERRAIN_SINKHOLE）下方雕刻约 9 区块、Y=10~24 的 Eeloo 可燃冰矿床
+		carveEuropaGlacierGasHydrate(chunkX, chunkZ, nearbyFeatures, blocks, eelooRock, hbmBasalt, hbmGneiss, acidSea);
 
 		Chunk chunk = new Chunk(this.worldObj, blocks, metas, chunkX, chunkZ);
 		byte[] biomes = chunk.getBiomeArray();
@@ -1071,6 +1070,49 @@ public class ChunkProviderEuropaLost implements IChunkProvider {
 	@Override
 	public Chunk loadChunk(int chunkX, int chunkZ) {
 		return provideChunk(chunkX, chunkZ);
+	}
+
+	/**
+	 * 仅在欧罗巴冰川（{@link #TERRAIN_ICE} 极地酸霜浮冰山）与冰岩冰锥蓝洞环壁（{@link #TERRAIN_SINKHOLE}）
+	 * 下方确定性雕刻约 9 区块面积、层高 Y=10~24 的 Eeloo 可燃冰矿床；开阔海域、礁岛、火山与巨拱石林不生成。
+	 */
+	private void carveEuropaGlacierGasHydrate(int chunkX, int chunkZ, FeatureNode[] nearbyFeatures,
+			Block[] blocks, Block eelooRock, Block hbmBasalt, Block hbmGneiss, Block acidSea) {
+		if(ModBlocks.ore_gas_hydrate_eeloo == null || nearbyFeatures == null || nearbyFeatures.length == 0) return;
+		int chance = com.makentmgreatagain.config.ModConfig.gasHydrateEuropaIceChancePercent;
+		if(chance <= 0) return;
+
+		for(int i = 0; i < nearbyFeatures.length; i++) {
+			FeatureNode node = nearbyFeatures[i];
+			if(node == null) continue;
+			if(node.terrain != TERRAIN_ICE && node.terrain != TERRAIN_SINKHOLE) continue;
+
+			int anchorX = (int) Math.round(node.cx);
+			int anchorZ = (int) Math.round(node.cz);
+			double roll = hash01(anchorX, anchorZ, 0x6D4F2A1L);
+			if(roll * 100.0D >= chance) continue;
+
+			int centerX;
+			int centerZ;
+			if(node.terrain == TERRAIN_ICE) {
+				// 浮冰山 / 冰川正下方海床
+				centerX = anchorX;
+				centerZ = anchorZ;
+			} else {
+				// 冰岩蓝洞最厚实的冰帽冰锥环壁下方（避开 3 条裂谷缺口，|sin(1.5*theta + ribPhase)| = 1）
+				int lobe = (int) (hash01(anchorX, anchorZ, 0x3A81B5L) * 3.0D);
+				if(lobe > 2) lobe = 2;
+				double bestTheta = (Math.PI * 0.5D - node.ribPhase) / 1.5D + lobe * (Math.PI * 2.0D / 3.0D);
+				double localX = Math.cos(bestTheta) * (node.radius * 0.62D) / node.invStretchX;
+				double localZ = Math.sin(bestTheta) * (node.radius * 0.62D) / node.invStretchZ;
+				centerX = (int) Math.round(node.cx + localX * node.cosA - localZ * node.sinA);
+				centerZ = (int) Math.round(node.cz + localX * node.sinA + localZ * node.cosA);
+			}
+
+			com.makentmgreatagain.world.MapGenGasHydrate.carveAnchoredEuropaReservoir(
+					this.seed, centerX, centerZ, chunkX, chunkZ, blocks,
+					ModBlocks.ore_gas_hydrate_eeloo, eelooRock, hbmBasalt, hbmGneiss, acidSea);
+		}
 	}
 
 	@Override

@@ -1,8 +1,10 @@
 package com.makentmgreatagain.handler;
 
+import com.makentmgreatagain.init.ModBlocks;
 import com.makentmgreatagain.init.ModItems;
 
 import cpw.mods.fml.common.IFuelHandler;
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 
 /**
@@ -30,6 +32,12 @@ public class ModFuelHandler implements IFuelHandler {
 	/** 高级固态燃料：12000 tick，介于 solid_fuel_presto（8000）与 presto_triplet（40000）之间。 */
 	private static final int ADV_SOLID_FUEL_BURN_TIME = 12_000;
 
+	/** 可燃雪球：800 tick（原版煤炭 1600 的一半）。 */
+	private static final int FLAMMABLE_SNOWBALL_BURN_TIME = 800;
+
+	/** 可燃雪块：3200 tick（4× 可燃雪球燃烧时间叠加）。 */
+	private static final int FLAMMABLE_SNOW_BLOCK_BURN_TIME = 3_200;
+
 	@Override
 	public int getBurnTime(ItemStack fuel) {
 
@@ -37,6 +45,10 @@ public class ModFuelHandler implements IFuelHandler {
 
 		if(fuel.getItem() == ModItems.carbon_black_pure) return CARBON_BLACK_BURN_TIME;
 		if(fuel.getItem() == ModItems.solid_fuel_adv) return ADV_SOLID_FUEL_BURN_TIME;
+		if(ModItems.flammable_snowball != null && fuel.getItem() == ModItems.flammable_snowball) return FLAMMABLE_SNOWBALL_BURN_TIME;
+		if(ModBlocks.flammable_snow_block != null && fuel.getItem() == Item.getItemFromBlock(ModBlocks.flammable_snow_block)) {
+			return FLAMMABLE_SNOW_BLOCK_BURN_TIME;
+		}
 		if(com.makentmgreatagain.items.ItemIndustrialBottle.isFilled(fuel)) {
 			com.makentmgreatagain.brew.BrewData d = com.makentmgreatagain.brew.BrewData.fromStack(fuel);
 			if(d != null && d.abv >= 75.0F) {

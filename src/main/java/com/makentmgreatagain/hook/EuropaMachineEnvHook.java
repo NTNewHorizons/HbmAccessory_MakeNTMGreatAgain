@@ -96,6 +96,16 @@ public final class EuropaMachineEnvHook {
 
 	private EuropaMachineEnvHook() {}
 
+	/** 停服/切换存档时清空交互提示冷却与燃烧扣氧时间缓存，避免切到低 worldTime 存档后长期静默。 */
+	public static void clearAllServerState() {
+		INTERACT_HINT_COOLDOWN.clear();
+		LAST_BURN_O2_TICK.clear();
+	}
+
+	public static void clearPlayer(UUID uid) {
+		if(uid != null) INTERACT_HINT_COOLDOWN.remove(uid);
+	}
+
 	// ---- 1. 冷却塔全局禁用 ----
 
 	/** 由 ASM 注入 {@link TileEntityCondenser#extraCondition(int)}：欧罗巴内禁用辅助/大型冷却塔，保留闭式冷凝器。 */

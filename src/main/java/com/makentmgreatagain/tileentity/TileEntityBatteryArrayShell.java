@@ -5,6 +5,9 @@ import api.hbm.redstoneoverradio.IRORValueProvider;
 import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.network.NetworkManager;
+import net.minecraft.network.Packet;
+import net.minecraft.network.play.server.S35PacketUpdateTileEntity;
 import net.minecraft.tileentity.TileEntity;
 
 /**
@@ -74,6 +77,20 @@ public class TileEntityBatteryArrayShell extends TileEntity
 		nbt.setInteger("cX", coreX);
 		nbt.setInteger("cY", coreY);
 		nbt.setInteger("cZ", coreZ);
+	}
+
+	@Override
+	public Packet getDescriptionPacket() {
+		NBTTagCompound nbt = new NBTTagCompound();
+		writeToNBT(nbt);
+		return new S35PacketUpdateTileEntity(this.xCoord, this.yCoord, this.zCoord, 0, nbt);
+	}
+
+	@Override
+	public void onDataPacket(NetworkManager net, S35PacketUpdateTileEntity pkt) {
+		if(pkt != null && pkt.func_148857_g() != null) {
+			readFromNBT(pkt.func_148857_g());
+		}
 	}
 
 	public TileEntityBatteryArray getCore() {

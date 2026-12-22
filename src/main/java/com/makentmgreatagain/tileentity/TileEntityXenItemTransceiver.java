@@ -365,9 +365,10 @@ public class TileEntityXenItemTransceiver extends TileEntityMachineBase implemen
 			updatePeerStats();
 		}
 
+		// 待机心跳必须对齐 totalWorldTime % 20，否则 TileEntityLoadedBase.networkPackNT 会吞掉无变化包导致重进区块不同步
 		boolean sendPacket = this.forceSync
 				|| (didMove && ((time + phase) % 4L == 0L))
-				|| (((time + phase) % 20L) == 0L);
+				|| ((time % 20L) == 0L);
 		if(sendPacket) {
 			this.forceSync = false;
 			networkPackNT(64);

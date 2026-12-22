@@ -63,6 +63,7 @@ public final class NEIHandlerInfos {
 		send(DistillTowerWDHandler.KEY_WD, DistillTowerWDHandler.class);
 		send(HeroSwordForgeHandler.KEY, HeroSwordForgeHandler.class);
 		send(AcidOreWasherHandler.KEY, AcidOreWasherHandler.class);
+		send(UndergroundDrillHandler.KEY, UndergroundDrillHandler.class);
 	}
 
 	private static void send(String handlerID, Class<?> handlerClass) {

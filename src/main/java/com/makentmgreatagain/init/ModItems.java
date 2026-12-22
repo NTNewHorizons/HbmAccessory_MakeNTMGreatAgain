@@ -333,6 +333,12 @@ public class ModItems {
 	/** 原子投送链路绑定器 */
 	public static Item atomic_linker;
 
+	/** 岩层探测仪（探测地下可燃冰、石墨页岩、硫磺洞、石棉层等特殊岩层） */
+	public static Item strata_detector;
+
+	/** 可燃雪球（镐掘可燃冰矿层掉落；可作炉子燃料或 4 个合成可燃雪块） */
+	public static Item flammable_snowball;
+
 	/** 流体销毁罐 */
 	public static Item inf_destroy;
 	public static Item inf_destroy_mk2;
@@ -1210,6 +1216,20 @@ public class ModItems {
 			.setTextureName("makentmgreatagain:atomic_linker")
 			.setCreativeTab(ModCreativeTabs.TAB_GEAR);
 		GameRegistry.registerItem(atomic_linker, "atomic_linker");
+
+		// ---- 岩层探测仪 ----
+		strata_detector = new com.makentmgreatagain.items.ItemStrataDetector()
+			.setUnlocalizedName("strata_detector")
+			.setTextureName("makentmgreatagain:strata_detector")
+			.setCreativeTab(ModCreativeTabs.TAB_GEAR);
+		GameRegistry.registerItem(strata_detector, "strata_detector");
+
+		// ---- 可燃雪球 ----
+		flammable_snowball = new com.makentmgreatagain.items.ItemFlammableSnowball()
+			.setUnlocalizedName("flammable_snowball")
+			.setTextureName("makentmgreatagain:flammable_snowball")
+			.setCreativeTab(ModCreativeTabs.TAB_RESOURCES);
+		GameRegistry.registerItem(flammable_snowball, "flammable_snowball");
 
 
         // 金坷垃与催熟炸弹

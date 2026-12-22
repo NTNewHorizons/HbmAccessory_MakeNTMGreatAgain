@@ -71,12 +71,22 @@ public class VolcanoEruptionPacket implements IMessage {
 	public static class Handler implements IMessageHandler<VolcanoEruptionPacket, IMessage> {
 		@Override
 		public IMessage onMessage(VolcanoEruptionPacket msg, MessageContext ctx) {
-			if(ctx.side == Side.CLIENT && msg != null) {
-				if(msg.phase == PHASE_PRE) {
-					MakeNTMGreatAgain.proxy.startVolcanoPreEruption(msg.cx, msg.cy, msg.cz);
-				} else if(msg.phase == PHASE_BLAST) {
-					MakeNTMGreatAgain.proxy.startVolcanoMainEruption(msg.cx, msg.cy, msg.cz, msg.arcs);
-				}
+			if(ctx.side == Side.CLIENT && msg != null && MakeNTMGreatAgain.proxy != null) {
+				final int phase = msg.phase;
+				final int cx = msg.cx;
+				final int cy = msg.cy;
+				final int cz = msg.cz;
+				final int[] arcsCopy = (msg.arcs != null) ? msg.arcs.clone() : null;
+				MakeNTMGreatAgain.proxy.scheduleClientTask(new Runnable() {
+					@Override
+					public void run() {
+						if(phase == PHASE_PRE) {
+							MakeNTMGreatAgain.proxy.startVolcanoPreEruption(cx, cy, cz);
+						} else if(phase == PHASE_BLAST) {
+							MakeNTMGreatAgain.proxy.startVolcanoMainEruption(cx, cy, cz, arcsCopy);
+						}
+					}
+				});
 			}
 			return null;
 		}

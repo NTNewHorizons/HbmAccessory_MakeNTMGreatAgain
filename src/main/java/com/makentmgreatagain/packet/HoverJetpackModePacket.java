@@ -95,8 +95,10 @@ public class HoverJetpackModePacket {
 					if(mode < 0) return;
 
 					inform(player, mode);
-					com.hbm.packet.PacketDispatcher.wrapper.sendTo(new Ack(mode),
-							(net.minecraft.entity.player.EntityPlayerMP) player);
+					if(player instanceof net.minecraft.entity.player.EntityPlayerMP) {
+						com.makentmgreatagain.init.ModNetwork.NETWORK.sendTo(new Ack(mode),
+								(net.minecraft.entity.player.EntityPlayerMP) player);
+					}
 				}
 			});
 
@@ -167,11 +169,16 @@ public class HoverJetpackModePacket {
 
 		@Override
 		public IMessage onMessage(Ack msg, MessageContext ctx) {
-			if (ctx.side == Side.CLIENT) {
-				// 经 SidedProxy 转发到 ClientProxy，避免把 @SideOnly(CLIENT) 内部类放进本类
-				// （否则专用服务端注册同类的 ServerTaskPump 到 EventBus 时，Class.getSimpleName()
-				// 会反射校验外部类的 InnerClasses 表，触发 SideTransformer 拒绝加载而崩服）
-				com.makentmgreatagain.MakeNTMGreatAgain.proxy.applyHoverJetpackModeAck(msg.mode);
+			if (ctx.side == Side.CLIENT && msg != null) {
+				final int mode = msg.mode;
+				// 经 SidedProxy 投递回客户端主线程执行，既避免 Netty IO 线程并发改背包 NBT，
+				// 也避免在本类放 @SideOnly(CLIENT) 内部类触发专用服务端校验失败
+				com.makentmgreatagain.MakeNTMGreatAgain.proxy.scheduleClientTask(new Runnable() {
+					@Override
+					public void run() {
+						com.makentmgreatagain.MakeNTMGreatAgain.proxy.applyHoverJetpackModeAck(mode);
+					}
+				});
 			}
 			return null;
 		}

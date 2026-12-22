@@ -338,7 +338,7 @@ public class MNGAMetals {
 		weldPair("plateTripleHelicopter", ModItems.plate_welded_helicopter, 900, 10_000_000L);
 		weldPair("plateTripleErbium", ModItems.plate_welded_erbium, 400, 20_000L);
 		weldPair("plateTripleMngaPlatinum", ModItems.plate_welded_platinum, 600, 50_000L);
-		weldPair("plateTripleZircaloyTi", ModItems.plate_welded_zircaloy_ti, 450, 25_000L);
+		weldPair("plateTripleZircaloyTi", ModItems.plate_welded_zircaloy_ti, 450, 500_000L);
 
 		// 致密线：8 细线 → 1，与 HBM 的铜 / 混合 / 金三种完全同款
 		densePair("wireFineHelicopter", ModItems.wire_dense_helicopter);

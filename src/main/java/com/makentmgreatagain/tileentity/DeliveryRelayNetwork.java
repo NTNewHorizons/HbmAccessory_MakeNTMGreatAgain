@@ -30,6 +30,7 @@ public final class DeliveryRelayNetwork {
 	public static final double HOP_RANGE = 32.0D;
 	public static final double ADV_HOP_RANGE = 128.0D;
 
+	private static final Object LOCK = new Object();
 	private static final Map<World, Set<TileEntityDeliveryRelay>> RELAYS = new WeakHashMap<World, Set<TileEntityDeliveryRelay>>();
 	private static final Map<World, Integer> VERSIONS = new WeakHashMap<World, Integer>();
 
@@ -73,13 +74,15 @@ public final class DeliveryRelayNetwork {
 			}
 			return;
 		}
-		Set<TileEntityDeliveryRelay> set = RELAYS.get(w);
-		if(set == null) {
-			set = new HashSet<TileEntityDeliveryRelay>();
-			RELAYS.put(w, set);
-		}
-		if(set.add(relay)) {
-			bumpVersion(w);
+		synchronized(LOCK) {
+			Set<TileEntityDeliveryRelay> set = RELAYS.get(w);
+			if(set == null) {
+				set = new HashSet<TileEntityDeliveryRelay>();
+				RELAYS.put(w, set);
+			}
+			if(set.add(relay)) {
+				bumpVersionLocked(w);
+			}
 		}
 	}
 
@@ -87,9 +90,11 @@ public final class DeliveryRelayNetwork {
 		World w = relay.getWorldObj();
 		if(w == null) return;
 		if(!w.isRemote) return;
-		Set<TileEntityDeliveryRelay> set = RELAYS.get(w);
-		if(set != null && set.remove(relay)) {
-			bumpVersion(w);
+		synchronized(LOCK) {
+			Set<TileEntityDeliveryRelay> set = RELAYS.get(w);
+			if(set != null && set.remove(relay)) {
+				bumpVersionLocked(w);
+			}
 		}
 	}
 
@@ -103,14 +108,22 @@ public final class DeliveryRelayNetwork {
 	}
 
 	private static void bumpVersion(World w) {
+		synchronized(LOCK) {
+			bumpVersionLocked(w);
+		}
+	}
+
+	private static void bumpVersionLocked(World w) {
 		Integer v = VERSIONS.get(w);
 		VERSIONS.put(w, v == null ? 1 : (v + 1));
 	}
 
 	public static int getVersion(World w) {
 		if(w == null) return 0;
-		Integer v = VERSIONS.get(w);
-		return v == null ? 0 : v;
+		synchronized(LOCK) {
+			Integer v = VERSIONS.get(w);
+			return v == null ? 0 : v;
+		}
 	}
 
 	private static List<DeliveryRelaySavedData.RelayRecord> getValidRelayRecords(World w) {
@@ -119,16 +132,35 @@ public final class DeliveryRelayNetwork {
 			DeliveryRelaySavedData saved = DeliveryRelaySavedData.get(w);
 			return saved != null ? saved.getAllRecords() : Collections.<DeliveryRelaySavedData.RelayRecord>emptyList();
 		}
-		List<DeliveryRelaySavedData.RelayRecord> out = new ArrayList<DeliveryRelaySavedData.RelayRecord>();
-		Set<TileEntityDeliveryRelay> set = RELAYS.get(w);
-		if(set == null || set.isEmpty()) return out;
-		for(TileEntityDeliveryRelay r : new ArrayList<TileEntityDeliveryRelay>(set)) {
+		List<TileEntityDeliveryRelay> snapshot;
+		synchronized(LOCK) {
+			Set<TileEntityDeliveryRelay> set = RELAYS.get(w);
+			if(set == null || set.isEmpty()) return Collections.emptyList();
+			snapshot = new ArrayList<TileEntityDeliveryRelay>(set);
+		}
+		List<DeliveryRelaySavedData.RelayRecord> out = new ArrayList<DeliveryRelaySavedData.RelayRecord>(snapshot.size());
+		List<TileEntityDeliveryRelay> stale = null;
+		for(int i = 0; i < snapshot.size(); i++) {
+			TileEntityDeliveryRelay r = snapshot.get(i);
 			if(r == null || r.isInvalid() || r.getWorldObj() != w || !w.blockExists(r.xCoord, r.yCoord, r.zCoord)) {
-				if(set.remove(r)) bumpVersion(w);
+				if(stale == null) stale = new ArrayList<TileEntityDeliveryRelay>();
+				stale.add(r);
 			} else {
 				Vec3 core = r.getCoreWorldPos();
 				out.add(new DeliveryRelaySavedData.RelayRecord(
 						r.xCoord, r.yCoord, r.zCoord, core.xCoord, core.yCoord, core.zCoord, r.getHopRange()));
+			}
+		}
+		if(stale != null) {
+			synchronized(LOCK) {
+				Set<TileEntityDeliveryRelay> set = RELAYS.get(w);
+				if(set != null) {
+					boolean removedAny = false;
+					for(int i = 0; i < stale.size(); i++) {
+						if(set.remove(stale.get(i))) removedAny = true;
+					}
+					if(removedAny) bumpVersionLocked(w);
+				}
 			}
 		}
 		return out;

@@ -98,7 +98,7 @@ public class HydrogenFusionRecipe extends FusionRecipe {
 	/** 氢在简介里简写成「氢」，其余用流体自己的本地化名 */
 	private static String shortName(FluidType type) {
 		if(type == Fluids.HYDROGEN) return "氢";
-		return type.getLocalizedName();
+		return com.hbm.util.i18n.I18nUtil.resolveKey(type.getUnlocalizedName());
 	}
 
 	/** NEI 右侧的小字：只显示启动耗时与能量消耗，不再轮播点火能量 / 循环耗时 */

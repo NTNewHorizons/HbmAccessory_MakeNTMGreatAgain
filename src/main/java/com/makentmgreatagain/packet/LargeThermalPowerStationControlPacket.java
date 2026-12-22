@@ -29,10 +29,10 @@ public class LargeThermalPowerStationControlPacket implements IMessage {
                 @Override public void run() {
                     World world = player.worldObj;
                     if(world == null) return;
-                    TileEntity tile = world.getTileEntity(msg.x, msg.y, msg.z);
-                    if(tile instanceof TileEntityLargeThermalPowerStation
-                            && MachinePacketSecurity.canOperate(player, tile))
-                        ((TileEntityLargeThermalPowerStation) tile).setEnabled(msg.enabled);
+                    TileEntityLargeThermalPowerStation tile = MachinePacketSecurity.getOperableTileEntity(
+                            player, world, msg.x, msg.y, msg.z, TileEntityLargeThermalPowerStation.class);
+                    if(tile != null)
+                        tile.setEnabled(msg.enabled);
                 }
             });
             return null;

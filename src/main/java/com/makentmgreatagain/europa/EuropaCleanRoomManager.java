@@ -1102,7 +1102,8 @@ public final class EuropaCleanRoomManager {
 			return true;
 		}
 		if(b == ModBlocks.eeloo_rock || b == ModBlocks.corroded_seabed_rock || b == ModBlocks.acid_silt
-				|| b == ModBlocks.haloniter_rock
+				|| b == ModBlocks.haloniter_rock || b == ModBlocks.eeloo_porous_rock
+				|| b == ModBlocks.ore_gas_hydrate_eeloo || b == ModBlocks.ore_gas_hydrate_eeloo_empty
 				|| b == ModBlocks.silicate_stalactite || b == ModBlocks.eeloo_hbm_ore
 				|| b == ModBlocks.eeloo_hbm_cluster || b == ModBlocks.eeloo_ore_alexandrite
 				|| b == ModBlocks.ore_blue_asbestos || b == ModBlocks.ore_pyrochlore

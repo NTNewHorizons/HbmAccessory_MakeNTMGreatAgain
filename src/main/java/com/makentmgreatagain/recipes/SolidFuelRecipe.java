@@ -100,7 +100,7 @@ public class SolidFuelRecipe extends HeatChemicalRecipe {
 		if(super.matchesSearch(substring)) return true;
 		String needle = substring.toLowerCase(Locale.US);
 		for(Entry entry : this.entries.values()) {
-			if(entry.type.getLocalizedName().toLowerCase(Locale.US).contains(needle)) return true;
+			if(com.hbm.util.i18n.I18nUtil.resolveKey(entry.type.getUnlocalizedName()).toLowerCase(Locale.US).contains(needle)) return true;
 		}
 		return false;
 	}

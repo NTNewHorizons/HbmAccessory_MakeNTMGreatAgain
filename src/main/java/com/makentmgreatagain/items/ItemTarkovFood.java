@@ -1,5 +1,6 @@
 package com.makentmgreatagain.items;
 
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -18,6 +19,7 @@ import net.minecraft.item.EnumAction;
 import net.minecraft.item.EnumRarity;
 import net.minecraft.item.ItemFood;
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.potion.PotionEffect;
 import net.minecraft.util.DamageSource;
 import net.minecraft.util.EnumChatFormatting;
@@ -186,6 +188,37 @@ public class ItemTarkovFood extends ItemFood {
 		return map;
 	}
 
+	/** 1.7.10 的 FoodStats.setFoodSaturationLevel 带 @SideOnly(CLIENT)，服务端必须直接写字段（或 NBT 兜底）。 */
+	private static final Field FOOD_SATURATION_FIELD = findFoodSaturationField();
+
+	private static Field findFoodSaturationField() {
+		for(String name : new String[] { "foodSaturationLevel", "field_75125_b", "b" }) {
+			try {
+				Field f = FoodStats.class.getDeclaredField(name);
+				if(f.getType() == float.class) {
+					f.setAccessible(true);
+					return f;
+				}
+			} catch(Throwable ignored) { }
+		}
+		return null;
+	}
+
+	private static void setFoodSaturationServerSafe(FoodStats stats, float value) {
+		if(stats == null) return;
+		if(FOOD_SATURATION_FIELD != null) {
+			try {
+				FOOD_SATURATION_FIELD.setFloat(stats, value);
+				return;
+			} catch(Throwable ignored) { }
+		}
+		// 反射极端情况下失败时，使用双端均存在的原版 public NBT 接口安全写回
+		NBTTagCompound tag = new NBTTagCompound();
+		stats.writeNBT(tag);
+		tag.setFloat("foodSaturationLevel", value);
+		stats.readNBT(tag);
+	}
+
 	/**
 	 * 父类已经扣了物品、加了饥饿值并放了音效。
 	 *
@@ -206,7 +239,7 @@ public class ItemTarkovFood extends ItemFood {
 			// 酒：饥饿值给 0，靠这里单独补饱和。上限受当前饥饿值约束，和原版 addStats 一致
 			if(this.extraSaturation > 0F) {
 				FoodStats stats = player.getFoodStats();
-				stats.setFoodSaturationLevel(
+				setFoodSaturationServerSafe(stats,
 					Math.min(stats.getSaturationLevel() + this.extraSaturation, (float) stats.getFoodLevel()));
 			}
 

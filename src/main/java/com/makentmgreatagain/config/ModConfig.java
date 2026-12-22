@@ -62,7 +62,7 @@ public final class ModConfig {
      * 配置版本号。<b>改过任何一个 {@code DEF_*} 之后必须 +1</b>，
      * 否则老存档目录里的 worldgen.cfg 还会拿旧值，代码里改了也看不出效果。
      */
-    public static final int CONFIG_VERSION = 13;
+    public static final int CONFIG_VERSION = 14;
 
     // =====================================================================================
     //  默认值（唯一真源）
@@ -484,18 +484,20 @@ public final class ModConfig {
     /** 最小水深（格） */
     public static int deepSeaNoduleMinWaterDepth = DEF_NODULE_MIN_DEPTH;
 
-    // ---- 可燃冰矿层（单片约 9 区块、层高 Y=10~24，跨区块零级联生成） ----
-    public static final boolean DEF_GAS_HYDRATE_ENABLED        = true;
-    public static final int     DEF_GAS_HYDRATE_RICH_SPACING   = 90;
-    public static final int     DEF_GAS_HYDRATE_NORMAL_SPACING = 260;
-    public static final int     DEF_GAS_HYDRATE_RADIUS_MIN     = 24;
-    public static final int     DEF_GAS_HYDRATE_RADIUS_MAX     = 29;
-    public static final int     DEF_GAS_HYDRATE_MIN_Y          = 10;
-    public static final int     DEF_GAS_HYDRATE_MAX_Y          = 24;
+    // ---- 可燃冰矿层（严格限定冰川/冰刺地形，单片约 9 区块、层高 Y=10~24） ----
+    public static final boolean DEF_GAS_HYDRATE_ENABLED           = true;
+    public static final int     DEF_GAS_HYDRATE_ICE_SPIKE_SPACING = 24;
+    public static final int     DEF_GAS_HYDRATE_GLACIER_SPACING   = 54;
+    public static final int     DEF_GAS_HYDRATE_EUROPA_ICE_CHANCE = 80;
+    public static final int     DEF_GAS_HYDRATE_RADIUS_MIN        = 24;
+    public static final int     DEF_GAS_HYDRATE_RADIUS_MAX        = 29;
+    public static final int     DEF_GAS_HYDRATE_MIN_Y             = 10;
+    public static final int     DEF_GAS_HYDRATE_MAX_Y             = 24;
 
     public static boolean gasHydrateWorldgenEnabled = DEF_GAS_HYDRATE_ENABLED;
-    public static int gasHydrateRichSpacing = DEF_GAS_HYDRATE_RICH_SPACING;
-    public static int gasHydrateNormalSpacing = DEF_GAS_HYDRATE_NORMAL_SPACING;
+    public static int gasHydrateIceSpikeSpacing = DEF_GAS_HYDRATE_ICE_SPIKE_SPACING;
+    public static int gasHydrateGlacierSpacing = DEF_GAS_HYDRATE_GLACIER_SPACING;
+    public static int gasHydrateEuropaIceChancePercent = DEF_GAS_HYDRATE_EUROPA_ICE_CHANCE;
     public static int gasHydrateRadiusMin = DEF_GAS_HYDRATE_RADIUS_MIN;
     public static int gasHydrateRadiusMax = DEF_GAS_HYDRATE_RADIUS_MAX;
     public static int gasHydrateMinY = DEF_GAS_HYDRATE_MIN_Y;
@@ -843,11 +845,13 @@ public final class ModConfig {
 
         // ---------------- 10. 可燃冰矿层 ----------------
         gasHydrateWorldgenEnabled = cfgBool(CAT_GAS_HYDRATE, "enableGasHydrateWorldgen", DEF_GAS_HYDRATE_ENABLED,
-                "是否在主世界与欧罗巴地下生成约 9 区块面积、层高 Y=10~24 的大型可燃冰矿床。");
-        gasHydrateRichSpacing = cfgInt(CAT_GAS_HYDRATE, "gasHydrateRichSpacing", DEF_GAS_HYDRATE_RICH_SPACING, 0, 2000,
-                "深海/寒冷/冰雪群系平均每 N 区块生成一个可燃冰矿床（0=禁用，默认 90）。");
-        gasHydrateNormalSpacing = cfgInt(CAT_GAS_HYDRATE, "gasHydrateNormalSpacing", DEF_GAS_HYDRATE_NORMAL_SPACING, 0, 5000,
-                "普通群系平均每 N 区块生成一个可燃冰矿床（0=禁用，默认 260）。");
+                "是否在主世界冰川/冰刺群系与欧罗巴冰川/冰锥地貌下方生成约 9 区块面积、层高 Y=10~24 的大型可燃冰矿床。");
+        gasHydrateIceSpikeSpacing = cfgInt(CAT_GAS_HYDRATE, "gasHydrateIceSpikeSpacing", DEF_GAS_HYDRATE_ICE_SPIKE_SPACING, 0, 2000,
+                "主世界冰刺平原 / 模组冰川群系平均每 N 区块生成一个可燃冰矿床（0=禁用，默认 24）。");
+        gasHydrateGlacierSpacing = cfgInt(CAT_GAS_HYDRATE, "gasHydrateGlacierSpacing", DEF_GAS_HYDRATE_GLACIER_SPACING, 0, 2000,
+                "主世界冰原 / 冰山 / 冻洋群系平均每 N 区块生成一个可燃冰矿床（0=禁用，默认 54）。");
+        gasHydrateEuropaIceChancePercent = cfgInt(CAT_GAS_HYDRATE, "gasHydrateEuropaIceChancePercent", DEF_GAS_HYDRATE_EUROPA_ICE_CHANCE, 0, 100,
+                "欧罗巴每处冰川（浮冰山）或冰岩冰锥蓝洞下方生成可燃冰矿床的概率（%，默认 80）。");
         gasHydrateRadiusMin = cfgInt(CAT_GAS_HYDRATE, "gasHydrateRadiusMin", DEF_GAS_HYDRATE_RADIUS_MIN, 8, 34,
                 "可燃冰矿床水平半径下限（格，默认 24；半径 24~29 对应面积约 9 区块）。");
         gasHydrateRadiusMax = cfgInt(CAT_GAS_HYDRATE, "gasHydrateRadiusMax", DEF_GAS_HYDRATE_RADIUS_MAX, 8, 34,

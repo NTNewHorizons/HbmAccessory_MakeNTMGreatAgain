@@ -43,26 +43,22 @@ public class HelicopterGuardTransformer implements IClassTransformer {
     private static final String LIVING = "net.minecraft.entity.EntityLivingBase";
     private static final String ENTITY = "net.minecraft.entity.Entity";
     private static final String PLAYER = "net.minecraft.entity.player.EntityPlayer";
+    private static final String PLAYER_MP = "net.minecraft.entity.player.EntityPlayerMP";
     private static final String NET_HANDLER = "net.minecraft.network.NetHandlerPlayServer";
     private static final String HOOK = "com/makentmgreatagain/hook/HelicopterGuardHook";
-
-    /** Entity.isDead 的候选字段名：dev(srg/mcp) 与生产(notch)。 */
-    private static final String[] IS_DEAD_NAMES = { "isDead", "field_70128_L", "aa" };
-
-    /** EntityLivingBase.health 的候选字段名：dev(srg/mcp) 与生产(notch)。 */
-    private static final String[] HEALTH_NAMES = { "health", "field_70728_aV", "aV" };
 
     @Override
     public byte[] transform(String name, String transformedName, byte[] basicClass) {
         if (basicClass == null || transformedName == null) return basicClass;
-        boolean living = transformedName.equals(LIVING);
-        boolean entity = transformedName.equals(ENTITY);
-        boolean player = transformedName.equals(PLAYER);
-        boolean net = transformedName.equals(NET_HANDLER);
-        if (!living && !entity && !player && !net) return basicClass;
+        boolean living = transformedName.equals(LIVING) || "sv".equals(name);
+        boolean entity = transformedName.equals(ENTITY) || "sa".equals(name);
+        boolean player = transformedName.equals(PLAYER) || "yz".equals(name);
+        boolean playerMp = transformedName.equals(PLAYER_MP) || "mw".equals(name);
+        boolean net = transformedName.equals(NET_HANDLER) || "nh".equals(name);
+        if (!living && !entity && !player && !playerMp && !net) return basicClass;
 
         try {
-            return patch(basicClass, living, entity, player, net);
+            return patch(basicClass, living, entity, player, playerMp, net);
         } catch (Throwable t) {
             // 兜底：换了 MC 版本 / 映射对不上时放弃补丁，返回原字节码，
             // 而不是让异常冒到 LaunchWrapper 导致启动崩溃。
@@ -72,10 +68,12 @@ public class HelicopterGuardTransformer implements IClassTransformer {
         }
     }
 
-    private byte[] patch(byte[] bytes, boolean living, boolean entity, boolean player, boolean net) {
+    private byte[] patch(byte[] bytes, boolean living, boolean entity, boolean player, boolean playerMp, boolean net) {
         ClassReader reader = new ClassReader(bytes);
         ClassNode node = new ClassNode();
         reader.accept(node, 0);
+
+        boolean notch = isNotchClass(node.name, living, entity, player, playerMp, net);
 
         int count = 0;
         for (MethodNode m : node.methods) {
@@ -86,46 +84,68 @@ public class HelicopterGuardTransformer implements IClassTransformer {
             Type[] args = Type.getArgumentTypes(m.desc);
 
             if (living) {
-                // setHealth(float)：必须同时读写 health 字段，
-                // 否则同形态的 setAbsorptionAmount(float) 等会被误补
+                // setHealth(float)：MC 1.7.10 通过 DataWatcher 槽 6 写入血量（sv/g (F)V）
                 if (args.length == 1 && args[0].getSort() == Type.FLOAT
-                        && touchesHealth(m)) {
-                    insertSetHealthGuard(m);
+                        && matchesSetHealth(m, notch)) {
+                    insertSetHealthGuard(node, m);
                     count++;
                     continue;
                 }
-                // onDeath(DamageSource)：单对象参 + 读 isDead
+                // onDeath(DamageSource)：sv/a (Lro;)V，方法体调用 ForgeHooks.onLivingDeath
                 if (args.length == 1 && args[0].getSort() == Type.OBJECT
-                        && touchesIsDead(m, false)) {
-                    insertDeathGuard(m);
+                        && matchesOnDeath(m, notch)) {
+                    insertDeathGuard(node, m);
                     count++;
                 }
             } else if (entity) {
-                // setDead()：无参 + 写 isDead
-                if (args.length == 0 && touchesIsDead(m, true)) {
-                    insertSetDeadGuard(m);
+                // setDead()：sa/B ()V，写入 Entity.isDead（sa/K:Z）
+                if (args.length == 0 && matchesSetDead(m, notch) && touchesIsDead(m, true, notch)) {
+                    insertSetDeadGuard(node, m);
                     count++;
                 }
             } else if (player) {
-                // setCurrentItemOrArmor(int, ItemStack)：void + (int, 对象) + 写护甲数组
+                // setCurrentItemOrArmor(int, ItemStack)：yz/c (ILadd;)V，写护甲数组
                 if (args.length == 2 && args[0].getSort() == Type.INT
                         && args[1].getSort() == Type.OBJECT
-                        && touchesArmorArray(m)) {
-                    insertArmorGuard(m);
+                        && matchesSetCurrentItemOrArmor(m, notch)
+                        && touchesArmorArray(m, notch)) {
+                    insertArmorGuard(node, m);
+                    count++;
+                    continue;
+                }
+                // EntityPlayer.onDeath(DamageSource)：早于 ForgeHooks.onLivingDeath 下闸
+                if (args.length == 1 && args[0].getSort() == Type.OBJECT
+                        && matchesOnDeath(m, notch)) {
+                    insertDeathGuard(node, m);
+                    count++;
+                    continue;
+                }
+                // EntityPlayer.setDead()：防止拦住 Entity.setDead 后仍误关玩家容器
+                if (args.length == 0 && matchesSetDead(m, notch)) {
+                    insertSetDeadGuard(node, m);
+                    count++;
+                }
+            } else if (playerMp) {
+                // EntityPlayerMP.onDeath(DamageSource) 不调用 super.onDeath，必须单独下闸
+                if (args.length == 1 && args[0].getSort() == Type.OBJECT
+                        && matchesOnDeath(m, notch)) {
+                    insertDeathGuard(node, m);
                     count++;
                 }
             } else {
-                // 服务端网络类：两个目标形态不同，分别定位
-                // kickPlayerFromServer(String)：void + 单 String 参 + 方法体引用 netManager
+                // 服务端网络类 NetHandlerPlayServer：两个目标形态不同，分别定位
+                // kickPlayerFromServer(String)：nh/c (Ljava/lang/String;)V + 引用 S40PacketDisconnect (gs)
                 if (args.length == 1 && args[0].getSort() == Type.OBJECT
                         && args[0].getClassName().equals("java.lang.String")
-                        && referencesDisconnectPacket(m)) {
-                    if (insertKickGuard(m)) count++;
+                        && matchesKickMethod(m, notch)
+                        && referencesDisconnectPacket(m, notch)) {
+                    if (insertKickGuard(node, m, notch)) count++;
                     continue;
                 }
-                // processClickWindow(C0EPacketClickWindow)：void + 单对象参 + 调 slotClick
+                // processClickWindow(C0EPacketClickWindow)：nh/a (Lix;)V + 调用 Container.slotClick (zs/a)
                 if (args.length == 1 && args[0].getSort() == Type.OBJECT
-                        && callsSlotClick(m)) {
+                        && matchesClickWindow(m, notch)
+                        && callsSlotClick(m, notch)) {
                     wrapSelfArmorEdit(m);
                     count++;
                 }
@@ -133,12 +153,17 @@ public class HelicopterGuardTransformer implements IClassTransformer {
         }
 
         if (count == 0) {
-            System.out.println("[MakeNTMGreatAgain] 警告: " + (living ? LIVING : entity ? ENTITY : player ? PLAYER : NET_HANDLER)
+            System.out.println("[MakeNTMGreatAgain] 警告: "
+                    + (living ? LIVING : entity ? ENTITY : player ? PLAYER : playerMp ? PLAYER_MP : NET_HANDLER)
                     + " 未找到可下闸的方法，耐摔合金的对应防护不生效");
             return bytes;
         }
         System.out.println("[MakeNTMGreatAgain] 耐摔合金守卫已加装 " + count + " 处（"
-                + (living ? "setHealth / onDeath" : entity ? "setDead" : player ? "护甲槽写入" : "踢出 / 自身脱甲标记") + "）");
+                + (living ? "EntityLivingBase.setHealth / onDeath"
+                : entity ? "Entity.setDead"
+                : player ? "EntityPlayer.护甲槽写入 / onDeath / setDead"
+                : playerMp ? "EntityPlayerMP.onDeath"
+                : "NetHandlerPlayServer.踢出 / 自身脱甲标记") + "）");
 
         // 只用 COMPUTE_MAXS：COMPUTE_FRAMES 会调 getCommonSuperClass 触发类加载，
         // 在 coremod 阶段（MC 类还没进 LaunchWrapper）会直接 NoClassDefFoundError 崩启动。
@@ -149,132 +174,193 @@ public class HelicopterGuardTransformer implements IClassTransformer {
         return writer.toByteArray();
     }
 
+    private static boolean isNotchClass(String internalName, boolean living, boolean entity,
+            boolean player, boolean playerMp, boolean net) {
+        if (living) return "sv".equals(internalName);
+        if (entity) return "sa".equals(internalName);
+        if (player) return "yz".equals(internalName);
+        if (playerMp) return "mw".equals(internalName);
+        if (net) return "nh".equals(internalName);
+        return false;
+    }
+
     /**
-     * 方法体里有没有读写 {@code health} 字段 —— setHealth 的可靠特征。
-     *
-     * <p>只按「void + 单 float 参」定位是不够的：{@code setAbsorptionAmount(float)}
-     * 等方法形态完全一样，误补上去会改变无关行为。加上这条字段判据才唯一。</p>
+     * 定位 {@code EntityLivingBase.setHealth(float)}：
+     * MC 1.7.10 中血量存放在 {@code DataWatcher} 槽位 6（通过 {@code BIPUSH 6} 与 {@code Float.valueOf} 写入），
+     * 并非类字段；同时核对方法名（Notch {@code g} / SRG {@code func_70606_j} / MCP {@code setHealth}）与方法体特征。
      */
-    private static boolean touchesHealth(MethodNode m) {
+    private static boolean matchesSetHealth(MethodNode m, boolean notch) {
+        if (notch) {
+            if (!"g".equals(m.name)) return false;
+        } else {
+            if (!"setHealth".equals(m.name) && !"func_70606_j".equals(m.name)) return false;
+        }
+        boolean sawSlot6 = false;
+        boolean sawFloatBox = false;
         for (AbstractInsnNode insn = m.instructions.getFirst(); insn != null; insn = insn.getNext()) {
-            int op = insn.getOpcode();
-            if (op != Opcodes.PUTFIELD && op != Opcodes.GETFIELD) continue;
-            FieldInsnNode f = (FieldInsnNode) insn;
-            if (!f.desc.equals("F")) continue;
-            for (String candidate : HEALTH_NAMES) {
-                if (f.name.equals(candidate)) return true;
+            if (insn.getOpcode() == Opcodes.BIPUSH && insn instanceof IntInsnNode
+                    && ((IntInsnNode) insn).operand == 6) {
+                sawSlot6 = true;
+            } else if (insn.getOpcode() == Opcodes.INVOKESTATIC && insn instanceof MethodInsnNode) {
+                MethodInsnNode mi = (MethodInsnNode) insn;
+                if ("java/lang/Float".equals(mi.owner) && "valueOf".equals(mi.name)
+                        && "(F)Ljava/lang/Float;".equals(mi.desc)) {
+                    sawFloatBox = true;
+                }
+            }
+        }
+        return sawSlot6 && sawFloatBox;
+    }
+
+    /** 定位 {@code onDeath(DamageSource)}：兼容 MCP / SRG / Notch，并验证调用 {@code ForgeHooks.onLivingDeath}。 */
+    private static boolean matchesOnDeath(MethodNode m, boolean notch) {
+        if (notch) {
+            if (!"a".equals(m.name) || !"(Lro;)V".equals(m.desc)) return false;
+        } else {
+            if ((!"onDeath".equals(m.name) && !"func_70645_a".equals(m.name))
+                    || !"(Lnet/minecraft/util/DamageSource;)V".equals(m.desc)) {
+                return false;
+            }
+        }
+        for (AbstractInsnNode insn = m.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+            if (insn.getOpcode() == Opcodes.INVOKESTATIC && insn instanceof MethodInsnNode) {
+                MethodInsnNode mi = (MethodInsnNode) insn;
+                if ("net/minecraftforge/common/ForgeHooks".equals(mi.owner)
+                        && "onLivingDeath".equals(mi.name)) {
+                    return true;
+                }
             }
         }
         return false;
     }
 
+    /** 定位 {@code setDead()}（Notch {@code B} / SRG {@code func_70106_y} / MCP {@code setDead}）。 */
+    private static boolean matchesSetDead(MethodNode m, boolean notch) {
+        return notch ? "B".equals(m.name)
+                : ("setDead".equals(m.name) || "func_70106_y".equals(m.name));
+    }
+
     /**
-     * 方法体里有没有对 {@code isDead} 字段的访问。
-     *
-     * @param write true 只认写入（PUTFIELD，setDead 的特征），false 只认读取（GETFIELD，onDeath 的特征）
+     * 方法体里有没有对 {@code Entity.isDead} 字段的访问（Notch {@code K} / SRG {@code field_70128_L} / MCP {@code isDead}）。
      */
-    private static boolean touchesIsDead(MethodNode m, boolean write) {
+    private static boolean touchesIsDead(MethodNode m, boolean write, boolean notch) {
         int opcode = write ? Opcodes.PUTFIELD : Opcodes.GETFIELD;
         for (AbstractInsnNode insn = m.instructions.getFirst(); insn != null; insn = insn.getNext()) {
             if (insn.getOpcode() != opcode) continue;
             FieldInsnNode f = (FieldInsnNode) insn;
-            if (f.desc.equals("Z")) {
-                for (String candidate : IS_DEAD_NAMES) {
-                    if (f.name.equals(candidate)) return true;
-                }
+            if (!"Z".equals(f.desc)) continue;
+            if (notch) {
+                if ("K".equals(f.name)) return true;
+            } else {
+                if ("isDead".equals(f.name) || "field_70128_L".equals(f.name)) return true;
             }
         }
         return false;
     }
 
     /** setHealth 入口：if (!HelicopterGuardHook.allowSetHealth(this, newHealth)) return; */
-    private static void insertSetHealthGuard(MethodNode m) {
+    private static void insertSetHealthGuard(ClassNode node, MethodNode m) {
         InsnList ins = new InsnList();
         ins.add(new VarInsnNode(Opcodes.ALOAD, 0));                  // this
         ins.add(new VarInsnNode(Opcodes.FLOAD, 1));                  // 新血量
         ins.add(new MethodInsnNode(Opcodes.INVOKESTATIC, HOOK,
                 "allowSetHealth", "(Ljava/lang/Object;F)Z", false));
-        addSkipReturn(m, ins);
+        addSkipReturn(node, m, ins);
     }
 
     /** onDeath 入口：if (!HelicopterGuardHook.allowDeath(this, source)) return; */
-    private static void insertDeathGuard(MethodNode m) {
+    private static void insertDeathGuard(ClassNode node, MethodNode m) {
         InsnList ins = new InsnList();
         ins.add(new VarInsnNode(Opcodes.ALOAD, 0));                  // this
         ins.add(new VarInsnNode(Opcodes.ALOAD, 1));                  // DamageSource
         ins.add(new MethodInsnNode(Opcodes.INVOKESTATIC, HOOK,
                 "allowDeath", "(Ljava/lang/Object;Ljava/lang/Object;)Z", false));
-        addSkipReturn(m, ins);
+        addSkipReturn(node, m, ins);
     }
 
     /** setDead 入口：if (!HelicopterGuardHook.allowSetDead(this)) return; */
-    private static void insertSetDeadGuard(MethodNode m) {
+    private static void insertSetDeadGuard(ClassNode node, MethodNode m) {
         InsnList ins = new InsnList();
         ins.add(new VarInsnNode(Opcodes.ALOAD, 0));                  // this
         ins.add(new MethodInsnNode(Opcodes.INVOKESTATIC, HOOK,
                 "allowSetDead", "(Ljava/lang/Object;)Z", false));
-        addSkipReturn(m, ins);
+        addSkipReturn(node, m, ins);
     }
 
-    // ---------------- 新增目标的定位判据 ----------------
+    // ---------------- 护甲槽写入 / 防踢出 / 自身脱甲临界区 ----------------
 
-    /** EntityPlayer.inventory.armorInventory 的候选字段名（dev 与 notch）。 */
-    private static final String[] ARMOR_ARRAY_NAMES = { "armorInventory", "field_70460_b", "b" };
+    private static boolean matchesSetCurrentItemOrArmor(MethodNode m, boolean notch) {
+        if (notch) {
+            return "c".equals(m.name) && "(ILadd;)V".equals(m.desc);
+        }
+        return ("setCurrentItemOrArmor".equals(m.name) || "func_70062_b".equals(m.name))
+                && "(ILnet/minecraft/item/ItemStack;)V".equals(m.desc);
+    }
 
     /**
      * 方法体里有没有写护甲数组（AASTORE 到 armorInventory）——
      * {@code setCurrentItemOrArmor} 的可靠特征，把同形态的其它双参方法排除掉。
      */
-    private static boolean touchesArmorArray(MethodNode m) {
+    private static boolean touchesArmorArray(MethodNode m, boolean notch) {
         boolean sawArrayStore = false;
-        boolean sawItemStackArray = false;
+        boolean sawArmorField = false;
+        String stackArrDesc = notch ? "[Ladd;" : "[Lnet/minecraft/item/ItemStack;";
         for (AbstractInsnNode insn = m.instructions.getFirst(); insn != null; insn = insn.getNext()) {
             if (insn.getOpcode() == Opcodes.AASTORE) sawArrayStore = true;
             if (insn.getOpcode() == Opcodes.GETFIELD) {
                 FieldInsnNode f = (FieldInsnNode) insn;
-                // 描述符比字段名可靠：ItemStack[] 在 dev 与生产两侧一致，字段名会变
-                if (f.desc.equals("[Lnet/minecraft/item/ItemStack;")) sawItemStackArray = true;
-                for (String candidate : ARMOR_ARRAY_NAMES) {
-                    if (f.name.equals(candidate)) return true;
+                if (!stackArrDesc.equals(f.desc)) continue;
+                if (notch) {
+                    if ("b".equals(f.name)) sawArmorField = true;
+                } else {
+                    if ("armorInventory".equals(f.name) || "field_70460_b".equals(f.name)) sawArmorField = true;
                 }
             }
         }
-        // 字段名对不上时（换了映射）退一步：必须同时「写对象数组」且「读 ItemStack[] 字段」。
-        // 单看 AASTORE 会把任何写数组的同形态方法误补上去。
-        return sawArrayStore && sawItemStackArray;
+        return sawArrayStore && sawArmorField;
+    }
+
+    private static boolean matchesKickMethod(MethodNode m, boolean notch) {
+        return notch ? "c".equals(m.name)
+                : ("kickPlayerFromServer".equals(m.name) || "func_147360_c".equals(m.name));
     }
 
     /**
-     * 方法体里有没有引用断连包 {@code S40PacketDisconnect} ——
-     * {@code kickPlayerFromServer} 的可靠特征（它就是发这个包再关通道）。
-     *
-     * <p>按类名的<b>简单名</b>匹配，不写死包路径：dev 与生产的方法名不同，
-     * 但这个 MC 类名两侧一致。</p>
+     * 方法体里有没有引用断连包 {@code S40PacketDisconnect}（Notch 为 {@code gs}）——
+     * {@code kickPlayerFromServer} 的可靠特征。
      */
-    private static boolean referencesDisconnectPacket(MethodNode m) {
+    private static boolean referencesDisconnectPacket(MethodNode m, boolean notch) {
         for (AbstractInsnNode insn = m.instructions.getFirst(); insn != null; insn = insn.getNext()) {
-            if (insn.getOpcode() != Opcodes.NEW && insn.getOpcode() != Opcodes.INVOKESPECIAL) continue;
-            TypeInsnNode t = insn instanceof TypeInsnNode ? (TypeInsnNode) insn : null;
-            if (t != null && t.desc.endsWith("S40PacketDisconnect")) return true;
-            if (insn instanceof MethodInsnNode) {
-                MethodInsnNode mi = (MethodInsnNode) insn;
-                if (mi.owner.endsWith("S40PacketDisconnect")) return true;
+            if (insn.getOpcode() == Opcodes.NEW && insn instanceof TypeInsnNode) {
+                String desc = ((TypeInsnNode) insn).desc;
+                if (notch ? "gs".equals(desc) : desc.endsWith("S40PacketDisconnect")) return true;
+            } else if (insn.getOpcode() == Opcodes.INVOKESPECIAL && insn instanceof MethodInsnNode) {
+                String owner = ((MethodInsnNode) insn).owner;
+                if (notch ? "gs".equals(owner) : owner.endsWith("S40PacketDisconnect")) return true;
             }
         }
         return false;
     }
 
+    private static boolean matchesClickWindow(MethodNode m, boolean notch) {
+        if (notch) {
+            return "a".equals(m.name) && "(Lix;)V".equals(m.desc);
+        }
+        return "processClickWindow".equals(m.name) || "func_147351_a".equals(m.name);
+    }
+
     /**
-     * 方法体里有没有调 {@code Container.slotClick} ——
-     * {@code processClickWindow} 的可靠特征（玩家点容器一定走它）。
-     *
-     * <p>方法名 dev 是 {@code slotClick}、生产是 {@code func_75144_a}，两种都接受。</p>
+     * 方法体里有没有调 {@code Container.slotClick}（Notch {@code zs/a (IIILyz;)Ladd;}，SRG {@code func_75144_a}，MCP {@code slotClick}）。
      */
-    private static boolean callsSlotClick(MethodNode m) {
+    private static boolean callsSlotClick(MethodNode m, boolean notch) {
         for (AbstractInsnNode insn = m.instructions.getFirst(); insn != null; insn = insn.getNext()) {
             if (!(insn instanceof MethodInsnNode)) continue;
             MethodInsnNode mi = (MethodInsnNode) insn;
-            if (mi.name.equals("slotClick") || mi.name.equals("func_75144_a")) return true;
+            if (notch) {
+                if ("zs".equals(mi.owner) && "a".equals(mi.name) && "(IIILyz;)Ladd;".equals(mi.desc)) return true;
+            } else {
+                if ("slotClick".equals(mi.name) || "func_75144_a".equals(mi.name)) return true;
+            }
         }
         return false;
     }
@@ -282,50 +368,43 @@ public class HelicopterGuardTransformer implements IClassTransformer {
     // ---------------- 新增目标的插桩 ----------------
 
     /** setCurrentItemOrArmor 入口：if (!allowArmorSlotWrite(this, slot)) return; */
-    private static void insertArmorGuard(MethodNode m) {
+    private static void insertArmorGuard(ClassNode node, MethodNode m) {
         InsnList ins = new InsnList();
         ins.add(new VarInsnNode(Opcodes.ALOAD, 0));                  // this
         ins.add(new VarInsnNode(Opcodes.ILOAD, 1));                  // 槽号
         ins.add(new MethodInsnNode(Opcodes.INVOKESTATIC, HOOK,
                 "allowArmorSlotWrite", "(Ljava/lang/Object;I)Z", false));
-        addSkipReturn(m, ins);
+        addSkipReturn(node, m, ins);
     }
 
     /**
      * kickPlayerFromServer 入口：if (!allowKick(this.&lt;玩家字段&gt;)) return;
      *
-     * <p><b>字段名不能写死</b>：{@code playerEntity} 在生产环境是 notch 名，
-     * 写死会让补丁在整合包里 {@code NoSuchFieldError} 直接崩网络线程。
-     * 这里从本方法体里已有的 GETFIELD 指令中找出「类型为 EntityPlayerMP」的那个字段，
-     * 用它真实的 name + desc 生成指令，dev 与生产两侧都成立。</p>
-     *
-     * <p>找不到就跳过这个方法（宁可不补，不能补错）。</p>
+     * <p>{@code kickPlayerFromServer} 自身字节码里并不读 {@code this.playerEntity}（而是由匿名回调类读），
+     * 因此必须从 {@link ClassNode#fields} 按字段类型查找 {@code EntityPlayerMP} 字段（Notch {@code Lmw;}，
+     * MCP/SRG {@code Lnet/minecraft/entity/player/EntityPlayerMP;}）。</p>
      */
-    private static boolean insertKickGuard(MethodNode m) {
-        FieldInsnNode playerField = findPlayerField(m);
+    private static boolean insertKickGuard(ClassNode node, MethodNode m, boolean notch) {
+        FieldNode playerField = findPlayerField(node, notch);
         if (playerField == null) return false;
 
         InsnList ins = new InsnList();
         ins.add(new VarInsnNode(Opcodes.ALOAD, 0));                  // this (NetHandlerPlayServer)
         ins.add(new FieldInsnNode(Opcodes.GETFIELD,
-                playerField.owner, playerField.name, playerField.desc));
+                node.name, playerField.name, playerField.desc));
         ins.add(new MethodInsnNode(Opcodes.INVOKESTATIC, HOOK,
                 "allowKick", "(Ljava/lang/Object;)Z", false));
-        addSkipReturn(m, ins);
+        addSkipReturn(node, m, ins);
         return true;
     }
 
-    /**
-     * 从方法体里找出读取「EntityPlayerMP 字段」的那条 GETFIELD。
-     *
-     * <p>{@code kickPlayerFromServer} 自己就多次读 {@code this.playerEntity}，
-     * 所以这条指令一定存在，且带着当前环境下真实的字段名与描述符。</p>
-     */
-    private static FieldInsnNode findPlayerField(MethodNode m) {
-        for (AbstractInsnNode insn = m.instructions.getFirst(); insn != null; insn = insn.getNext()) {
-            if (insn.getOpcode() != Opcodes.GETFIELD) continue;
-            FieldInsnNode f = (FieldInsnNode) insn;
-            if (f.desc.equals("Lnet/minecraft/entity/player/EntityPlayerMP;")) return f;
+    /** 从 {@code NetHandlerPlayServer} 的类字段表找出类型为 {@code EntityPlayerMP} 的字段。 */
+    private static FieldNode findPlayerField(ClassNode node, boolean notch) {
+        String expectedDesc = notch ? "Lmw;" : "Lnet/minecraft/entity/player/EntityPlayerMP;";
+        if (node.fields == null) return null;
+        for (FieldNode f : node.fields) {
+            if ((f.access & Opcodes.ACC_STATIC) != 0) continue;
+            if (expectedDesc.equals(f.desc)) return f;
         }
         return null;
     }
@@ -345,13 +424,7 @@ public class HelicopterGuardTransformer implements IClassTransformer {
                 "endSelfArmorEdit", "()V", false));
         head.add(new MethodInsnNode(Opcodes.INVOKESTATIC, HOOK,
                 "beginSelfArmorEdit", "()V", false));
-
-        AbstractInsnNode first = m.instructions.getFirst();
-        while (first != null && (first instanceof LabelNode || first instanceof LineNumberNode)) {
-            first = first.getNext();
-        }
-        if (first == null) return;
-        m.instructions.insertBefore(first, head);
+        m.instructions.insert(head);
 
         // 每个 RETURN 前清标记（正常返回路径全覆盖）
         for (AbstractInsnNode insn = m.instructions.getFirst(); insn != null; insn = insn.getNext()) {
@@ -363,27 +436,34 @@ public class HelicopterGuardTransformer implements IClassTransformer {
         }
     }
 
+    private static boolean hasLeadingFrame(AbstractInsnNode start) {
+        for (AbstractInsnNode n = start; n != null; n = n.getNext()) {
+            if (n instanceof LabelNode || n instanceof LineNumberNode) continue;
+            return n instanceof FrameNode;
+        }
+        return false;
+    }
+
     /**
      * 把「闸门不放行就裸 RETURN」插到方法最前面。
      *
-     * <p>三个目标方法都是 void，直接 RETURN 等于「这次调用什么都没发生」。
+     * <p>目标方法都是 void，直接 RETURN 等于「这次调用什么都没发生」。
      * 必须用 IFNE：放行（非 0）才跳过 RETURN 继续执行原逻辑；写成 IFEQ 会把判据反掉。</p>
      */
-    private static void addSkipReturn(MethodNode m, InsnList ins) {
-        AbstractInsnNode first = m.instructions.getFirst();
-        while (first != null && (first instanceof LabelNode || first instanceof LineNumberNode)) {
-            first = first.getNext();
-        }
-        if (first == null) return;
+    private static void addSkipReturn(ClassNode node, MethodNode m, InsnList ins) {
+        AbstractInsnNode origFirst = m.instructions.getFirst();
+        if (origFirst == null) return;
 
         LabelNode cont = new LabelNode();
         ins.add(new JumpInsnNode(Opcodes.IFNE, cont));
         ins.add(new InsnNode(Opcodes.RETURN));
         ins.add(cont);
         // 跳转目标帧 = 方法入口帧（局部变量未变、栈为空）。
-        // 没用 COMPUTE_FRAMES，这一帧必须手动补，否则生产环境 VerifyError。
-        ins.add(new FrameNode(Opcodes.F_SAME, 0, null, 0, null));
+        // 没用 COMPUTE_FRAMES，这一帧必须手动补，否则生产环境 VerifyError；若原始首条指令已有帧则不重复插入。
+        if ((node.version & 0xFFFF) >= Opcodes.V1_6 && !hasLeadingFrame(origFirst)) {
+            ins.add(new FrameNode(Opcodes.F_SAME, 0, null, 0, null));
+        }
 
-        m.instructions.insertBefore(first, ins);
+        m.instructions.insert(ins);
     }
 }

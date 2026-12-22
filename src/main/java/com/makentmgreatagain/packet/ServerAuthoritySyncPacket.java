@@ -14,6 +14,7 @@ import cpw.mods.fml.common.network.ByteBufUtils;
 import cpw.mods.fml.common.network.simpleimpl.IMessage;
 import cpw.mods.fml.common.network.simpleimpl.IMessageHandler;
 import cpw.mods.fml.common.network.simpleimpl.MessageContext;
+import cpw.mods.fml.relauncher.Side;
 import io.netty.buffer.ByteBuf;
 
 /**
@@ -125,24 +126,42 @@ public class ServerAuthoritySyncPacket implements IMessage {
 	public static class Handler implements IMessageHandler<ServerAuthoritySyncPacket, IMessage> {
 		@Override
 		public IMessage onMessage(ServerAuthoritySyncPacket message, MessageContext ctx) {
-			if(message == null) return null;
-			// 单人/局域网房主客户端与服务端共享同一 JVM 静态配置，无需覆盖与重建
-			if(MakeNTMGreatAgain.proxy != null && MakeNTMGreatAgain.proxy.isIntegratedServerRunning()) {
-				return null;
-			}
-			RecipeSyncFallbackHook.applyRemoteAuthority(
-					message.longProcessMode,
-					message.structureSunsetSixTestMode,
-					message.structureSunsetSixTestBaseY,
-					message.hotGasResistanceKappa,
-					message.hotGasTurbineRatedBackpressureKPa,
-					message.hotGasTurbineCutoffBackpressureKPa,
-					message.hotGasHrsgZetaHx,
-					message.enable528,
-					message.enable528PressurizedRecipes,
-					message.enableExpensiveMode,
-					message.ledgerForceUpgrade,
-					message.ledgerDisabled);
+			if(ctx.side != Side.CLIENT || message == null || MakeNTMGreatAgain.proxy == null) return null;
+			final boolean longProcessMode = message.longProcessMode;
+			final boolean sunsetTestMode = message.structureSunsetSixTestMode;
+			final int sunsetTestBaseY = message.structureSunsetSixTestBaseY;
+			final double hotGasKappa = message.hotGasResistanceKappa;
+			final double hotGasRatedKPa = message.hotGasTurbineRatedBackpressureKPa;
+			final double hotGasCutoffKPa = message.hotGasTurbineCutoffBackpressureKPa;
+			final double hotGasZetaHx = message.hotGasHrsgZetaHx;
+			final boolean enable528 = message.enable528;
+			final boolean enable528Pressurized = message.enable528PressurizedRecipes;
+			final boolean enableExpensive = message.enableExpensiveMode;
+			final boolean ledgerForceUpgrade = message.ledgerForceUpgrade;
+			final List<String> ledgerDisabledCopy = message.ledgerDisabled == null
+					? null : new ArrayList<String>(message.ledgerDisabled);
+			MakeNTMGreatAgain.proxy.scheduleClientTask(new Runnable() {
+				@Override
+				public void run() {
+					// 单人/局域网房主客户端与服务端共享同一 JVM 静态配置，无需覆盖与重建
+					if(MakeNTMGreatAgain.proxy.isIntegratedServerRunning()) {
+						return;
+					}
+					RecipeSyncFallbackHook.applyRemoteAuthority(
+							longProcessMode,
+							sunsetTestMode,
+							sunsetTestBaseY,
+							hotGasKappa,
+							hotGasRatedKPa,
+							hotGasCutoffKPa,
+							hotGasZetaHx,
+							enable528,
+							enable528Pressurized,
+							enableExpensive,
+							ledgerForceUpgrade,
+							ledgerDisabledCopy);
+				}
+			});
 			return null;
 		}
 	}

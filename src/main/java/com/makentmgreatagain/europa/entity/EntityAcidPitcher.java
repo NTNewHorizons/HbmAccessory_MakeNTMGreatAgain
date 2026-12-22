@@ -357,6 +357,7 @@ public class EntityAcidPitcher extends EntityMob implements IVomitResistant {
 	protected void updateEntityActionState() {}
 
 	@Override
+	@cpw.mods.fml.relauncher.SideOnly(cpw.mods.fml.relauncher.Side.CLIENT)
 	public void setPositionAndRotation2(double x, double y, double z, float yaw, float pitch, int steps) {
 		this.setPosition(x, y, z);
 		if(!this.yawInitialized) {

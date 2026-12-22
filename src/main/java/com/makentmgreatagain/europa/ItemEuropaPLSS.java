@@ -200,6 +200,7 @@ public class ItemEuropaPLSS extends ItemArmorMod implements IFillableItem {
 	}
 
 	@Override
+	@SideOnly(Side.CLIENT)
 	@SuppressWarnings({ "rawtypes", "unchecked" })
 	public void addDesc(List list, ItemStack stack, ItemStack armor) {
 		int oxy = getOxygen(stack);

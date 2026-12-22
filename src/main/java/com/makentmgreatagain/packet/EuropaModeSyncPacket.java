@@ -1,10 +1,12 @@
 package com.makentmgreatagain.packet;
 
+import com.makentmgreatagain.MakeNTMGreatAgain;
 import com.makentmgreatagain.europa.EuropaSaveRecipeController;
 
 import cpw.mods.fml.common.network.simpleimpl.IMessage;
 import cpw.mods.fml.common.network.simpleimpl.IMessageHandler;
 import cpw.mods.fml.common.network.simpleimpl.MessageContext;
+import cpw.mods.fml.relauncher.Side;
 import io.netty.buffer.ByteBuf;
 
 /**
@@ -34,8 +36,14 @@ public class EuropaModeSyncPacket implements IMessage {
 	public static class Handler implements IMessageHandler<EuropaModeSyncPacket, IMessage> {
 		@Override
 		public IMessage onMessage(EuropaModeSyncPacket message, MessageContext ctx) {
-			if(message != null) {
-				EuropaSaveRecipeController.setActive(message.europaSave);
+			if(ctx.side == Side.CLIENT && message != null && MakeNTMGreatAgain.proxy != null) {
+				final boolean europaSave = message.europaSave;
+				MakeNTMGreatAgain.proxy.scheduleClientTask(new Runnable() {
+					@Override
+					public void run() {
+						EuropaSaveRecipeController.setActive(europaSave);
+					}
+				});
 			}
 			return null;
 		}

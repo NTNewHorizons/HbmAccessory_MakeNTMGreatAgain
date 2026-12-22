@@ -95,7 +95,7 @@ public class MergedHeatRecipe extends HeatChemicalRecipe {
 		if(inputFluid != null) {
 			for(FluidStack fluid : inputFluid) {
 				if(fluid == null || fluid.type == null) continue;
-				lines.add(EnumChatFormatting.BLUE + "" + fluid.fill + "mB " + fluid.type.getLocalizedName()
+				lines.add(EnumChatFormatting.BLUE + "" + fluid.fill + "mB " + I18nUtil.resolveKey(fluid.type.getUnlocalizedName())
 						+ pressurePart(fluid));
 			}
 		}
@@ -113,7 +113,7 @@ public class MergedHeatRecipe extends HeatChemicalRecipe {
 		if(outputFluid != null) {
 			for(FluidStack fluid : outputFluid) {
 				if(fluid == null || fluid.type == null) continue;
-				lines.add(EnumChatFormatting.BLUE + "" + fluid.fill + "mB " + fluid.type.getLocalizedName()
+				lines.add(EnumChatFormatting.BLUE + "" + fluid.fill + "mB " + I18nUtil.resolveKey(fluid.type.getUnlocalizedName())
 						+ pressurePart(fluid));
 			}
 		}

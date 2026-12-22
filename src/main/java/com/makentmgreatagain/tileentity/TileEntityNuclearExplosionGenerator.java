@@ -235,8 +235,10 @@ public class TileEntityNuclearExplosionGenerator extends TileEntityMachineBase
 		}
 
 		// 拆方块时靠这张表找正在充能的机器
-		if(this.running) RUNNING.add(this);
-		else RUNNING.remove(this);
+		synchronized(RUNNING) {
+			if(this.running) RUNNING.add(this);
+			else RUNNING.remove(this);
+		}
 
 		// 充能期间覆层被取走：和拆机器一样直接按装药核爆
 		if(this.running && this.slots[SLOT_COATING] == null) {
@@ -339,26 +341,30 @@ public class TileEntityNuclearExplosionGenerator extends TileEntityMachineBase
 	 */
 	public static void onAnyBlockBroken(World world, int x, int y, int z) {
 
-		if(world == null || world.isRemote || RUNNING.isEmpty()) return;
+		if(world == null || world.isRemote) return;
 
 		TileEntityNuclearExplosionGenerator hit = null;
 		int best = Integer.MAX_VALUE;
 
-		for(TileEntityNuclearExplosionGenerator te : RUNNING) {
+		synchronized(RUNNING) {
+			if(RUNNING.isEmpty()) return;
 
-			if(te.worldObj != world) continue;
+			for(TileEntityNuclearExplosionGenerator te : RUNNING) {
 
-			// 结构 15×15×19，四周 ±7、高 19，留一格余量
-			int dx = te.xCoord - x;
-			int dy = y - te.yCoord;
-			int dz = te.zCoord - z;
+				if(te == null || te.isInvalid() || te.worldObj != world) continue;
 
-			if(Math.abs(dx) > 9 || Math.abs(dz) > 9 || dy < -1 || dy > 20) continue;
+				// 结构 15×15×19，四周 ±7、高 19，留一格余量
+				int dx = te.xCoord - x;
+				int dy = y - te.yCoord;
+				int dz = te.zCoord - z;
 
-			int dist = dx * dx + dy * dy + dz * dz;
-			if(dist < best) {
-				best = dist;
-				hit = te;
+				if(Math.abs(dx) > 9 || Math.abs(dz) > 9 || dy < -1 || dy > 20) continue;
+
+				int dist = dx * dx + dy * dy + dz * dz;
+				if(dist < best) {
+					best = dist;
+					hit = te;
+				}
 			}
 		}
 
@@ -375,7 +381,9 @@ public class TileEntityNuclearExplosionGenerator extends TileEntityMachineBase
 
 		if(this.worldObj == null || this.worldObj.isRemote) return;
 
-		RUNNING.remove(this);
+		synchronized(RUNNING) {
+			RUNNING.remove(this);
+		}
 
 		// 引爆前先把 running 清掉：爆炸拆结构时 breakBlock 会再进来，看到 running=false 就直接返回，
 		// 不需要一个会永久卡住的 detonated 标记（以前用标记，只要拆机时机器是空闲的，这个 TE 就永远炸不了了）
@@ -556,7 +564,9 @@ public class TileEntityNuclearExplosionGenerator extends TileEntityMachineBase
 
 		this.running = true;
 		this.progress = 0;
-		RUNNING.add(this);
+		synchronized(RUNNING) {
+			RUNNING.add(this);
+		}
 		this.markDirty();
 		this.networkPackNT(64);
 
@@ -589,7 +599,9 @@ public class TileEntityNuclearExplosionGenerator extends TileEntityMachineBase
 
 		this.running = false;
 		this.progress = 0;
-		RUNNING.remove(this);
+		synchronized(RUNNING) {
+			RUNNING.remove(this);
+		}
 		// 自动模式的话，取消之后冷却一结束就会重开（无人工延迟）
 		this.autoDelay = AUTO_DELAY;
 		this.markDirty();
@@ -717,7 +729,21 @@ public class TileEntityNuclearExplosionGenerator extends TileEntityMachineBase
 	@Override
 	public void invalidate() {
 		super.invalidate();
-		RUNNING.remove(this);
+		if(this.worldObj == null || !this.worldObj.isRemote) {
+			synchronized(RUNNING) {
+				RUNNING.remove(this);
+			}
+		}
+	}
+
+	@Override
+	public void onChunkUnload() {
+		super.onChunkUnload();
+		if(this.worldObj == null || !this.worldObj.isRemote) {
+			synchronized(RUNNING) {
+				RUNNING.remove(this);
+			}
+		}
 	}
 
 	/* ---- 电力：既能收也能送 ---- */

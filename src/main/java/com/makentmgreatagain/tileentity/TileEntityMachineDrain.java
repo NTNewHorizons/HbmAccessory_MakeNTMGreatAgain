@@ -377,7 +377,11 @@ public class TileEntityMachineDrain extends TileEntityLoadedBase implements IFlu
 
 	@Override
 	public boolean hasPermission(EntityPlayer player) {
-		return this.worldObj != null
+		return player != null
+				&& !this.isInvalid()
+				&& this.worldObj != null
+				&& player.worldObj == this.worldObj
+				&& this.worldObj.blockExists(this.xCoord, this.yCoord, this.zCoord)
 				&& this.worldObj.getTileEntity(this.xCoord, this.yCoord, this.zCoord) == this
 				&& player.getDistanceSq(this.xCoord + 0.5D, this.yCoord + 0.5D, this.zCoord + 0.5D) <= 64.0D;
 	}

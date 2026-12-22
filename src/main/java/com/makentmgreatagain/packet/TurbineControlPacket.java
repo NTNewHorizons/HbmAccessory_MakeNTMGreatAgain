@@ -51,10 +51,9 @@ public class TurbineControlPacket implements IMessage {
 				public void run() {
 					World world = player.worldObj;
 					if(world == null) return;
-					TileEntity te = world.getTileEntity(msg.x, msg.y, msg.z);
-					if(te instanceof TileEntityIndustrialGasTurbine
-							&& MachinePacketSecurity.canOperate(player, te)) {
-						TileEntityIndustrialGasTurbine t = (TileEntityIndustrialGasTurbine) te;
+					TileEntityIndustrialGasTurbine t = MachinePacketSecurity.getOperableTileEntity(
+							player, world, msg.x, msg.y, msg.z, TileEntityIndustrialGasTurbine.class);
+					if(t != null) {
 						if(msg.kind == 0) t.trySetRunning(msg.value != 0);
 						else if(msg.kind == 1) {
 							t.setAutoThrottle(false);

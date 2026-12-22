@@ -127,6 +127,10 @@ public class BrewDrunkHandler {
 			return player.isPotionActive(pot);
 		}
 		if(player.worldObj.isRemote) {
+			if(com.makentmgreatagain.MakeNTMGreatAgain.proxy == null
+					|| !com.makentmgreatagain.MakeNTMGreatAgain.proxy.isLocalPlayer(player)) {
+				return false;
+			}
 			return (clientActiveMask & (1 << syncBit)) != 0;
 		}
 		String key = getTimerKeyForBit(syncBit);

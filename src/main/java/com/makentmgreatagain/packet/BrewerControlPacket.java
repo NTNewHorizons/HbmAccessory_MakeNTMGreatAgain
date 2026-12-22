@@ -61,9 +61,10 @@ public class BrewerControlPacket implements IMessage {
 				public void run() {
 					World world = player.worldObj;
 					if(world == null) return;
-					TileEntity te = world.getTileEntity(msg.x, msg.y, msg.z);
-					if(te instanceof TileEntityIndustrialBrewer && MachinePacketSecurity.canOperate(player, te)) {
-						((TileEntityIndustrialBrewer) te).setDial(msg.dial, msg.state, player.getCommandSenderName());
+					TileEntityIndustrialBrewer te = MachinePacketSecurity.getOperableTileEntity(
+							player, world, msg.x, msg.y, msg.z, TileEntityIndustrialBrewer.class);
+					if(te != null) {
+						te.setDial(msg.dial, msg.state, player.getCommandSenderName());
 					}
 				}
 			});

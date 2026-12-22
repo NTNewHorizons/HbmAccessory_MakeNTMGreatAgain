@@ -291,10 +291,10 @@ public class TileEntityXenFluidTransceiver extends TileEntityMachineBase
 			updatePeerStats();
 		}
 
-		// 5. 网络同步节流：有操作/连接变化立即发包，传输中每 2 tick，纯待机每 20 tick
+		// 5. 网络同步节流：有操作/连接变化立即发包，传输中每 2 tick，纯待机每 20 tick 对齐 totalWorldTime % 20（匹配 TileEntityLoadedBase.networkPackNT 底层心跳）
 		boolean sendPacket = this.forceSync
 				|| (activeMoved && ((time + phase) % 2L == 0L))
-				|| (((time + phase) % 20L) == 0L);
+				|| ((time % 20L) == 0L);
 		if(sendPacket) {
 			this.forceSync = false;
 			networkPackNT(64);

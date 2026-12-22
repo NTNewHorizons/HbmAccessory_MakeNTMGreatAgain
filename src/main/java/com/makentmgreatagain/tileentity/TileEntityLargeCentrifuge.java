@@ -1422,7 +1422,15 @@ public class TileEntityLargeCentrifuge extends TileEntityLoadedBase implements I
 	public String getInventoryName() { return "container.large_centrifuge"; }
 	public boolean hasCustomInventoryName() { return false; }
 	public int getInventoryStackLimit() { return 64; }
-	public boolean isUseableByPlayer(EntityPlayer player) { return true; }
+	public boolean isUseableByPlayer(EntityPlayer player) {
+		return player != null
+				&& !this.isInvalid()
+				&& this.worldObj != null
+				&& player.worldObj == this.worldObj
+				&& this.worldObj.blockExists(this.xCoord, this.yCoord, this.zCoord)
+				&& this.worldObj.getTileEntity(this.xCoord, this.yCoord, this.zCoord) == this
+				&& player.getDistanceSq(this.xCoord + 0.5D, this.yCoord + 0.5D, this.zCoord + 0.5D) <= 144.0D;
+	}
 	public void openInventory() { }
 	public void closeInventory() { }
 

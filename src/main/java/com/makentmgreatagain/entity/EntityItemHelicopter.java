@@ -679,6 +679,7 @@ public class EntityItemHelicopter extends EntityItem implements IEntityAdditiona
      * 只在演出关掉（护甲）或已落地时才接受服务端位置，保证最终落点权威一致。</p>
      */
     @Override
+    @cpw.mods.fml.relauncher.SideOnly(cpw.mods.fml.relauncher.Side.CLIENT)
     public void setPositionAndRotation2(double x, double y, double z, float yaw, float pitch, int increment) {
         if (this.worldObj != null && this.worldObj.isRemote && this.liftEnabled && !this.landed) {
             // 演出中：忽略远程硬设，本地轨迹自己算（两端一致，不会漂）

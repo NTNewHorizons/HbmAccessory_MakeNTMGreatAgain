@@ -204,6 +204,7 @@ public class BlockBat9000Reborn extends BlockDummyable implements IPersistentInf
 	public void addInformation(ItemStack stack, NBTTagCompound persistentTag, EntityPlayer player, List list, boolean ext) {
 		FluidTank tank = new FluidTank(Fluids.NONE, 0);
 		tank.readFromNBT(persistentTag, "tank");
-		list.add(EnumChatFormatting.YELLOW + "" + tank.getFill() + "/" + tank.getMaxFill() + "mB " + tank.getTankType().getLocalizedName());
+		list.add(EnumChatFormatting.YELLOW + "" + tank.getFill() + "/" + tank.getMaxFill() + "mB "
+				+ com.hbm.util.i18n.I18nUtil.resolveKey(tank.getTankType().getUnlocalizedName()));
 	}
 }

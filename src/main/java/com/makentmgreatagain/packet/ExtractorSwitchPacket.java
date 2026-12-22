@@ -101,10 +101,10 @@ public class ExtractorSwitchPacket {
 				public void run() {
 					World world = player.worldObj;
 					if(world == null) return;
-					TileEntity te = world.getTileEntity(msg.x, msg.y, msg.z);
-					if(te instanceof TileEntityCoreLavaExtractor
-							&& MachinePacketSecurity.canOperate(player, te))
-						((TileEntityCoreLavaExtractor) te).trySetRunning(msg.on);
+					TileEntityCoreLavaExtractor te = MachinePacketSecurity.getOperableTileEntity(
+							player, world, msg.x, msg.y, msg.z, TileEntityCoreLavaExtractor.class);
+					if(te != null)
+						te.trySetRunning(msg.on);
 				}
 			});
 

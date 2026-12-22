@@ -179,8 +179,23 @@ public class HeroSwordWorldEvents {
 		world.playSoundAtEntity(player, "random.orb", 1.0F, 1.35F);
 	}
 
+	/** 停服/切换存档时清空英雄剑技能会话，防止跨档残留。 */
+	public static void clearAllServerState() {
+		SWORD_RAIN_SESSIONS.clear();
+		IAI_DASH_SESSIONS.clear();
+	}
+
 	@SubscribeEvent
 	public void onPlayerLogout(PlayerEvent.PlayerLoggedOutEvent event) {
+		if(event != null && event.player != null) {
+			UUID uid = event.player.getUniqueID();
+			SWORD_RAIN_SESSIONS.remove(uid);
+			IAI_DASH_SESSIONS.remove(uid);
+		}
+	}
+
+	@SubscribeEvent
+	public void onPlayerChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
 		if(event != null && event.player != null) {
 			UUID uid = event.player.getUniqueID();
 			SWORD_RAIN_SESSIONS.remove(uid);

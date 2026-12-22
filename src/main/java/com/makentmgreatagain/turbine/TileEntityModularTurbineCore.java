@@ -343,7 +343,8 @@ public class TileEntityModularTurbineCore extends TileEntityLoadedBase
 			AddonRedstoneHelper.notifyPorts(worldObj, xCoord, yCoord, zCoord, null, this.cachedPowerPorts.toArray(new PortDef[0]));
 		}
 
-		if(++this.lastSyncTick >= 10) {
+		// 按世界 tick 对齐每 10 tick 同步，确保每 20 tick 必中 TileEntityLoadedBase.networkPackNT 底层心跳，避免重进区块后客户端长期未成型
+		if(this.worldObj.getTotalWorldTime() % 10L == 0L) {
 			this.lastSyncTick = 0;
 			this.networkPackNT(80);
 		}

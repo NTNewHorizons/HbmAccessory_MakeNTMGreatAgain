@@ -93,7 +93,7 @@ public class EuropaEnvironmentTransformer implements IClassTransformer {
 			if("com.hbm.tileentity.machine.TileEntityFireboxBase".equals(transformedName)) {
 				return patchBaseFirebox(basicClass);
 			}
-			if("net.minecraft.tileentity.TileEntityFurnace".equals(transformedName)) {
+			if("net.minecraft.tileentity.TileEntityFurnace".equals(transformedName) || "apg".equals(name)) {
 				return patchVanillaFurnace(basicClass);
 			}
 
@@ -446,9 +446,13 @@ public class EuropaEnvironmentTransformer implements IClassTransformer {
 		ClassReader reader = new ClassReader(bytes);
 		ClassNode node = new ClassNode();
 		reader.accept(node, 0);
+		// 默认 coremod 顺序早于 FMLDeobfTweaker，生产环境下原版 TileEntityFurnace 以 Notch 名 apg 进入
+		boolean notch = "apg".equals(node.name);
+		String furnaceDesc = notch ? "Lapg;" : "Lnet/minecraft/tileentity/TileEntityFurnace;";
 		boolean patched = false;
 		for(MethodNode m : node.methods) {
-			if("()Z".equals(m.desc) && ("canSmelt".equals(m.name) || "func_145948_k".equals(m.name))) {
+			if("()Z".equals(m.desc)
+					&& (notch ? "k".equals(m.name) : ("canSmelt".equals(m.name) || "func_145948_k".equals(m.name)))) {
 				AbstractInsnNode first = firstRealInsn(m);
 				if(first != null) {
 					LabelNode cont = new LabelNode();
@@ -456,7 +460,7 @@ public class EuropaEnvironmentTransformer implements IClassTransformer {
 					ins.add(new VarInsnNode(Opcodes.ALOAD, 0));
 					ins.add(new InsnNode(Opcodes.ICONST_1));
 					ins.add(new MethodInsnNode(Opcodes.INVOKESTATIC, MACHINE_HOOK,
-							"checkVanillaFurnaceCombustion", "(Lnet/minecraft/tileentity/TileEntityFurnace;Z)Z", false));
+							"checkVanillaFurnaceCombustion", "(" + furnaceDesc + "Z)Z", false));
 					ins.add(new JumpInsnNode(Opcodes.IFNE, cont));
 					ins.add(new InsnNode(Opcodes.ICONST_0));
 					ins.add(new InsnNode(Opcodes.IRETURN));

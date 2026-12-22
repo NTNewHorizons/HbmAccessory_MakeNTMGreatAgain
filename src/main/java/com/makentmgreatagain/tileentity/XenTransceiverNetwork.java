@@ -9,6 +9,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import net.minecraft.world.World;
+
 /**
  * 不稳态 X 晶体传送器跨维度全局注册表（服务端内存态，面向百台级高并发零分配查询）。
  *
@@ -39,6 +41,7 @@ public final class XenTransceiverNetwork {
 				while(it.hasNext()) {
 					TileEntityXenFluidTransceiver te = it.next();
 					if(te == null || te.isInvalid() || te.getWorldObj() == null
+							|| !te.getWorldObj().blockExists(te.xCoord, te.yCoord, te.zCoord)
 							|| te.getWorldObj().getTileEntity(te.xCoord, te.yCoord, te.zCoord) != te
 							|| te.frequency != freq) {
 						it.remove();
@@ -73,6 +76,7 @@ public final class XenTransceiverNetwork {
 				while(it.hasNext()) {
 					TileEntityXenItemTransceiver te = it.next();
 					if(te == null || te.isInvalid() || te.getWorldObj() == null
+							|| !te.getWorldObj().blockExists(te.xCoord, te.yCoord, te.zCoord)
 							|| te.getWorldObj().getTileEntity(te.xCoord, te.yCoord, te.zCoord) != te
 							|| te.frequency != freq) {
 						it.remove();
@@ -158,5 +162,50 @@ public final class XenTransceiverNetwork {
 			return Collections.emptyList();
 		}
 		return list;
+	}
+
+	/* ========================== 生命周期清理 ========================== */
+
+	/** 维度卸载时移除该维度下所有残留传送器引用，防止强引用旧 WorldServer。 */
+	public static void clearWorld(World world) {
+		if(world == null) return;
+		Iterator<Map.Entry<Integer, FluidBucket>> fIt = FLUID_NODES.entrySet().iterator();
+		while(fIt.hasNext()) {
+			FluidBucket b = fIt.next().getValue();
+			Iterator<TileEntityXenFluidTransceiver> teIt = b.set.iterator();
+			while(teIt.hasNext()) {
+				TileEntityXenFluidTransceiver te = teIt.next();
+				if(te == null || te.getWorldObj() == world) {
+					teIt.remove();
+					b.dirty = true;
+				}
+			}
+			if(b.set.isEmpty()) {
+				b.snapshot.clear();
+				fIt.remove();
+			}
+		}
+		Iterator<Map.Entry<Integer, ItemBucket>> iIt = ITEM_NODES.entrySet().iterator();
+		while(iIt.hasNext()) {
+			ItemBucket b = iIt.next().getValue();
+			Iterator<TileEntityXenItemTransceiver> teIt = b.set.iterator();
+			while(teIt.hasNext()) {
+				TileEntityXenItemTransceiver te = teIt.next();
+				if(te == null || te.getWorldObj() == world) {
+					teIt.remove();
+					b.dirty = true;
+				}
+			}
+			if(b.set.isEmpty()) {
+				b.snapshot.clear();
+				iIt.remove();
+			}
+		}
+	}
+
+	/** 停服/切换存档时彻底清空注册表，防止跨档同频串连与旧存档内存泄漏。 */
+	public static void clearAll() {
+		FLUID_NODES.clear();
+		ITEM_NODES.clear();
 	}
 }

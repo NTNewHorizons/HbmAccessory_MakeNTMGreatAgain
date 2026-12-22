@@ -70,11 +70,11 @@ public class NukeOpenGuiPacket {
 					World world = player.worldObj;
 					if(world == null) return;
 
-					TileEntity te = world.getTileEntity(msg.x, msg.y, msg.z);
-					if(!(te instanceof TileEntityNuclearExplosionGenerator)) return;
-
-					if(player.getDistanceSq(msg.x + 0.5D, msg.y + 0.5D, msg.z + 0.5D)
-							> MAX_DISTANCE * MAX_DISTANCE) return;
+					TileEntityNuclearExplosionGenerator te = MachinePacketSecurity.getLoadedTileEntityInRange(
+							player, world, msg.x, msg.y, msg.z,
+							TileEntityNuclearExplosionGenerator.class,
+							(double) MAX_DISTANCE * (double) MAX_DISTANCE);
+					if(te == null) return;
 
 					player.openGui(MakeNTMGreatAgain.instance,
 							MakeNTMGreatAgain.GUI_NUCLEAR_EXPLOSION_GENERATOR,

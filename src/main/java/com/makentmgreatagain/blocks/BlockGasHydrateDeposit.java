@@ -3,11 +3,11 @@ package com.makentmgreatagain.blocks;
 import java.util.Random;
 
 import com.makentmgreatagain.init.ModBlocks;
+import com.makentmgreatagain.init.ModItems;
 
 import net.minecraft.block.Block;
 import net.minecraft.block.material.Material;
 import net.minecraft.init.Blocks;
-import net.minecraft.init.Items;
 import net.minecraft.item.Item;
 
 /**
@@ -53,12 +53,19 @@ public class BlockGasHydrateDeposit extends Block {
 			}
 			return Item.getItemFromBlock(Blocks.cobblestone);
 		}
-		// 人工敲碎导致甲烷水合物失压气化，仅残留少量冰屑/雪球
-		return Items.snowball;
+		// 直接用镐子挖掉活跃矿层：掉落可燃雪球
+		return ModItems.flammable_snowball;
 	}
 
 	@Override
 	public int quantityDropped(Random rand) {
 		return empty ? 1 : (2 + rand.nextInt(3));
+	}
+
+	@Override
+	public int quantityDroppedWithBonus(int fortune, Random rand) {
+		if(empty || fortune <= 0) return quantityDropped(rand);
+		int extra = rand.nextInt(fortune + 2) - 1;
+		return quantityDropped(rand) + Math.max(0, extra);
 	}
 }

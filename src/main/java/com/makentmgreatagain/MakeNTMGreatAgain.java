@@ -456,6 +456,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 					ModRecipes.addDeepSeaPyroRecipes();// 碱熔砂、稀土熟料、铂粉
 					ModRecipes.addPetroOrePyroRecipes();// 石油耦合孔雀石/赤铁矿双阶热解
 					ModRecipes.addTc388PyroRecipe();// 六氟化Tc-388 → Tc-388 粉
+					ModRecipes.addFlammableSnowPyroRecipe();// 可燃雪块热解 → 1000 mB 天然气
 					com.makentmgreatagain.europa.EuropaSaveRecipeController.onRecipesReloaded(recipeClassName);
 				}
 				if(recipeClassName.equals("FusionRecipes")) {
@@ -524,6 +525,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 					ModRecipes.addXenCrystalChemicalRecipe();// 稳定X晶体 + 高性能溶剂 → 35% 不稳态X晶体
 					ModRecipes.addAddonBatteryChemRecipes();// 磷酸铁锂电池（化工厂过渡储能）
 					ModRecipes.addGasHydrateChemicalRecipe();// 可燃冰混合物加热分离：天然气 + 石油气 + 水
+					ModRecipes.addFlammableSnowChemicalRecipe();// 可燃雪块 + 蒸汽 → 1000 mB 天然气
 
 					// 等本体表和附属配方都补齐后，按航天版/欧罗巴存档状态补挂动态配方，再重建大型机的配方表
 					com.makentmgreatagain.europa.EuropaSaveRecipeController.onRecipesReloaded(recipeClassName);
@@ -570,6 +572,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 					ModRecipes.addWoodMashMixerRecipe();// 木质浆料
 					ModRecipes.addCoreLineVanillaRecipes();// 地核线：原浆+盐酸→钴料液（幂等put）
 					ModRecipes.addRedPhosphorusMixerRecipes();// 红磷+水+液氧 → 磷酸（搅拌机，与化工厂同配比）
+					ModRecipes.addFlammableSnowMixerRecipe();// 可燃雪块 + 200 mB 蒸汽 → 1000 mB 天然气
 					com.makentmgreatagain.europa.EuropaSaveRecipeController.onRecipesReloaded(recipeClassName);
 				}
 				if(recipeClassName.equals("CrystallizerRecipes")) {
@@ -670,6 +673,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 				ModRecipes.addZircaloyTiAssemblyRecipes();                // 锆钛耐蚀电弧电极与热工耗材高产配方
 				ModRecipes.addAddonBatteryAssemblyRecipes();              // 锆钛电容器（装配机过渡储能）
 				ModRecipes.addAcidOreWasherAssemblyRecipe();              // 工业酸洗洗矿机
+				ModRecipes.addUndergroundDrillAssemblyRecipe();           // 地下开采钻
 				}
 				// ===== 铂细线替代（金/铅细线 → 铂细线，产出翻倍，原配方保留）=====
 				// 这三台机器要挂监听器，否则玩家删掉 config/hbmRecipes 的 json 后
@@ -820,6 +824,8 @@ public class MakeNTMGreatAgain implements IGuiHandler {
     @EventHandler
     public void serverStopped(FMLServerStoppedEvent event) {
         LocatorNetwork.serverStopped();
+        com.makentmgreatagain.tileentity.XenTransceiverNetwork.clearAll();
+        com.makentmgreatagain.herosword.HeroSwordWorldEvents.clearAllServerState();
         com.makentmgreatagain.europa.EuropaSaveRecipeController.setActive(false);
         com.makentmgreatagain.europa.EuropaLostEventHandler.clearAllServerState();
     }

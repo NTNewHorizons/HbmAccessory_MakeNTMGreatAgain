@@ -21,6 +21,8 @@ import com.hbm.util.BobMathUtil;
 import com.hbm.util.i18n.I18nUtil;
 import com.makentmgreatagain.init.ModBlocks;
 import com.makentmgreatagain.init.ModFluids;
+import com.makentmgreatagain.recipes.UndergroundDrillRecipes;
+import com.makentmgreatagain.recipes.UndergroundDrillRecipes.DrillRecipe;
 
 import api.hbm.energymk2.IEnergyReceiverMK2;
 import api.hbm.fluidmk2.IFluidStandardTransceiverMK2;
@@ -40,12 +42,12 @@ import net.minecraftforge.common.util.ForgeDirection;
 import net.minecraftforge.oredict.OreDictionary;
 
 /**
- * 地下开采钻 TileEntity（电力 + 蒸汽双驱动可燃冰矿层热融抽采）：
+ * 地下开采钻 TileEntity（电力 + 原位注液双驱动多岩层开采）：
  * <ul>
- *   <li>左侧输入储罐 {@code tanks[2]}：输入「蒸汽」（{@link Fluids#STEAM}），每次抽采消耗 {@code 500 mB}；</li>
- *   <li>右侧储罐 0 {@code tanks[0]}：输出「水」（{@link Fluids#WATER}，蒸汽冷凝水 + 可燃冰融冰水，每次 {@code 350 mB}）；</li>
- *   <li>右侧储罐 1 {@code tanks[1]}：输出「可燃冰混合物」（{@link ModFluids#METHANE_HYDRATE_MIX}，每次 {@code 500~700 mB}）；</li>
- *   <li>支持开采主世界 {@code ore_gas_hydrate} 与欧罗巴 {@code ore_gas_hydrate_eeloo} 矿囊，采空后转为枯竭矿层并可继续连通抽采邻接矿格。</li>
+ *   <li>支持开采 6 类地下岩层（详见 {@link UndergroundDrillRecipes}）：可燃冰矿层、铝土矿、孔雀石、赤铁矿、卤硝岩与石墨页岩；</li>
+ *   <li>左侧输入储罐 {@code tanks[2]} 接收对应工作流体（蒸汽 / 碱液 / 硫酸 / 硝酸 / 盐酸 / 热蒸汽），右侧双罐 {@code tanks[0]}、{@code tanks[1]} 自动联动输出；</li>
+ *   <li>空罐且未用流体识别器锁定时，钻头命中首个可开采岩层将自动切换对应工作流体与输出罐；通液或经流体识别器锁定后，钻头自动穿透非目标岩层直奔目标层；</li>
+ *   <li>单台钻机覆盖水平 {@code ±24} 格（{@code 49×49 ≈ 9} 区块）与垂直落点上下 24 格范围，按环形由近及远抽取已加载区块。</li>
  * </ul>
  */
 public class TileEntityUndergroundDrill extends TileEntityMachineBase
@@ -54,18 +56,15 @@ public class TileEntityUndergroundDrill extends TileEntityMachineBase
 	protected static int maxPower = 250_000;
 	protected static int consumption = 200;
 	protected static int delay = 25;
-	protected static int steamRequired = 500;
-	protected static int waterPerDeposit = 350;
-	protected static int hydratePerDepositMin = 500;
-	protected static int hydratePerDepositMax = 700;
-	protected static double drainChance = 0.025D;
 
-	/** 0=正常运行(绿滴), 1=触底无矿(红叉), 2=缺电或输出罐满(红滴), 3=缺蒸汽(黄E) */
+	/** 0=正常运行(绿滴), 1=触底无矿(红叉), 2=缺电或输出罐满(红滴), 3=缺左侧注入流体(黄E) */
 	public int indicator = 0;
 	private byte lastComparator = 0;
 	public long power;
 	public FluidTank[] tanks;
 	public UpgradeManagerNT upgradeManager = new UpgradeManagerNT();
+	/** 是否经流体识别器手动锁定了左侧注入流体；未锁定且左罐为空时，钻头可自动感应首个命中的岩层。 */
+	public boolean fluidLocked = false;
 
 	public int speedLevel;
 	public int energyLevel;
@@ -85,6 +84,7 @@ public class TileEntityUndergroundDrill extends TileEntityMachineBase
 	private int targetX, targetY, targetZ;
 	private final ArrayDeque<int[]> targetQueue = new ArrayDeque<int[]>();
 	private int scanAnchorY = Integer.MIN_VALUE;
+	private String scanRecipeId = null;
 	private int scanRadius = 0;
 	private AxisAlignedBB bb = null;
 
@@ -101,19 +101,63 @@ public class TileEntityUndergroundDrill extends TileEntityMachineBase
 				? ModFluids.METHANE_HYDRATE_MIX.type : Fluids.GAS;
 	}
 
-	private void ensureTankTypes() {
-		if(tanks[0].getTankType() != Fluids.WATER) {
-			tanks[0].setTankType(Fluids.WATER);
+	/** 返回当前左侧注入储罐对应的岩层开采配方；若无效则回退默认（可燃冰）。 */
+	public DrillRecipe getActiveRecipe() {
+		DrillRecipe rec = UndergroundDrillRecipes.matchByInputFluid(tanks[2].getTankType());
+		return rec != null ? rec : UndergroundDrillRecipes.getDefaultRecipe();
+	}
+
+	/**
+	 * 通过流体识别器设定并锁定左侧注入流体；返回命中的岩层配方，若流体不受支持则返回 {@code null}。
+	 */
+	public DrillRecipe trySetInputFluid(FluidType type) {
+		DrillRecipe rec = UndergroundDrillRecipes.matchByInputFluid(type);
+		if(rec == null) return null;
+		applyRecipeTanks(rec);
+		this.fluidLocked = true;
+		resetTargetCache();
+		this.markDirty();
+		return rec;
+	}
+
+	/** 解除流体识别器锁定（恢复空罐自动感应地下岩层模式）。 */
+	public void unlockFluidMode() {
+		this.fluidLocked = false;
+		resetTargetCache();
+		this.markDirty();
+	}
+
+	private void applyRecipeTanks(DrillRecipe rec) {
+		if(rec == null) return;
+		if(tanks[2].getTankType() != rec.inputFluid) {
+			tanks[2].setTankType(rec.inputFluid);
+			tanks[2].setFill(0);
+		}
+		if(tanks[0].getTankType() != rec.outputFluid0) {
+			tanks[0].setTankType(rec.outputFluid0);
 			tanks[0].setFill(0);
 		}
-		FluidType hyd = hydrateFluid();
-		if(tanks[1].getTankType() != hyd) {
-			tanks[1].setTankType(hyd);
+		if(tanks[1].getTankType() != rec.outputFluid1) {
+			tanks[1].setTankType(rec.outputFluid1);
 			tanks[1].setFill(0);
 		}
-		if(tanks[2].getTankType() != Fluids.STEAM) {
-			tanks[2].setTankType(Fluids.STEAM);
-			tanks[2].setFill(0);
+	}
+
+	private void resetTargetCache() {
+		this.hasActiveTarget = false;
+		this.targetQueue.clear();
+		this.scanAnchorY = Integer.MIN_VALUE;
+		this.scanRecipeId = null;
+		this.scanRadius = 0;
+	}
+
+	private void ensureTankTypes() {
+		DrillRecipe rec = UndergroundDrillRecipes.matchByInputFluid(tanks[2].getTankType());
+		if(rec == null) {
+			rec = UndergroundDrillRecipes.getDefaultRecipe();
+		}
+		if(rec != null) {
+			applyRecipeTanks(rec);
 		}
 	}
 
@@ -139,6 +183,7 @@ public class TileEntityUndergroundDrill extends TileEntityMachineBase
 	public void readFromNBT(NBTTagCompound nbt) {
 		super.readFromNBT(nbt);
 		this.power = nbt.getLong("power");
+		this.fluidLocked = nbt.getBoolean("fluidLocked");
 		for(int i = 0; i < this.tanks.length; i++) {
 			this.tanks[i].readFromNBT(nbt, "t" + i);
 		}
@@ -149,6 +194,7 @@ public class TileEntityUndergroundDrill extends TileEntityMachineBase
 	public void writeToNBT(NBTTagCompound nbt) {
 		super.writeToNBT(nbt);
 		nbt.setLong("power", power);
+		nbt.setBoolean("fluidLocked", fluidLocked);
 		for(int i = 0; i < this.tanks.length; i++) {
 			this.tanks[i].writeToNBT(nbt, "t" + i);
 		}
@@ -156,12 +202,13 @@ public class TileEntityUndergroundDrill extends TileEntityMachineBase
 
 	@Override
 	public void writeNBT(NBTTagCompound nbt) {
-		boolean empty = power == 0;
+		boolean empty = power == 0 && !fluidLocked;
 		for(FluidTank tank : tanks) {
 			if(tank.getFill() > 0) empty = false;
 		}
 		if(!empty) {
 			nbt.setLong("power", power);
+			nbt.setBoolean("fluidLocked", fluidLocked);
 			for(int i = 0; i < this.tanks.length; i++) {
 				this.tanks[i].writeToNBT(nbt, "t" + i);
 			}
@@ -171,6 +218,7 @@ public class TileEntityUndergroundDrill extends TileEntityMachineBase
 	@Override
 	public void readNBT(NBTTagCompound nbt) {
 		this.power = nbt.getLong("power");
+		this.fluidLocked = nbt.getBoolean("fluidLocked");
 		for(int i = 0; i < this.tanks.length; i++) {
 			this.tanks[i].readFromNBT(nbt, "t" + i);
 		}
@@ -193,7 +241,11 @@ public class TileEntityUndergroundDrill extends TileEntityMachineBase
 			this.overLevel = upgradeManager.getLevel(UpgradeType.OVERDRIVE) + 1;
 			int abLevel = upgradeManager.getLevel(UpgradeType.AFTERBURN);
 
-			int toBurn = Math.min(tanks[1].getFill(), abLevel * 10);
+			// 仅当右侧输出 1 属于可燃/燃料流体（如可燃冰混合物、合成气）时才允许加力燃烧升级烧气供能
+			DrillRecipe activeRec = getActiveRecipe();
+			int toBurn = (abLevel > 0 && activeRec != null && activeRec.canAfterburnOutput1())
+					? Math.min(tanks[1].getFill(), abLevel * 10)
+					: 0;
 			this.afterburnActive = toBurn > 0;
 			if(toBurn > 0) {
 				tanks[1].setFill(tanks[1].getFill() - toBurn);
@@ -309,6 +361,7 @@ public class TileEntityUndergroundDrill extends TileEntityMachineBase
 		for(FluidTank tank : tanks) tank.serialize(buf);
 		buf.writeFloat(this.indicator == 0 ? (5F + (2F * this.speedLevel)) + (this.overLevel - 1F) * 10 : 0F);
 		buf.writeBoolean(this.afterburnActive);
+		buf.writeBoolean(this.fluidLocked);
 	}
 
 	@Override
@@ -319,14 +372,17 @@ public class TileEntityUndergroundDrill extends TileEntityMachineBase
 		for(FluidTank tank : tanks) tank.deserialize(buf);
 		this.speed = buf.readFloat();
 		this.afterburnActive = buf.readBoolean();
+		this.fluidLocked = buf.readBoolean();
 	}
 
-	public boolean canPump() {
-		boolean hasSteam = this.tanks[2].getFill() >= steamRequired;
-		if(!hasSteam) {
+	public boolean canPump(DrillRecipe recipe) {
+		if(recipe == null) return false;
+		boolean hasFluid = this.tanks[2].getTankType() == recipe.inputFluid
+				&& this.tanks[2].getFill() >= recipe.inputAmount;
+		if(!hasFluid) {
 			this.indicator = 3;
 		}
-		return hasSteam;
+		return hasFluid;
 	}
 
 	@Override
@@ -391,70 +447,89 @@ public class TileEntityUndergroundDrill extends TileEntityMachineBase
 	}
 
 	public boolean trySuck(int y) {
+		DrillRecipe recipe = getActiveRecipe();
 		Block b = worldObj.getBlock(xCoord, y, zCoord);
 
-		if(!canSuckBlock(b)) return false;
-		if(!this.canPump()) return true;
+		boolean matchesCur = recipe != null
+				&& (recipe.matchesActive(worldObj, xCoord, y, zCoord) || recipe.matchesDrainedBlock(b));
 
-		// 1. 快速路径（O(1)）：97.5% 的周期继续抽采当前未枯竭矿格
+		// 若当前左罐为空且未用流体识别器锁定，命中其他支持岩层时自动切换流体并等待通液（避免误钻穿目标矿层）
+		if(!matchesCur) {
+			if(this.tanks[2].getFill() == 0 && !this.fluidLocked) {
+				DrillRecipe detected = UndergroundDrillRecipes.matchByActiveBlock(worldObj, xCoord, y, zCoord);
+				if(detected != null) {
+					applyRecipeTanks(detected);
+					resetTargetCache();
+					this.indicator = 3;
+					return true;
+				}
+			}
+			return false;
+		}
+
+		if(!this.canPump(recipe)) return true;
+
+		// 1. 快速路径（O(1)）：未枯竭前继续抽采当前矿格
 		if(hasActiveTarget
+				&& recipe.id.equals(scanRecipeId)
 				&& Math.abs(targetX - xCoord) <= EXTRACT_HALF_EXTENT
 				&& Math.abs(targetZ - zCoord) <= EXTRACT_HALF_EXTENT
 				&& worldObj.blockExists(targetX, targetY, targetZ)
-				&& isActiveDeposit(worldObj.getBlock(targetX, targetY, targetZ))) {
-			doSuck(targetX, targetY, targetZ);
-			if(!isActiveDeposit(worldObj.getBlock(targetX, targetY, targetZ))) {
+				&& recipe.matchesActive(worldObj, targetX, targetY, targetZ)) {
+			onSuck(targetX, targetY, targetZ, recipe);
+			if(!recipe.matchesActive(worldObj, targetX, targetY, targetZ)) {
 				hasActiveTarget = false;
 			}
 			return true;
 		}
 		hasActiveTarget = false;
 
-		// 2. 锚点高度变化时重置环形扫描游标
-		if(scanAnchorY != y) {
+		// 2. 锚点高度或岩层配方变化时重置环形扫描游标
+		if(scanAnchorY != y || !recipe.id.equals(scanRecipeId)) {
 			scanAnchorY = y;
+			scanRecipeId = recipe.id;
 			scanRadius = 0;
 			targetQueue.clear();
 		}
 
 		// 3. 按由近及远的 9 区块范围（±24 格）提取下一个活跃矿格
-		int[] next = pollValidTarget();
+		int[] next = pollValidTarget(recipe);
 		if(next == null) {
-			refillTargetsFromRings(y);
-			next = pollValidTarget();
+			refillTargetsFromRings(y, recipe);
+			next = pollValidTarget(recipe);
 		}
 		if(next == null && scanRadius > EXTRACT_HALF_EXTENT) {
 			scanRadius = 0;
-			refillTargetsFromRings(y);
-			next = pollValidTarget();
+			refillTargetsFromRings(y, recipe);
+			next = pollValidTarget(recipe);
 		}
 
 		if(next != null) {
 			targetX = next[0];
 			targetY = next[1];
 			targetZ = next[2];
-			doSuck(targetX, targetY, targetZ);
-			hasActiveTarget = isActiveDeposit(worldObj.getBlock(targetX, targetY, targetZ));
+			onSuck(targetX, targetY, targetZ, recipe);
+			hasActiveTarget = recipe.matchesActive(worldObj, targetX, targetY, targetZ);
 			return true;
 		}
 
 		return false;
 	}
 
-	private int[] pollValidTarget() {
+	private int[] pollValidTarget(DrillRecipe recipe) {
 		while(!targetQueue.isEmpty()) {
 			int[] pos = targetQueue.pollFirst();
 			if(pos == null) continue;
 			if(!worldObj.blockExists(pos[0], pos[1], pos[2])) continue;
-			if(isActiveDeposit(worldObj.getBlock(pos[0], pos[1], pos[2]))) {
+			if(recipe.matchesActive(worldObj, pos[0], pos[1], pos[2])) {
 				return pos;
 			}
 		}
 		return null;
 	}
 
-	/** 沿水平方形环 r = 0..24（49×49 ≈ 9 区块）由内向外扫描已加载区块内的可燃冰矿层。 */
-	private void refillTargetsFromRings(int anchorY) {
+	/** 沿水平方形环 r = 0..24（49×49 ≈ 9 区块）由内向外扫描已加载区块内的目标岩层。 */
+	private void refillTargetsFromRings(int anchorY, DrillRecipe recipe) {
 		int minY = Math.max(1, anchorY - EXTRACT_VERTICAL_RADIUS);
 		int maxY = Math.min(250, anchorY + EXTRACT_VERTICAL_RADIUS);
 		int batchCap = 64;
@@ -462,22 +537,22 @@ public class TileEntityUndergroundDrill extends TileEntityMachineBase
 		while(scanRadius <= EXTRACT_HALF_EXTENT && targetQueue.size() < batchCap) {
 			int r = scanRadius;
 			if(r == 0) {
-				scanColumnIntoQueue(xCoord, zCoord, anchorY, minY, maxY);
+				scanColumnIntoQueue(xCoord, zCoord, anchorY, minY, maxY, recipe);
 			} else {
 				for(int dx = -r; dx <= r; dx++) {
-					scanColumnIntoQueue(xCoord + dx, zCoord - r, anchorY, minY, maxY);
-					scanColumnIntoQueue(xCoord + dx, zCoord + r, anchorY, minY, maxY);
+					scanColumnIntoQueue(xCoord + dx, zCoord - r, anchorY, minY, maxY, recipe);
+					scanColumnIntoQueue(xCoord + dx, zCoord + r, anchorY, minY, maxY, recipe);
 				}
 				for(int dz = -r + 1; dz <= r - 1; dz++) {
-					scanColumnIntoQueue(xCoord - r, zCoord + dz, anchorY, minY, maxY);
-					scanColumnIntoQueue(xCoord + r, zCoord + dz, anchorY, minY, maxY);
+					scanColumnIntoQueue(xCoord - r, zCoord + dz, anchorY, minY, maxY, recipe);
+					scanColumnIntoQueue(xCoord + r, zCoord + dz, anchorY, minY, maxY, recipe);
 				}
 			}
 			scanRadius++;
 		}
 	}
 
-	private void scanColumnIntoQueue(int wx, int wz, int anchorY, int minY, int maxY) {
+	private void scanColumnIntoQueue(int wx, int wz, int anchorY, int minY, int maxY, DrillRecipe recipe) {
 		int cx = wx >> 4;
 		int cz = wz >> 4;
 		if(!worldObj.getChunkProvider().chunkExists(cx, cz)) return;
@@ -494,7 +569,7 @@ public class TileEntityUndergroundDrill extends TileEntityMachineBase
 			if(sec >= 0 && sec < storages.length) {
 				ExtendedBlockStorage ebs = storages[sec];
 				if(ebs != null && !ebs.isEmpty()
-						&& isActiveDeposit(ebs.getBlockByExtId(lx, anchorY & 15, lz))) {
+						&& recipe.matchesActive(ebs.getBlockByExtId(lx, anchorY & 15, lz), chunk, lx, anchorY, lz)) {
 					targetQueue.addLast(new int[] { wx, anchorY, wz });
 				}
 			}
@@ -509,49 +584,27 @@ public class TileEntityUndergroundDrill extends TileEntityMachineBase
 			int yBot = Math.max(minY, sec << 4);
 			for(int y = yTop; y >= yBot; y--) {
 				if(y == anchorY) continue;
-				if(isActiveDeposit(ebs.getBlockByExtId(lx, y & 15, lz))) {
+				if(recipe.matchesActive(ebs.getBlockByExtId(lx, y & 15, lz), chunk, lx, y, lz)) {
 					targetQueue.addLast(new int[] { wx, y, wz });
 				}
 			}
 		}
 	}
 
-	private static boolean isActiveDeposit(Block b) {
-		return b != null && (b == ModBlocks.ore_gas_hydrate || b == ModBlocks.ore_gas_hydrate_eeloo);
-	}
+	public void onSuck(int x, int y, int z, DrillRecipe recipe) {
+		this.tanks[2].setFill(Math.max(0, this.tanks[2].getFill() - recipe.inputAmount));
 
-	private static boolean isEmptyDeposit(Block b) {
-		return b != null && (b == ModBlocks.ore_gas_hydrate_empty || b == ModBlocks.ore_gas_hydrate_eeloo_empty);
-	}
+		int out0 = recipe.rollOutput0(worldObj.rand);
+		this.tanks[0].setFill(Math.min(this.tanks[0].getMaxFill(), this.tanks[0].getFill() + out0));
 
-	public boolean canSuckBlock(Block b) {
-		return isActiveDeposit(b) || isEmptyDeposit(b);
-	}
+		int out1 = recipe.rollOutput1(worldObj.rand);
+		this.tanks[1].setFill(Math.min(this.tanks[1].getMaxFill(), this.tanks[1].getFill() + out1));
 
-	public void doSuck(int x, int y, int z) {
-		if(isActiveDeposit(worldObj.getBlock(x, y, z))) {
-			onSuck(x, y, z);
-		}
-	}
-
-	public void onSuck(int x, int y, int z) {
-		// 消耗左侧蒸汽（热融可燃冰矿层），右侧产出水（冷凝水 + 融冰水）与可燃冰混合物
-		this.tanks[2].setFill(Math.max(0, this.tanks[2].getFill() - steamRequired));
-
-		this.tanks[0].setFill(this.tanks[0].getFill() + waterPerDeposit);
-		if(this.tanks[0].getFill() > this.tanks[0].getMaxFill()) this.tanks[0].setFill(tanks[0].getMaxFill());
-
-		int hydrateOut = hydratePerDepositMin + worldObj.rand.nextInt(hydratePerDepositMax - hydratePerDepositMin + 1);
-		this.tanks[1].setFill(this.tanks[1].getFill() + hydrateOut);
-		if(this.tanks[1].getFill() > this.tanks[1].getMaxFill()) this.tanks[1].setFill(tanks[1].getMaxFill());
-
-		if(worldObj.rand.nextDouble() < drainChance) {
+		if(worldObj.rand.nextDouble() < recipe.drainChance) {
 			Block cur = worldObj.getBlock(x, y, z);
-			Block drained = (cur == ModBlocks.ore_gas_hydrate_eeloo && ModBlocks.ore_gas_hydrate_eeloo_empty != null)
-					? ModBlocks.ore_gas_hydrate_eeloo_empty
-					: ModBlocks.ore_gas_hydrate_empty;
+			Block drained = recipe.getDrainedBlockFor(worldObj, cur);
 			if(drained != null) {
-				worldObj.setBlock(x, y, z, drained);
+				worldObj.setBlock(x, y, z, drained, 0, 2);
 			}
 		}
 	}
@@ -652,7 +705,7 @@ public class TileEntityUndergroundDrill extends TileEntityMachineBase
 	}
 
 	public byte getComparatorValue() {
-		// 主产物（可燃冰混合物 tanks[1]）占比 0~15
+		// 主产物（右侧储罐 1 tanks[1]）占比 0~15
 		return AddonRedstoneHelper.calcComparator(tanks[1].getFill(), tanks[1].getMaxFill());
 	}
 
@@ -683,6 +736,6 @@ public class TileEntityUndergroundDrill extends TileEntityMachineBase
 
 	@Override
 	public FluidTank getTankToPaste() {
-		return null;
+		return tanks[2];
 	}
 }

@@ -67,7 +67,13 @@ public class ContainerAtomicProbe extends Container {
 
 	@Override
 	public boolean canInteractWith(EntityPlayer player) {
-		return probe.getWorldObj().getTileEntity(probe.xCoord, probe.yCoord, probe.zCoord) == probe
+		return player != null
+				&& probe != null
+				&& !probe.isInvalid()
+				&& probe.getWorldObj() != null
+				&& player.worldObj == probe.getWorldObj()
+				&& probe.getWorldObj().blockExists(probe.xCoord, probe.yCoord, probe.zCoord)
+				&& probe.getWorldObj().getTileEntity(probe.xCoord, probe.yCoord, probe.zCoord) == probe
 				&& player.getDistanceSq(probe.xCoord + 0.5D, probe.yCoord + 0.5D, probe.zCoord + 0.5D) <= 64.0D;
 	}
 

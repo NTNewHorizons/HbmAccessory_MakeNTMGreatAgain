@@ -6,17 +6,26 @@ import java.util.List;
 import com.hbm.blocks.BlockDummyable;
 import com.hbm.blocks.IPersistentInfoProvider;
 import com.hbm.handler.MultiblockHandlerXR;
+import com.hbm.inventory.fluid.FluidType;
 import com.hbm.inventory.fluid.Fluids;
 import com.hbm.inventory.fluid.tank.FluidTank;
+import com.hbm.items.machine.IItemFluidIdentifier;
+import com.hbm.main.MainRegistry;
+import com.hbm.packet.PacketDispatcher;
+import com.hbm.packet.toclient.PlayerInformPacket;
 import com.hbm.tileentity.IPersistentNBT;
 import com.hbm.tileentity.TileEntityProxyCombo;
 import com.hbm.util.BobMathUtil;
+import com.hbm.util.ChatBuilder;
+import com.hbm.util.i18n.I18nUtil;
 import com.makentmgreatagain.MakeNTMGreatAgain;
+import com.makentmgreatagain.recipes.UndergroundDrillRecipes.DrillRecipe;
 import com.makentmgreatagain.tileentity.TileEntityUndergroundDrill;
 
 import cpw.mods.fml.common.network.internal.FMLNetworkHandler;
 import net.minecraft.block.material.Material;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
@@ -108,16 +117,66 @@ public class BlockUndergroundDrill extends BlockDummyable implements IPersistent
 
 	@Override
 	public boolean onBlockActivated(World world, int x, int y, int z, EntityPlayer player, int side, float hitX, float hitY, float hitZ) {
-		if(world.isRemote) {
-			return true;
-		} else if(!player.isSneaking()) {
+		ItemStack held = player != null ? player.getHeldItem() : null;
+		if(held != null && held.getItem() instanceof IItemFluidIdentifier) {
+			if(world.isRemote) return true;
 			int[] pos = this.findCore(world, x, y, z);
 			if(pos == null) return false;
-			FMLNetworkHandler.openGui(player, MakeNTMGreatAgain.instance, MakeNTMGreatAgain.GUI_UNDERGROUND_DRILL, world, pos[0], pos[1], pos[2]);
-			return true;
-		} else {
+			TileEntity te = world.getTileEntity(pos[0], pos[1], pos[2]);
+			if(!(te instanceof TileEntityUndergroundDrill)) return false;
+
+			TileEntityUndergroundDrill drill = (TileEntityUndergroundDrill) te;
+			FluidType selected = ((IItemFluidIdentifier) held.getItem()).getType(world, pos[0], pos[1], pos[2], held);
+			if(selected == null || selected == Fluids.NONE) {
+				drill.unlockFluidMode();
+				world.playSoundAtEntity(player, "random.orb", 0.25F, 1.0F);
+				if(player instanceof EntityPlayerMP) {
+					PacketDispatcher.wrapper.sendTo(new PlayerInformPacket(
+							ChatBuilder.start("").nextTranslation("mnga.underground_drill.mode_auto").color(EnumChatFormatting.AQUA).flush(),
+							MainRegistry.proxy.ID_DETONATOR, 4000), (EntityPlayerMP) player);
+				}
+				return true;
+			}
+
+			DrillRecipe rec = drill.trySetInputFluid(selected);
+			if(rec != null) {
+				world.playSoundAtEntity(player, "random.orb", 0.25F, 1.25F);
+				if(player instanceof EntityPlayerMP) {
+					String targetKey = rec.displayTargets.length > 0
+							? rec.displayTargets[0].getUnlocalizedName() + ".name"
+							: rec.id;
+					ChatBuilder chat = ChatBuilder.start("")
+							.nextTranslation("mnga.underground_drill.mode_set").color(EnumChatFormatting.GREEN)
+							.nextTranslation(selected.getUnlocalizedName()).color(EnumChatFormatting.AQUA)
+							.next(" -> ").color(EnumChatFormatting.GRAY)
+							.nextTranslation(targetKey).color(EnumChatFormatting.YELLOW);
+					PacketDispatcher.wrapper.sendTo(
+							new PlayerInformPacket(chat.flush(), MainRegistry.proxy.ID_DETONATOR, 4000),
+							(EntityPlayerMP) player);
+				}
+			} else {
+				if(player instanceof EntityPlayerMP) {
+					ChatBuilder chat = ChatBuilder.start("")
+							.nextTranslation("mnga.underground_drill.mode_invalid").color(EnumChatFormatting.RED)
+							.nextTranslation(selected.getUnlocalizedName()).color(EnumChatFormatting.GOLD);
+					PacketDispatcher.wrapper.sendTo(
+							new PlayerInformPacket(chat.flush(), MainRegistry.proxy.ID_DETONATOR, 4000),
+							(EntityPlayerMP) player);
+				}
+			}
 			return true;
 		}
+
+		if(player != null && player.isSneaking()) {
+			return false;
+		}
+		if(world.isRemote) {
+			return true;
+		}
+		int[] pos = this.findCore(world, x, y, z);
+		if(pos == null) return false;
+		FMLNetworkHandler.openGui(player, MakeNTMGreatAgain.instance, MakeNTMGreatAgain.GUI_UNDERGROUND_DRILL, world, pos[0], pos[1], pos[2]);
+		return true;
 	}
 
 	@Override
@@ -132,7 +191,7 @@ public class BlockUndergroundDrill extends BlockDummyable implements IPersistent
 			FluidTank tank = new FluidTank(Fluids.NONE, 0);
 			tank.readFromNBT(persistentTag, "t" + i);
 			if(tank.getTankType() != Fluids.NONE) {
-				list.add(EnumChatFormatting.YELLOW + "" + tank.getFill() + "/" + tank.getMaxFill() + "mB " + tank.getTankType().getLocalizedName());
+				list.add(EnumChatFormatting.YELLOW + "" + tank.getFill() + "/" + tank.getMaxFill() + "mB " + I18nUtil.resolveKey(tank.getTankType().getUnlocalizedName()));
 			}
 		}
 	}

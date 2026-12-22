@@ -112,6 +112,9 @@ public class CommonProxy {
         cpw.mods.fml.common.registry.EntityRegistry.registerModEntity(
                 com.makentmgreatagain.entity.EntityFertilizerMist.class,
                 "mnga_fertilizer_mist", 22, MakeNTMGreatAgain.instance, 64, 10, false);
+        cpw.mods.fml.common.registry.EntityRegistry.registerModEntity(
+                com.makentmgreatagain.entity.EntityFlammableSnowball.class,
+                "mnga_flammable_snowball", 23, MakeNTMGreatAgain.instance, 64, 10, true);
     }
 
     /** 主初始化：注册本模组自己的合成配方（原版工作台配方，不依赖 HBM）。 */
@@ -479,5 +482,12 @@ public class CommonProxy {
 	/** 当前是否为集成服务端（单人/局域网房主）；专用服务端恒为 false。 */
 	public boolean isIntegratedServerRunning() {
 		return false;
+	}
+
+	/**
+	 * 将网络 IO 线程收到的客户端状态/配方/特效变更投递到客户端主线程执行；
+	 * 专用服务端为空实现，避免任何纯客户端引用。
+	 */
+	public void scheduleClientTask(Runnable task) {
 	}
 }

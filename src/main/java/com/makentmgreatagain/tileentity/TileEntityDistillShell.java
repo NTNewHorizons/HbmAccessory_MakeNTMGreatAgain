@@ -14,6 +14,9 @@ import net.minecraft.init.Blocks;
 import net.minecraft.inventory.ISidedInventory;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.network.NetworkManager;
+import net.minecraft.network.Packet;
+import net.minecraft.network.play.server.S35PacketUpdateTileEntity;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraftforge.common.util.ForgeDirection;
 
@@ -96,6 +99,20 @@ public class TileEntityDistillShell extends TileEntity implements IEnergyConnect
 		nbt.setInteger("cX", coreX);
 		nbt.setInteger("cY", coreY);
 		nbt.setInteger("cZ", coreZ);
+	}
+
+	@Override
+	public Packet getDescriptionPacket() {
+		NBTTagCompound nbt = new NBTTagCompound();
+		writeToNBT(nbt);
+		return new S35PacketUpdateTileEntity(this.xCoord, this.yCoord, this.zCoord, 0, nbt);
+	}
+
+	@Override
+	public void onDataPacket(NetworkManager net, S35PacketUpdateTileEntity pkt) {
+		if(pkt != null && pkt.func_148857_g() != null) {
+			readFromNBT(pkt.func_148857_g());
+		}
 	}
 
 	// ==================== ISidedInventory（仅成型端口代理到主控制器物品槽） ====================

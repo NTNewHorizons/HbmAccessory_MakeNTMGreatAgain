@@ -997,6 +997,25 @@ public final class EuropaStormManager {
 		}
 	}
 
+	/** 维度卸载时清理该维度的机器遮蔽缓存条目。 */
+	public static void clearDimension(int dimId) {
+		if(MACHINE_CACHE.isEmpty()) return;
+		String prefix = dimId + ":";
+		java.util.Iterator<String> it = MACHINE_CACHE.keySet().iterator();
+		while(it.hasNext()) {
+			String k = it.next();
+			if(k != null && k.startsWith(prefix)) {
+				it.remove();
+			}
+		}
+	}
+
+	/** 停服/切换存档时清空所有风蚀遮蔽缓存与瞬时风向缓存，防止跨存档残留冻结计时。 */
+	public static void clearAllServerState() {
+		MACHINE_CACHE.clear();
+		cachedWindAngle = Float.NaN;
+	}
+
 	private static void clearInventoryQuietly(TileEntity te) {
 		if(te instanceof IInventory) {
 			IInventory inv = (IInventory) te;

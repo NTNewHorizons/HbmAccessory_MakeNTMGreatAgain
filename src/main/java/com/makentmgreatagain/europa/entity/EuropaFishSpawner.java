@@ -101,6 +101,22 @@ public class EuropaFishSpawner {
 
 	private static final Map<UUID, CentipedeFrenzyState> CENTIPEDE_FRENZIES = new HashMap<UUID, CentipedeFrenzyState>();
 
+	/** 停服/切换存档时清空所有正在进行的酸鸦袭扰与酸蜈暴怒状态。 */
+	public static void clearAllServerState() {
+		POST_STORM_SHRIKE_RAIDS.clear();
+		CENTIPEDE_FRENZIES.clear();
+	}
+
+	/** 玩家下线时清理挂在该玩家 UUID 上的袭扰/暴怒状态，防止重新进服或切档时错误续刷。 */
+	@SubscribeEvent
+	public void onPlayerLogout(cpw.mods.fml.common.gameevent.PlayerEvent.PlayerLoggedOutEvent event) {
+		if(event != null && event.player != null) {
+			UUID uid = event.player.getUniqueID();
+			POST_STORM_SHRIKE_RAIDS.remove(uid);
+			CENTIPEDE_FRENZIES.remove(uid);
+		}
+	}
+
 	@SubscribeEvent
 	@SuppressWarnings("unchecked")
 	public void onWorldTick(TickEvent.WorldTickEvent event) {
